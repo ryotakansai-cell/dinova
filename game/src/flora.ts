@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { HALF } from "./grid";
 import { heightAt } from "./terrain";
+import { isWaterAt } from "./water";
 
 // 白亜紀の終わり（ティラノのいた北アメリカ西部、ヘル・クリーク層）の植物にならう。
 // 花粉と葉の化石から、針葉樹の森に、シダや花の咲く植物が下草として生えていたと分かっている。芝生のような草原は無かった。
@@ -716,6 +717,8 @@ export class Flora {
       for (let tries = 0; layer.n < kind.count && tries < kind.count * 20; tries++) {
         const x = (rand() * 2 - 1) * (HALF - 2);
         const z = (rand() * 2 - 1) * (HALF - 2);
+        // 水の中には、どの種類も置かない（シダは柵のそばにも生やすので、下の blocked を呼ばない。そのため水の判定はここでする）
+        if (isWaterAt(x, z)) continue;
         if (kind.avoidFences && blocked(x, z)) continue;
         if (kind.forest) {
           // 地図の真ん中（パークを作る所）は開けた土地にして、背の高い木はまわりの森に集める。

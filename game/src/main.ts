@@ -7,7 +7,7 @@ import { createFlora } from "./flora";
 import { CELL, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
 import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, setStatus, type Tool } from "./ui";
-import { createWater, isWaterAt, isWaterCell } from "./water";
+import { createWater, isWaterCell } from "./water";
 import { createZukan } from "./zukan/zukan";
 
 // --- 描画の準備
@@ -92,8 +92,6 @@ addRect(10, 14, 17, 21);
 addRect(21, 13, 29, 23);
 fences.updateRegions();
 const flora = createFlora((x, z) => {
-  // 水の中には置かない
-  if (isWaterAt(x, z)) return true;
   // 区画の中か、そのまわり1マス以内（柵のそば）なら置かない
   for (let di = -1; di <= 1; di++) {
     for (let dj = -1; dj <= 1; dj++) {
