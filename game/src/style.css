@@ -46,6 +46,25 @@ body {
   background: #6b8f3a;
   border-color: #a6c96a;
 }
+/* 時刻の数字の幅をそろえる（10分ごとに数字が変わるたびに、ボタンの幅が揺れないように） */
+#toolbar button.daytime {
+  font-variant-numeric: tabular-nums;
+}
+/* スマホの幅: 時間を止めるボタンを足したら道具の列が3段になったので、少し詰め、時刻の数字は隠して絵文字（☀ など）だけにする。
+   詰めるだけで「☀ 12:00」を残すと、375px で2段に収まっても余りが 8px ほどしかなく、端末の文字の幅しだいで3段に戻るため */
+@media (max-width: 640px) {
+  #toolbar {
+    gap: 4px;
+  }
+  /* クレジットのボタンは、あとの .credits-open の決まり（小さな文字）のまま */
+  #toolbar button {
+    font-size: 13px;
+    padding: 8px;
+  }
+  #toolbar .daytime-time {
+    display: none;
+  }
+}
 
 #status,
 #hint {
