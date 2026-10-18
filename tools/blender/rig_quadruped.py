@@ -196,6 +196,20 @@ for name, frames, fn in MOTIONS:
         pb["root"].keyframe_insert("location", frame=f)
     print(f"[rig] motion {name}: {frames} frames ({frames / FPS:.1f}s)")
 
+# --- 地面との関係を数字で確かめる。動かしたあとの形で、いちばん低い点（地面は 0）を調べる。
+# マイナスなら地面に沈んでいる。目で見るだけだと、数ミリの沈みや浮きは見落とすため
+depsgraph = bpy.context.evaluated_depsgraph_get()
+for name, frames, _ in MOTIONS:
+    use_action(bpy.data.actions[name])
+    lows = []
+    for f in range(0, frames + 1, max(1, frames // 10)):
+        scene.frame_set(f)
+        ev = mesh_obj.evaluated_get(depsgraph)
+        me = ev.to_mesh()
+        lows.append(min((ev.matrix_world @ v.co).z for v in me.vertices))
+        ev.to_mesh_clear()
+    print(f"[rig] ground {name}: lowest z min={min(lows):+.4f} max={max(lows):+.4f}")
+
 # --- 確認用に、横から見た連番の画像を書き出す（形が崩れていないか、足の順番が合っているかを見る）
 if preview_dir:
     preview_dir.mkdir(parents=True, exist_ok=True)
@@ -212,6 +226,9 @@ if preview_dir:
     cam.rotation_euler = (math.radians(90), 0, math.radians(90))
     scene.collection.objects.link(cam)
     scene.camera = cam
+    # 地面（高さ 0）を薄い板で入れて、沈みや浮きを目で見られるようにする。書き出す前に消す
+    bpy.ops.mesh.primitive_plane_add(size=3, location=(0, 0, 0))
+    ground = bpy.context.active_object
     for name, frames, _ in MOTIONS:
         use_action(bpy.data.actions[name])
         step = max(1, frames // 18)  # どの動きも 18 枚ほど
@@ -219,6 +236,7 @@ if preview_dir:
             scene.frame_set(f)
             scene.render.filepath = str(preview_dir / f"{name.lower()}_{f:03d}.png")
             bpy.ops.render.render(write_still=True)
+    bpy.data.objects.remove(ground)
 
 # --- 書き出し。ACTIONS は、骨に使える動きを全部、別々のアニメーションとして書き出す
 use_action(bpy.data.actions["Walk"])

@@ -104,4 +104,57 @@ def eat(t):
     return pose, 0.0
 
 
-MOTIONS = [("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat)]
+# --- 寝そべる・眠る・起き上がる
+# 大きな四足の恐竜がどう寝たかは、化石では分かっていない（2026-10 に調べた範囲）。小型の獣脚類 Mei long は、
+# 鳥と同じく足を体の下に折りたたみ、頭を前足の下に入れた姿で見つかっている（Xu & Norell 2004、Nature）。
+# 恐竜にいちばん近い生き物（鳥・ワニ）にそろえて、「お腹を地面につけ、4本の足を体の下に折りたたむ」形にした。
+# 横に倒れて寝る形は、根拠が無いので作らない。
+# 角度は、トリケラトプスの骨の長さから、足先の骨が地面に来るように計算した。
+# 最初は体を 0.09 下げたが、足の裏の肉とくちばしが 2.4cm 地面に沈んだので 0.07 にした。
+# お腹は足の骨にも引っ張られるため、思ったほど下がらない（腹がぺたりと地面につく形にはならず、しゃがんだ形に近い）
+SLEEP_DROP = 0.07
+_SLEEP_POSE = {
+    # 後ろ足: 太ももを前へ、すねを後ろへ折り、足の甲を地面に寝かせる（鳥がしゃがむ形）
+    "hind_upper": deg(-40), "hind_lower": deg(62), "hind_toe": deg(-42),
+    # 前足: 上腕を後ろへ引き、前腕を前へ折って地面に置く（牛が前足を折って伏せる形に近い）
+    "front_upper": deg(35), "front_lower": deg(-93), "front_toe": deg(37),
+}
+LIE_FRAMES = 75
+SLEEP_FRAMES = 150
+GETUP_FRAMES = 75
+
+
+def _sleep_pose(k, breath=0.0):
+    """k: 0（立つ）〜 1（寝そべる）。途中は角度をなめらかに混ぜる。"""
+    pose = {}
+    for part in ("front", "hind"):
+        for side in ("L", "R"):
+            for seg in ("upper", "lower", "toe"):
+                pose[f"{part}_{seg}.{side}"] = (_SLEEP_POSE[f"{part}_{seg}"] * k, 0, 0)
+    # 頭と首を少し下げる（下げすぎると、くちばしが地面に沈んだ）
+    pose["neck"] = (deg(5) * k, 0, 0)
+    pose["head"] = (deg(6) * k, 0, 0)
+    pose["chest"] = (deg(0.8) * breath, 0, 0)
+    # しっぽは地面に沿わせる（後ろを向く骨は - が下向き）
+    for i in range(TAIL_BONES):
+        pose[f"tail{i + 1}"] = (deg(-2.5) * k, 0, 0)
+    return pose, -SLEEP_DROP * k
+
+
+def lie_down(t):
+    return _sleep_pose(smooth(t))
+
+
+def sleep(t):
+    # 5秒（150フレーム）で1回、ゆっくり息をする
+    return _sleep_pose(1.0, math.sin(2 * math.pi * t))
+
+
+def get_up(t):
+    return _sleep_pose(1 - smooth(t))
+
+
+MOTIONS = [
+    ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat),
+    ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
+]
