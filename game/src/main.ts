@@ -81,18 +81,25 @@ function refreshStatus() {
 addRect(10, 14, 17, 21);
 addRect(21, 13, 29, 23);
 fences.updateRegions();
-scene.add(
-  createFlora((x, z) => {
-    // 区画の中か、そのまわり1マス以内（柵のそば）なら置かない
-    for (let di = -1; di <= 1; di++) {
-      for (let dj = -1; dj <= 1; dj++) {
-        const c = cellAt(x + di * CELL, z + dj * CELL);
-        if (c && fences.regionOf.has(cellKey(c))) return true;
-      }
+const flora = createFlora((x, z) => {
+  // 区画の中か、そのまわり1マス以内（柵のそば）なら置かない
+  for (let di = -1; di <= 1; di++) {
+    for (let dj = -1; dj <= 1; dj++) {
+      const c = cellAt(x + di * CELL, z + dj * CELL);
+      if (c && fences.regionOf.has(cellKey(c))) return true;
     }
-    return false;
-  }),
-);
+  }
+  return false;
+});
+scene.add(flora.group);
+// 柵の1区間のまわりの植物と岩を取り除く（柵が岩や木を突き抜けて見えないように）
+function clearAroundFence(key: EdgeKey) {
+  const [dir, i, j] = key.split(":");
+  const a = cornerPos(Number(i), Number(j));
+  const b = dir === "h" ? cornerPos(Number(i) + 1, Number(j)) : cornerPos(Number(i), Number(j) + 1);
+  flora.clearAlongSegment(a.x, a.z, b.x, b.z);
+}
+for (const key of fences.edges) clearAroundFence(key);
 spawn("triceratops", 13, 17);
 spawn("triceratops", 15, 19);
 spawn("trex", 25, 18);
@@ -249,8 +256,13 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   if (p) {
     const s = dragStart;
     const end = dragEnd(p);
-    for (let i = Math.min(s.i, end.i); i < Math.max(s.i, end.i); i++) fences.add(edgeKey("h", i, s.j));
-    for (let j = Math.min(s.j, end.j); j < Math.max(s.j, end.j); j++) fences.add(edgeKey("v", s.i, j));
+    const keys: EdgeKey[] = [];
+    for (let i = Math.min(s.i, end.i); i < Math.max(s.i, end.i); i++) keys.push(edgeKey("h", i, s.j));
+    for (let j = Math.min(s.j, end.j); j < Math.max(s.j, end.j); j++) keys.push(edgeKey("v", s.i, j));
+    for (const key of keys) {
+      fences.add(key);
+      clearAroundFence(key);
+    }
     fences.updateRegions();
     refreshStatus();
   }
@@ -296,6 +308,7 @@ renderer.setAnimationLoop(() => {
   keyboardMove(dt);
   controls.update();
   for (const d of dinos) d.update(dt, fences);
+  flora.update(camera);
   statusTimer -= dt;
   if (statusTimer <= 0) {
     refreshStatus();
@@ -305,4 +318,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, camera, controls } });
+Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora } });
