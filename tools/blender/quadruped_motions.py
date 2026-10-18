@@ -1,0 +1,107 @@
+"""四足の恐竜の動き（歩く・休む・食べる）を、骨ごとの回転の数式として書いたもの。
+
+rig_quadruped.py が作る骨の名前（root, hips, chest, neck, head, tail1〜4,
+front_upper.L など）を前提にしている。骨の位置は恐竜ごとに違ってよく、動きはそのまま使い回せる。
+
+決まり（rig_quadruped.py で、全部の骨のローカルの X 軸を体の左右にそろえてある）:
+- X の回転: 前後の振り。前を向く骨（首・頭・胸）では + が下向き、下を向く骨（足）では + が後ろ向き
+- Y の回転: 骨の向きを軸にしたひねり
+- Z の回転: 左右の振り（しっぽ・首の左右）
+各関数は t（0 以上 1 未満。1周期の中のどこか）を受け取り、
+({骨の名前: (X, Y, Z) の回転（ラジアン）}, 体の上下（上が +）) を返す。書いていない骨は 0（休めの姿勢）。
+"""
+
+import math
+
+TAIL_BONES = 4
+LEGS = [(part, side) for part in ("front", "hind") for side in ("L", "R")]
+
+
+def smooth(q):
+    """0→1 を、始めと終わりがゆっくりな曲線でつなぐ（急に動き出さないように）。"""
+    q = min(1.0, max(0.0, q))
+    return q * q * (3 - 2 * q)
+
+
+def deg(d):
+    return math.radians(d)
+
+
+def _tail(pose, t, base, step, speed=1.0, lag=0.6):
+    # しっぽ: 付け根から先へ、少しずつ遅れて左右に揺れる（波が伝わるように）
+    for i in range(TAIL_BONES):
+        pose[f"tail{i + 1}"] = (0, 0, deg(base + step * i) * math.sin(2 * math.pi * speed * t - lag * i))
+
+
+# --- 歩く（1.2 秒）。左後ろ → 左前 → 右後ろ → 右前 の順。ゾウや馬の並足と同じ
+WALK_FRAMES = 36
+_PHASE = {("hind", "L"): 0.0, ("front", "L"): 0.25, ("hind", "R"): 0.5, ("front", "R"): 0.75}
+_DUTY = 0.65  # 1周期のうち足が地面についている割合。ゆっくり歩く大型の動物は長い
+_SWING = {"front": deg(16), "hind": deg(18)}
+_LIFT = deg(40)
+
+
+def walk(t):
+    pose = {}
+    for (part, side), ph in _PHASE.items():
+        p = (t + ph) % 1.0
+        a = _SWING[part]
+        if p < _DUTY:
+            # 地面についている間: 足は前（-）から後ろ（+）へ。体が前に進むのと同じ速さで後ろへ動く
+            upper, bend = -a + 2 * a * (p / _DUTY), 0.0
+        else:
+            # 足を上げて前へ戻す間: 関節を曲げて足先を持ち上げる
+            q = (p - _DUTY) / (1 - _DUTY)
+            upper, bend = a - 2 * a * smooth(q), _LIFT * math.sin(math.pi * q)
+        pose[f"{part}_upper.{side}"] = (upper, 0, 0)
+        pose[f"{part}_lower.{side}"] = (bend, 0, 0)
+        # 足先は地面と平らに保つ（上の2つの骨の傾きを打ち消す）。上げている間は少し下を向ける
+        pose[f"{part}_toe.{side}"] = (-(upper + bend) * 0.8 - 0.3 * bend, 0, 0)
+    # 体: 1周期に2回、少し上下する。胸と腰は左右に少しひねる
+    pose["hips"] = (0, deg(2) * math.sin(2 * math.pi * t), 0)
+    pose["chest"] = (0, -deg(2) * math.sin(2 * math.pi * t), 0)
+    pose["head"] = (deg(2) * math.sin(4 * math.pi * t), 0, 0)
+    _tail(pose, t, 4, 1)
+    return pose, 0.004 * math.cos(4 * math.pi * t)
+
+
+# --- 休む（立ったまま 4 秒）。ゆっくり息をして、首を左右に向けてあたりを見る
+IDLE_FRAMES = 120
+
+
+def idle(t):
+    pose = {}
+    s = math.sin(2 * math.pi * t)
+    # 首と頭を合わせて左右に最大 12 度。首だけで向くと付け根が不自然に曲がるので、2つの骨に分ける
+    look = deg(12) * s
+    pose["neck"] = (deg(1.5) * math.sin(4 * math.pi * t), 0, look * 0.5)
+    pose["head"] = (deg(2) * math.sin(4 * math.pi * t + 1), 0, look * 0.5)
+    # 体重を少し左右にかけ替える。腰と胸には足がつながっているので、足が浮き沈みしないよう小さく
+    pose["hips"] = (0, deg(1) * s, 0)
+    # 呼吸: 1周期で2回、胸がわずかに上下する（体全体を動かすと4本の足が地面から浮くため、胸だけ）
+    pose["chest"] = (deg(0.8) * math.sin(4 * math.pi * t), -deg(1) * s, 0)
+    _tail(pose, t, 3, 0.7)
+    return pose, 0.0
+
+
+# --- 食べる（4 秒）。頭を地面近くまで下げ、低い草（シダやソテツ）を
+# くちばしで引きちぎるように 4 回うなずき、また頭を上げる。
+# 口を開ける骨は入れていない（TRELLIS.2 の形は口が閉じた一体のものなので、開けると裂ける）
+EAT_FRAMES = 120
+
+
+def eat(t):
+    pose = {}
+    # 0〜0.2 で下げる、0.2〜0.8 で食べる、0.8〜1.0 で上げる
+    down = smooth(t / 0.2) * (1 - smooth((t - 0.8) / 0.2))
+    bite_t = min(1.0, max(0.0, (t - 0.25) / 0.5))
+    bite = math.sin(math.pi * 4 * bite_t) if 0.25 <= t <= 0.75 else 0.0
+    # 首と頭の2つで下げる（合計 約 40 度で、くちばしが地面の近くに届く）。1つの骨だけで曲げると、つなぎ目の形が崩れやすい。
+    # 胸や腰は傾けない（前足は胸、後ろ足は腰の骨につながっているので、傾けると足が地面に沈む）
+    pose["neck"] = (deg(18) * down, 0, deg(3) * bite * down)
+    pose["head"] = (deg(22) * down + deg(4) * max(0.0, bite) * down, 0, deg(4) * bite * down)
+    _tail(pose, t, 2, 0.5)
+    return pose, 0.0
+
+
+MOTIONS = [("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat)]

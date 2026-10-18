@@ -1,0 +1,29 @@
+# Blender のスクリプト（画面なしで動かす）
+
+Blender 5.2（`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`）に `-b -P <スクリプト> -- <引数>` で渡す。
+結果の記録は `C:\dev\dinova\CLAUDE.md` の「進める順番 0.」。
+
+| スクリプト | 何をするか |
+| --- | --- |
+| `decimate_glb.py` | GLB の面を減らし、絵を縮め、足の裏を高さ 0 にそろえる。面を減らす前に重なった頂点をまとめる（しないと、すき間だらけになる） |
+| `rig_quadruped.py` | 四足の恐竜に骨を入れ、動き（Walk・Idle・Eat）を付けて GLB に書き出す。確認用の横からの連番画像も出せる |
+| `quadruped_motions.py` | 動きの数式（骨ごとの回転）。新しい動きは、ここに関数を足して `MOTIONS` に入れる |
+
+## 動かし方（PowerShell）
+
+```powershell
+cd C:\dev\dinova
+$B = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
+# 2万面・絵 1024px に軽くする（最後の 1 にすると Draco 圧縮）
+& $B -b -P tools\blender\decimate_glb.py -- models\trellis2\triceratops-trellis2-raw.glb models\trellis2\light\triceratops-trellis2-f20k-t1024.glb 20000 1024 0
+# 骨入れと歩く動き。3つ目は確認用の画像のフォルダ（省略可）
+& $B -b -P tools\blender\rig_quadruped.py -- models\trellis2\light\triceratops-trellis2-f20k-t1024.glb models\trellis2\rigged\triceratops-trellis2-anim.glb models\trellis2\rigged\preview
+```
+
+ブラウザで見るときは、`tools/viewer/index.html` を手元のサーバー（`.claude/launch.json` の dinova-static。
+`python -m http.server 8123`）で開く。`?m=5` が動き付きの版（`&clip=Eat` などで最初に再生する動きを選べる）。
+
+## 別の恐竜に使うとき
+
+`rig_quadruped.py` の `BODY` と `TAIL`（体の中心線の高さ）は、このトリケラトプスを輪切りにして測った値。
+足の位置だけはメッシュから自動で探す。別の恐竜では、輪切りで測り直してから使う。

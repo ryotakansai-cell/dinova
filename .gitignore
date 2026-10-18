@@ -1,0 +1,10 @@
+# Python の仮想環境（requirements から入れ直せる。数GBある）
+.venv/
+__pycache__/
+# 学習済みの重み（Hugging Face から入れ直せる。約1.8GB）
+tools/triposr/cache/
+# TripoSR の公式のコード（中に自分の .git がある）。取得した版は tools/triposr/README.md、
+# 書き換えた所は tools/triposr/isosurface.patch に残してある
+tools/triposr/TripoSR/
+# 確認用の連番画像（スクリプトでいつでも作り直せる）
+models/**/preview/

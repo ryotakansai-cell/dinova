@@ -1,0 +1,43 @@
+diff --git a/tsr/models/isosurface.py b/tsr/models/isosurface.py
+index 076321b..9d8f661 100644
+--- a/tsr/models/isosurface.py
++++ b/tsr/models/isosurface.py
+@@ -3,7 +3,9 @@ from typing import Callable, Optional, Tuple
+ import numpy as np
+ import torch
+ import torch.nn as nn
+-from torchmcubes import marching_cubes
++# DINOVA 変更: torchmcubes は Windows だと C++/CUDA のビルドが要るため、
++# 完成品（wheel）が配られている PyMCubes に置き換えた。CPU で動くが 256^3 なら1秒前後で済む
++import mcubes
+ 
+ 
+ class IsosurfaceHelper(nn.Module):
+@@ -18,7 +20,7 @@ class MarchingCubeHelper(IsosurfaceHelper):
+     def __init__(self, resolution: int) -> None:
+         super().__init__()
+         self.resolution = resolution
+-        self.mc_func: Callable = marching_cubes
++        self.mc_func: Callable = mcubes.marching_cubes
+         self._grid_vertices: Optional[torch.FloatTensor] = None
+ 
+     @property
+@@ -42,11 +44,12 @@ class MarchingCubeHelper(IsosurfaceHelper):
+         level: torch.FloatTensor,
+     ) -> Tuple[torch.FloatTensor, torch.LongTensor]:
+         level = -level.view(self.resolution, self.resolution, self.resolution)
+-        try:
+-            v_pos, t_pos_idx = self.mc_func(level.detach(), 0.0)
+-        except AttributeError:
+-            print("torchmcubes was not compiled with CUDA support, use CPU version instead.")
+-            v_pos, t_pos_idx = self.mc_func(level.detach().cpu(), 0.0)
+-        v_pos = v_pos[..., [2, 1, 0]]
++        # DINOVA 変更: PyMCubes は numpy の配列を受け取り、座標を軸の順（0,1,2）のまま返す。
++        # torchmcubes は逆順（2,1,0）で返すので元のコードは並べ替えていたが、ここでは不要。
++        # 面の向きは入れ替えなくてよい（ここでの level は「中がプラス」で、PyMCubes はそのまま外向きの面を返す。
++        # できたトリケラトプスの体積がプラスになることで確かめた）
++        verts, faces = self.mc_func(level.detach().cpu().numpy().astype(np.float64), 0.0)
++        v_pos = torch.from_numpy(verts.astype(np.float32))
++        t_pos_idx = torch.from_numpy(faces.astype(np.int64))
+         v_pos = v_pos / (self.resolution - 1.0)
+         return v_pos.to(level.device), t_pos_idx.to(level.device)

@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DINOVA モデル確認</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #1d1d22; color: #eee; font: 14px/1.5 system-ui, sans-serif; overflow: hidden; }
+  #panel { position: fixed; top: 8px; left: 8px; right: 8px; max-width: 420px; background: #000a; padding: 8px 12px; border-radius: 8px; }
+  #panel select, #panel button { font: inherit; margin: 2px 0; }
+  #stats { white-space: pre; font-family: ui-monospace, monospace; font-size: 12px; }
+  canvas { display: block; }
+</style>
+<!-- 外部の部品はバージョンを固定する（勝手に新しくなって動きが変わらないように） -->
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="panel">
+  <div>
+    <select id="model"></select>
+    <select id="count">
+      <option value="1">1体</option><option value="10">10体</option>
+      <option value="30">30体</option><option value="100">100体</option>
+    </select>
+    <select id="clip" hidden></select>
+  </div>
+  <div id="stats">読み込み中…</div>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+
+// 見比べるモデル。パスはこのページ（tools/viewer/）から見た位置
+const MODELS = [
+  ["2万面・絵1024", "../../models/trellis2/light/triceratops-trellis2-f20k-t1024.glb"],
+  ["2万面・絵1024・Draco", "../../models/trellis2/light/triceratops-trellis2-f20k-t1024-draco.glb"],
+  ["1万面・絵1024", "../../models/trellis2/light/triceratops-trellis2-f10k-t1024.glb"],
+  ["5万面・絵1024", "../../models/trellis2/light/triceratops-trellis2-f50k-t1024.glb"],
+  ["元（29万面・絵2048）", "../../models/trellis2/triceratops-trellis2-raw.glb"],
+  ["動き付き（Blender で骨入れ）", "../../models/trellis2/rigged/triceratops-trellis2-anim.glb"],
+];
+const params = new URLSearchParams(location.search);
+const modelSel = document.getElementById("model");
+const countSel = document.getElementById("count");
+const clipSel = document.getElementById("clip");
+MODELS.forEach(([label], i) => modelSel.add(new Option(label, i)));
+modelSel.value = params.get("m") ?? 0;
+countSel.value = params.get("n") ?? 1;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2e2e33);
+// パークを斜め上から見下ろす遊び方に合わせたカメラ
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.01, 200);
+camera.position.set(1.6, 1.2, 1.6);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 0.2, 0);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x444433, 1.2));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+sun.position.set(2, 4, 3);
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshStandardMaterial({ color: 0x55603f }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+
+const loader = new GLTFLoader();
+const draco = new DRACOLoader();
+draco.setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/");
+loader.setDRACOLoader(draco);
+
+let group = new THREE.Group();
+scene.add(group);
+let mixers = [];
+let clips = [];
+let info = {};
+
+// 選んだ動きに切り替える。全部の恐竜が同じ足並みにならないよう、再生の開始をずらす
+function playClip(name) {
+  const clip = clips.find(c => c.name === name) ?? clips[0];
+  if (!clip) return;
+  for (const mixer of mixers) {
+    mixer.stopAllAction();
+    mixer.clipAction(clip).play().time = Math.random() * clip.duration;
+  }
+  info.clip = clip.name;
+}
+clipSel.onchange = () => playClip(clipSel.value);
+
+async function load() {
+  const [label, url] = MODELS[modelSel.value];
+  const count = Number(countSel.value);
+  scene.remove(group);
+  group = new THREE.Group();
+  scene.add(group);
+  mixers = [];
+  document.getElementById("stats").textContent = "読み込み中…";
+
+  // ダウンロードと、形・絵を組み立てる時間を分けて測る（どちらが重いかで対策が変わるため）
+  const t0 = performance.now();
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) { document.getElementById("stats").textContent = `見つからない: ${url}`; return; }
+  const buf = await res.arrayBuffer();
+  const t1 = performance.now();
+  const gltf = await loader.parseAsync(buf, url.substring(0, url.lastIndexOf("/") + 1));
+  const t2 = performance.now();
+
+  // 何体も並べてパークに近い負荷にする。SkeletonUtils.clone は骨付きのモデルも正しく複製できる
+  const cols = Math.ceil(Math.sqrt(count));
+  for (let i = 0; i < count; i++) {
+    const obj = count === 1 ? gltf.scene : SkeletonUtils.clone(gltf.scene);
+    obj.position.set((i % cols) * 1.4 - (cols - 1) * 0.7, 0, Math.floor(i / cols) * 0.8 - (cols - 1) * 0.4);
+    group.add(obj);
+    if (gltf.animations.length) mixers.push(new THREE.AnimationMixer(obj));
+  }
+  // 動きが入っていれば、選ぶ欄を出す（1つの GLB に歩く・休む・食べるが別々に入っている）
+  clips = gltf.animations;
+  clipSel.hidden = clips.length === 0;
+  clipSel.replaceChildren(...clips.map(c => new Option(`${c.name}（${c.duration.toFixed(1)}秒）`, c.name)));
+  const fromUrl = params.get("clip");
+  const wanted = clips.some(c => c.name === fromUrl) ? fromUrl : "Walk";
+  if (clips.some(c => c.name === wanted)) clipSel.value = wanted;
+  const dist = Math.max(1.6, cols * 0.9);
+  camera.position.set(dist, dist * 0.75, dist);
+  renderer.compile(scene, camera);
+  const t3 = performance.now();
+  info = {
+    label, count,
+    sizeMB: (buf.byteLength / 1e6).toFixed(2),
+    downloadMs: Math.round(t1 - t0), parseMs: Math.round(t2 - t1), compileMs: Math.round(t3 - t2),
+    animations: gltf.animations.map(a => `${a.name}(${a.duration.toFixed(2)}s)`).join(", ") || "なし",
+  };
+  playClip(clipSel.value);
+  frames = 0; fpsStart = performance.now();
+  window.__dinova = info; // 自動の計測（ブラウザの操作ツール）から読むため
+}
+
+let frames = 0, fpsStart = performance.now();
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  mixers.forEach(m => m.update(dt));
+  controls.update();
+  renderer.render(scene, camera);
+  frames++;
+  const now = performance.now();
+  if (now - fpsStart > 2000) {
+    info.fps = Math.round(frames * 1000 / (now - fpsStart));
+    info.triangles = renderer.info.render.triangles;
+    info.drawCalls = renderer.info.render.calls;
+    frames = 0; fpsStart = now;
+    document.getElementById("stats").textContent =
+      `${info.label} × ${info.count}体\n` +
+      `ファイル ${info.sizeMB}MB / ダウンロード ${info.downloadMs}ms / 組み立て ${info.parseMs}ms / GPUへ ${info.compileMs}ms\n` +
+      `FPS ${info.fps} / 三角形 ${info.triangles.toLocaleString()} / 描画の回数 ${info.drawCalls}\n` +
+      `動き: ${info.animations}${info.clip ? ` / 再生中: ${info.clip}` : ""}`;
+  }
+});
+
+window.__load = async (m, n) => { modelSel.value = m; countSel.value = n; await load(); };
+
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+modelSel.onchange = countSel.onchange = load;
+load();
+</script>
+</body>
+</html>

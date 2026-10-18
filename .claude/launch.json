@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dinova-static",
+      "runtimeExecutable": "C:\\Users\\ryoni\\AppData\\Local\\Programs\\Python\\Python310\\python.exe",
+      "runtimeArgs": ["-m", "http.server", "8123", "--bind", "127.0.0.1", "--directory", "C:\\dev\\dinova"],
+      "port": 8123
+    }
+  ]
+}
