@@ -1,11 +1,15 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { HALF } from "./grid";
 import { heightAt } from "./terrain";
 
 // 白亜紀の終わり（ティラノのいた北アメリカ西部、ヘル・クリーク層）の植物にならう。
 // 花粉と葉の化石から、針葉樹の森に、シダや花の咲く植物が下草として生えていたと分かっている。芝生のような草原は無かった。
-// ソテツの仲間も中生代に多かった植物。形はコードで簡単に作る（あとで本物らしいモデルに差し替えられる）
+// ソテツの仲間も中生代に多かった植物。
+//
+// 見た目の作り方: 葉の模様を canvas に描いた1枚の絵（アトラス）を作り、細長い板に貼って、絵の透明な所を抜く（アルファテスト）。
+// 三角すいを重ねるより少ない三角形で、葉の細かい形が出せる。外部の画像を使わないので、ライセンスの心配も無い。
+// 近くは板の多い形、遠くは板の少ない形にする（LOD）。どちらもインスタンス描画で、1種類につき描画は2回まで
 
 // 決まった順番で乱数を出す（毎回同じ森になるように。Math.random だと読み込むたびに森が変わる）
 function seeded(seed: number) {
@@ -18,109 +22,759 @@ function seeded(seed: number) {
   };
 }
 
-// 部品ごとに色を付けてから1つの形にまとめる（1種類の植物を1回の描画で何百本も描くため）
-function painted(geo: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  const c = new THREE.Color(color);
-  const colors = new Float32Array(g.attributes.position.count * 3);
-  for (let k = 0; k < colors.length; k += 3) c.toArray(colors, k);
-  g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+// --- 葉の絵（アトラス）。1024px 四方の1枚に、シダの葉・ソテツの葉・針葉樹の枝・幹の皮を並べて描く。
+// 1枚にまとめると、植物の材質（マテリアル）を1つにでき、絵の切り替えが要らない
+const ATLAS = 1024;
+type Rect = { u0: number; v0: number; u1: number; v1: number };
+// canvas の左上を原点にした px の四角 → 絵の座標（UV）。v0 が canvas の下の辺、v1 が上の辺。
+// 絵は canvas の行の順のまま GPU に送る（上下を反転しない）ので、canvas の y がそのまま v になる
+function rect(x: number, y: number, w: number, h: number): Rect {
+  return { u0: x / ATLAS, u1: (x + w) / ATLAS, v0: (y + h) / ATLAS, v1: y / ATLAS };
+}
+const FERN_UV = rect(0, 0, 256, 1024); // 根元が下、先が上
+const CYCAD_UV = rect(256, 0, 256, 1024);
+const SPRAY_UV = rect(512, 0, 512, 512); // 幹につく側が左、枝先が右
+// 幹の皮は透明な所が無いので、縮小した絵（ミップマップ）でとなりの葉の透明な所がにじまないよう、内側だけを使う
+const BARK_UV = rect(528, 528, 224, 480);
+const CYCAD_BARK_UV = rect(784, 528, 224, 480);
+
+const hsl = (h: number, s: number, l: number) => `hsl(${h},${s}%,${l}%)`;
+
+// シダ（白亜紀の終わりの化石に多い、羽のように分かれた葉）。中心の軸から小葉（羽片）が左右に出て、それぞれがさらに細かく分かれる
+function drawFern(ctx: CanvasRenderingContext2D, rnd: () => number) {
+  const top = 14;
+  const bottom = 1014;
+  const at = (t: number) => ({ x: 128 + 5 * Math.sin(t * Math.PI), y: bottom - (bottom - top) * t });
+  const N = 36;
+  for (let k = 0; k < N; k++) {
+    const t = 0.05 + 0.93 * (k / N);
+    // 羽片は根元から少し伸びて、先へ向かって細くなる（シダの葉の形）
+    const L = 116 * Math.pow(1 - t, 0.75) * Math.min(1, 0.5 + t * 2.4);
+    for (const side of [-1, 1]) {
+      const b = at(t + (side > 0 ? 0.012 : 0)); // 左右を少しずらす（互い違いに出るシダが多い）
+      const th = (62 * Math.PI) / 180;
+      const dir = { x: side * Math.sin(th), y: -Math.cos(th) };
+      const perp = { x: -dir.y, y: dir.x };
+      ctx.fillStyle = hsl(80 + rnd() * 14, 45 + rnd() * 14, 31 + t * 14 + rnd() * 6);
+      const M = Math.max(3, Math.floor(L / 8));
+      for (let m = 0; m < M; m++) {
+        const s = (m + 0.5) / M;
+        const r = (8.5 - 5 * s) * Math.min(1, L / 60 + 0.35);
+        for (const sg of [-1, 1]) {
+          ctx.beginPath();
+          ctx.ellipse(
+            b.x + dir.x * L * s + perp.x * r * 0.7 * sg,
+            b.y + dir.y * L * s + perp.y * r * 0.7 * sg,
+            r * 1.05,
+            r * 0.6,
+            Math.atan2(perp.y, perp.x) + sg * 0.5,
+            0,
+            Math.PI * 2,
+          );
+          ctx.fill();
+        }
+      }
+      ctx.strokeStyle = hsl(80, 35, 22);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x + dir.x * L * 0.95, b.y + dir.y * L * 0.95);
+      ctx.stroke();
+    }
+  }
+  // 中心の軸は最後に上から描く（羽片の付け根を隠して、1本の葉に見せる）
+  ctx.strokeStyle = "#56602c";
+  ctx.lineCap = "round";
+  for (let k = 0; k < 40; k++) {
+    const a = at(k / 40);
+    const b = at((k + 1) / 40);
+    ctx.lineWidth = 5 - (3 * k) / 40;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+}
+
+// ソテツの葉。まっすぐな軸に、細長くかたい小葉が櫛のように並ぶ。シダより濃く、つやのある緑
+function drawCycad(ctx: CanvasRenderingContext2D, rnd: () => number) {
+  const cx = 384;
+  const top = 10;
+  const bottom = 1014;
+  const N = 52;
+  for (let k = 0; k < N; k++) {
+    const t = 0.1 + 0.885 * (k / N);
+    // 付け根の近くは小葉が無く、先は短くなる
+    const L = 108 * Math.min(1, Math.max(0, (t - 0.06) * 6)) * (t > 0.8 ? 0.35 + (0.65 * (1 - t)) / 0.2 : 1);
+    for (const side of [-1, 1]) {
+      const by = bottom - (bottom - top) * t;
+      const th = (48 * Math.PI) / 180;
+      const dir = { x: side * Math.sin(th), y: -Math.cos(th) };
+      const perp = { x: -dir.y, y: dir.x };
+      ctx.fillStyle = hsl(98 + rnd() * 10, 38 + rnd() * 12, 27 + rnd() * 9 + t * 6);
+      ctx.beginPath();
+      ctx.moveTo(cx + perp.x * 4.5, by + perp.y * 4.5);
+      ctx.lineTo(cx + dir.x * L, by + dir.y * L);
+      ctx.lineTo(cx - perp.x * 4.5, by - perp.y * 4.5);
+      ctx.fill();
+      // 小葉の片側に明るい線（つやのある葉が光を返す感じ）
+      ctx.strokeStyle = "rgba(170,200,120,0.35)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, by);
+      ctx.lineTo(cx + dir.x * L * 0.9, by + dir.y * L * 0.9);
+      ctx.stroke();
+    }
+  }
+  ctx.strokeStyle = "#4a5a2a";
+  ctx.lineCap = "round";
+  for (let k = 0; k < 40; k++) {
+    ctx.lineWidth = 6 - (4 * k) / 40;
+    ctx.beginPath();
+    ctx.moveTo(cx, bottom - ((bottom - top) * k) / 40);
+    ctx.lineTo(cx, bottom - ((bottom - top) * (k + 1)) / 40);
+    ctx.stroke();
+  }
+}
+
+// 針葉樹の枝（メタセコイア・ヌマスギのような、平たい小枝に短い葉が向かい合って並ぶ形）
+function drawSpray(ctx: CanvasRenderingContext2D, rnd: () => number) {
+  const ox = 512;
+  const cy = 256;
+  const needles = (x0: number, y0: number, dx: number, dy: number, len: number, maxNeedle: number) => {
+    const px = -dy;
+    const py = dx;
+    for (let u = 0; u < len; u += 4.5) {
+      const n = maxNeedle * (1 - 0.55 * (u / len));
+      for (const sg of [-1, 1]) {
+        // 葉は小枝に対して前向きに斜めにつく
+        const ex = Math.cos(1.15) * dx + sg * Math.sin(1.15) * px;
+        const ey = Math.cos(1.15) * dy + sg * Math.sin(1.15) * py;
+        ctx.strokeStyle = hsl(98 + rnd() * 14, 36 + rnd() * 14, 27 + rnd() * 15);
+        ctx.beginPath();
+        ctx.moveTo(x0 + dx * u, y0 + dy * u);
+        ctx.lineTo(x0 + dx * u + ex * n, y0 + dy * u + ey * n);
+        ctx.stroke();
+      }
+    }
+  };
+  ctx.lineCap = "round";
+  ctx.lineWidth = 3;
+  let side = 1;
+  for (let s = 0.03; s < 0.95; s += 0.04) {
+    side = -side;
+    const bx = ox + 8 + 492 * s;
+    // 幹に近い小枝ほど長い（枝の先へ細くなる、扇の形）
+    const len = (1 - s) * 190 + 30;
+    const th = (50 * Math.PI) / 180 + (rnd() - 0.5) * 0.2;
+    const dx = Math.cos(th);
+    const dy = side * Math.sin(th);
+    ctx.lineWidth = 3;
+    needles(bx, cy, dx, dy, len, 17);
+    ctx.strokeStyle = "#5a4a30";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx, cy);
+    ctx.lineTo(bx + dx * len, cy + dy * len);
+    ctx.stroke();
+  }
+  ctx.lineWidth = 3;
+  needles(ox + 8, cy, 1, 0, 492, 14);
+  ctx.strokeStyle = "#5a4a30";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(ox + 8, cy);
+  ctx.lineTo(ox + 500, cy);
+  ctx.stroke();
+}
+
+// 幹の皮。メタセコイアは赤茶色で、縦に細く裂ける
+function drawBark(ctx: CanvasRenderingContext2D, rnd: () => number) {
+  ctx.fillStyle = "#62402c";
+  ctx.fillRect(512, 512, 256, 512);
+  for (let k = 0; k < 160; k++) {
+    const x = 512 + rnd() * 256;
+    ctx.strokeStyle = rnd() < 0.6 ? "rgba(40,24,16,0.6)" : "rgba(140,96,66,0.5)";
+    ctx.lineWidth = 1 + rnd() * 3;
+    ctx.beginPath();
+    ctx.moveTo(x, 512);
+    for (let y = 512; y <= 1024; y += 32) ctx.lineTo(x + Math.sin(y * 0.03 + k) * 3, y);
+    ctx.stroke();
+  }
+  // ソテツの幹は、落ちた葉の付け根がうろこのように残る
+  ctx.fillStyle = "#5d4d35";
+  ctx.fillRect(768, 512, 256, 512);
+  for (let row = 0; row < 24; row++) {
+    for (let col = -1; col < 9; col++) {
+      const x = 768 + col * 32 + (row % 2) * 16;
+      const y = 512 + row * 22;
+      ctx.fillStyle = hsl(32 + rnd() * 8, 25, 26 + rnd() * 10);
+      ctx.strokeStyle = "rgba(30,22,12,0.8)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + 16, y);
+      ctx.lineTo(x + 31, y + 11);
+      ctx.lineTo(x + 16, y + 22);
+      ctx.lineTo(x + 1, y + 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+}
+
+const ALPHA_TEST = 0.45;
+
+// 縮小した絵（ミップマップ）を自分で作る。
+// 普通に縮小すると、細い葉と透明な所が平均されて透明度が下がり、アルファテストで消えてしまう（遠くの木がすかすかになった）。
+// そこで、各段で「葉として残る画素の割合」が元の絵と同じになるよう、透明度を何倍かする（alpha coverage を保つ方法）
+function buildMipmaps(base: Uint8ClampedArray, size: number) {
+  const cut = ALPHA_TEST * 255;
+  const coverage = (d: Uint8ClampedArray, scale: number) => {
+    let n = 0;
+    for (let k = 3; k < d.length; k += 4) if (d[k] * scale > cut) n++;
+    return n / (d.length / 4);
+  };
+  const target = coverage(base, 1);
+  const levels: { data: Uint8Array; width: number; height: number }[] = [{ data: new Uint8Array(base.buffer), width: size, height: size }];
+  let prev = base;
+  for (let s = size / 2; s >= 1; s /= 2) {
+    const d = new Uint8ClampedArray(s * s * 4);
+    for (let y = 0; y < s; y++) {
+      for (let x = 0; x < s; x++) {
+        // 2×2 の4画素を、透明度で重みを付けて平均する（透明な所の色が混ざって黒ずまないように）
+        let r = 0, g = 0, b = 0, a = 0;
+        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+          const k = ((y * 2 + dy) * s * 2 + x * 2 + dx) * 4;
+          const w = prev[k + 3] + 1; // +1: 全部透明でも色が決まるように
+          r += prev[k] * w;
+          g += prev[k + 1] * w;
+          b += prev[k + 2] * w;
+          a += w;
+        }
+        const k = (y * s + x) * 4;
+        d[k] = r / a;
+        d[k + 1] = g / a;
+        d[k + 2] = b / a;
+        d[k + 3] = (a - 4) / 4;
+      }
+    }
+    // 残る割合が元と同じになる倍率を、二分探索で探す
+    let lo = 1;
+    let hi = 8;
+    for (let it = 0; it < 12; it++) {
+      const mid = (lo + hi) / 2;
+      if (coverage(d, mid) < target) lo = mid;
+      else hi = mid;
+    }
+    // 次の段は倍率をかける前の値から作る（倍率が段ごとに重なって、膨らみすぎないように）
+    const scaled = new Uint8ClampedArray(d);
+    for (let k = 3; k < scaled.length; k += 4) scaled[k] = d[k] * hi;
+    levels.push({ data: new Uint8Array(scaled.buffer), width: s, height: s });
+    prev = d;
+  }
+  return levels;
+}
+
+function createAtlas(): THREE.Texture {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = ATLAS;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const rnd = seeded(7);
+  drawFern(ctx, rnd);
+  drawCycad(ctx, rnd);
+  drawSpray(ctx, rnd);
+  drawBark(ctx, rnd);
+  const pixels = ctx.getImageData(0, 0, ATLAS, ATLAS).data;
+  // 透明な画素の色を暗い緑にしておく（canvas では透明な所の色が黒になり、葉のふちが黒く縁どられるため）
+  for (let k = 0; k < pixels.length; k += 4) {
+    if (pixels[k + 3] === 0) {
+      pixels[k] = 52;
+      pixels[k + 1] = 72;
+      pixels[k + 2] = 30;
+    }
+  }
+  const levels = buildMipmaps(pixels, ATLAS);
+  const tex = new THREE.DataTexture(levels[0].data, ATLAS, ATLAS, THREE.RGBAFormat);
+  tex.mipmaps = levels as unknown as THREE.Texture["mipmaps"];
+  tex.generateMipmaps = false;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4; // 斜め上から見るので、地面に近い葉がぼやけないように
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// --- 形を作る道具。位置・法線・絵の座標・明るさを1頂点ずつ足していく
+class Builder {
+  private pos: number[] = [];
+  private nor: number[] = [];
+  private uv: number[] = [];
+  private col: number[] = [];
+  private idx: number[] = [];
+  private n = 0;
+  vertex(p: THREE.Vector3, normal: THREE.Vector3, u: number, v: number, shade: number): number {
+    this.pos.push(p.x, p.y, p.z);
+    this.nor.push(normal.x, normal.y, normal.z);
+    this.uv.push(u, v);
+    this.col.push(shade, shade, shade);
+    return this.n++;
+  }
+  quad(a: number, b: number, c: number, d: number) {
+    this.idx.push(a, b, c, a, c, d);
+  }
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
+    g.setAttribute("uv", new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(this.col, 3));
+    g.setIndex(this.idx);
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+type FrondOptions = {
+  base: THREE.Vector3;
+  yaw: number; // 水平の向き
+  pitch: number; // 根元の上向きの角度（ラジアン）
+  droop: number; // 先へ行くほど下へ曲がる量（ラジアン）
+  length: number;
+  width: number;
+  segs: number; // 何節に分けて曲げるか（多いほどなめらかで、三角形が増える）
+  uv: Rect;
+  alongU?: boolean; // 絵の長い向きが横（針葉樹の枝）なら true
+  roll?: number; // 板を長い軸のまわりにひねる（横から見ても薄い線にならないように）
+  shade: [number, number]; // 根元と先の明るさ（根元を暗くして、葉の重なった奥の影に見せる）
+  center: THREE.Vector3; // 法線の基準点
+};
+
+// 葉1枚（曲がった細長い板）。法線は板の向きではなく「植物の中心から外向き」にする。
+// 板の向きのままだと、1枚ずつ明るさがばらばらになり、板を貼っただけに見えるため（草木の表示でよく使う方法）
+function frond(b: Builder, o: FrondOptions) {
+  const fwd = (pitch: number) =>
+    new THREE.Vector3(Math.cos(pitch) * Math.cos(o.yaw), Math.sin(pitch), Math.cos(pitch) * Math.sin(o.yaw));
+  const roll = o.roll ?? 0;
+  const flat = new THREE.Vector3(-Math.sin(o.yaw), 0, Math.cos(o.yaw));
+  const side = flat.multiplyScalar(Math.cos(roll)).add(new THREE.Vector3(0, Math.sin(roll), 0)).normalize();
+  const p = o.base.clone();
+  let prev: [number, number] | null = null;
+  for (let i = 0; i <= o.segs; i++) {
+    const t = i / o.segs;
+    if (i > 0) p.addScaledVector(fwd(o.pitch - o.droop * (t - 0.5 / o.segs)), o.length / o.segs);
+    const shade = o.shade[0] + (o.shade[1] - o.shade[0]) * t;
+    const ids = [-1, 1].map((sg) => {
+      const q = p.clone().addScaledVector(side, (sg * o.width) / 2);
+      const n = q.clone().sub(o.center).add(new THREE.Vector3(0, 0.4 * o.length, 0)).normalize();
+      const across = sg < 0 ? 0 : 1;
+      const u = o.alongU ? o.uv.u0 + (o.uv.u1 - o.uv.u0) * t : o.uv.u0 + (o.uv.u1 - o.uv.u0) * across;
+      const v = o.alongU ? o.uv.v0 + (o.uv.v1 - o.uv.v0) * across : o.uv.v0 + (o.uv.v1 - o.uv.v0) * t;
+      return b.vertex(q, n, u, v, shade);
+    }) as [number, number];
+    if (prev) b.quad(prev[0], prev[1], ids[1], ids[0]);
+    prev = ids;
+  }
+}
+
+// ふたの無い円柱（幹）。上は葉に隠れ、下は地面に埋まるので、ふたは要らない
+function trunk(b: Builder, r0: number, r1: number, y0: number, y1: number, sides: number, uv: Rect, shade: number) {
+  const ring = (r: number, y: number, v: number, s: number) => {
+    const ids: number[] = [];
+    for (let k = 0; k <= sides; k++) {
+      const a = (k / sides) * Math.PI * 2;
+      const n = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      ids.push(b.vertex(n.clone().multiplyScalar(r).setY(y), n, uv.u0 + ((uv.u1 - uv.u0) * k) / sides, v, s));
+    }
+    return ids;
+  };
+  const lo = ring(r0, y0, uv.v0, shade * 0.6); // 根元は暗く（地面に近い所は光が届きにくい）
+  const hi = ring(r1, y1, uv.v1, shade);
+  for (let k = 0; k < sides; k++) b.quad(lo[k], lo[k + 1], hi[k + 1], hi[k]);
+}
+
+// 針葉樹（メタセコイアやヌマスギのような、まっすぐ伸びて円すい形になる木）。高さ 1 で作り、置くときに 12〜24m に伸ばす
+function coniferGeometry(tiers: number, perTier: number, sides: number, spread = 1): THREE.BufferGeometry {
+  const b = new Builder();
+  const rnd = seeded(11);
+  trunk(b, 0.024, 0.004, -0.02, 0.95, sides, BARK_UV, 0.9);
+  for (let k = 0; k < tiers; k++) {
+    const t = k / (tiers - 1); // 0 = 下の段、1 = てっぺんの近く
+    const y = 0.26 + 0.64 * t;
+    const reach = 0.2 * Math.pow(1 - t, 0.85) + 0.035; // 下ほど長い枝（円すい形）
+    for (let c = 0; c < perTier; c++) {
+      frond(b, {
+        base: new THREE.Vector3(0, y, 0),
+        yaw: (c / perTier) * Math.PI * 2 + k * 2.4 + rnd() * 0.4,
+        pitch: -0.2 - rnd() * 0.25 + t * 0.35, // 下の枝は垂れ、上の枝は上を向く
+        droop: 0,
+        length: reach * 1.1,
+        width: reach * spread, // 遠い形は枝の数が少ないぶん、1枚を広くしてすき間を埋める
+        segs: 1,
+        uv: SPRAY_UV,
+        alongU: true,
+        roll: (rnd() - 0.5) * 1.8,
+        shade: [0.45 + 0.3 * t, 0.8 + 0.2 * t],
+        center: new THREE.Vector3(0, y - 0.05, 0),
+      });
+    }
+  }
+  // てっぺん: 上向きの小さな枝を十字に2枚
+  for (const yaw of [0, Math.PI / 2]) {
+    frond(b, {
+      base: new THREE.Vector3(0, 0.86, 0),
+      yaw,
+      pitch: Math.PI / 2,
+      droop: 0,
+      length: 0.14,
+      width: 0.08,
+      segs: 1,
+      uv: SPRAY_UV,
+      alongU: true,
+      shade: [0.85, 1],
+      center: new THREE.Vector3(0, 0.8, 0),
+    });
+  }
+  return b.build();
+}
+
+// シダ。根元から葉が弧を描いて広がり、先は垂れる。内側の若い葉ほど立っている
+function fernGeometry(fronds: number, segs: number): THREE.BufferGeometry {
+  const b = new Builder();
+  const rnd = seeded(23);
+  // 1節だけの遠い形は曲げられないので、弧の真ん中あたりの角度でまっすぐ伸ばす
+  // （近い形と同じ角度にすると、ほぼ水平になって地面に埋もれた）
+  const bend = segs > 1 ? 1 : 0;
+  for (let c = 0; c < fronds; c++) {
+    const inner = c >= fronds - 2;
+    frond(b, {
+      base: new THREE.Vector3(0, 0.08, 0), // 少し浮かせる（坂で根元が地面に埋もれないように）
+      yaw: (c / fronds) * Math.PI * 2 + rnd() * 0.5,
+      pitch: bend ? (inner ? 1.35 : 1.15 + rnd() * 0.15) : inner ? 1.0 : 0.7,
+      droop: bend * (inner ? 0.6 : 1.4),
+      length: inner ? 0.7 : 1,
+      width: 0.42,
+      segs,
+      uv: FERN_UV,
+      roll: (rnd() - 0.5) * 0.4,
+      shade: [0.45, 1],
+      center: new THREE.Vector3(0, -0.2, 0),
+    });
+  }
+  return b.build();
+}
+
+// ソテツ。太く短い幹の上に、かたい葉が冠のように広がる
+function cycadGeometry(fronds: number, segs: number, sides: number): THREE.BufferGeometry {
+  const b = new Builder();
+  const rnd = seeded(31);
+  trunk(b, 0.15, 0.11, -0.05, 0.6, sides, CYCAD_BARK_UV, 1);
+  const bend = segs > 1 ? 1 : 0;
+  for (let c = 0; c < fronds; c++) {
+    const yaw = (c / fronds) * Math.PI * 2 + rnd() * 0.3;
+    const inner = c % 3 === 0;
+    frond(b, {
+      base: new THREE.Vector3(Math.cos(yaw) * 0.05, 0.58, Math.sin(yaw) * 0.05),
+      yaw,
+      // 葉は斜め上へ伸びて、先が垂れる
+      pitch: bend ? (inner ? 1.2 : 0.95 + rnd() * 0.2) : inner ? 0.9 : 0.55,
+      droop: bend * (inner ? 0.5 : 1.0),
+      length: inner ? 0.85 : 1.05,
+      width: 0.42,
+      segs,
+      uv: CYCAD_UV,
+      roll: (rnd() - 0.5) * 0.5,
+      shade: [0.65, 1],
+      center: new THREE.Vector3(0, 0.5, 0),
+    });
+  }
+  return b.build();
+}
+
+// 岩。正二十面体を細かく分けて、数式でこぶを付ける（角ばった十二面体だとカクカクして見えたため）。
+// 上を向いた面はコケの緑に寄せる
+function rockGeometry(detail: number): THREE.BufferGeometry {
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, detail);
+  g.deleteAttribute("normal");
   g.deleteAttribute("uv");
+  g = mergeVertices(g); // 頂点をまとめておくと、法線がなめらかにつながる
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const stone = new THREE.Color(0x7b766c);
+  const moss = new THREE.Color(0x56663a);
+  const c = new THREE.Color();
+  for (let k = 0; k < pos.count; k++) {
+    const x = pos.getX(k);
+    const y = pos.getY(k);
+    const z = pos.getZ(k);
+    const bump = 1 + 0.16 * Math.sin(x * 3.1 + y * 1.7) * Math.cos(z * 2.3 - y * 1.1) + 0.07 * Math.sin(x * 7 - z * 5 + y * 3);
+    pos.setXYZ(k, x * bump, y * bump * 0.55, z * bump * 0.8);
+    c.copy(stone).lerp(moss, Math.max(0, y - 0.35) * 0.9);
+    c.multiplyScalar(0.75 + 0.25 * (y + 1) * 0.5 + 0.08 * Math.sin(x * 9 + z * 7));
+    c.toArray(colors, k * 3);
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  g.computeVertexNormals();
   return g;
 }
 
-// 針葉樹（メタセコイアやヌマスギのような、まっすぐ伸びる木）。高さ 1 で作り、置くときに 12〜24m に伸ばす
-function coniferGeometry(): THREE.BufferGeometry {
-  const parts = [painted(new THREE.CylinderGeometry(0.018, 0.03, 0.45, 6).translate(0, 0.225, 0), 0x5a4030)];
-  for (const [y, r, h] of [[0.3, 0.16, 0.35], [0.5, 0.13, 0.32], [0.68, 0.1, 0.28], [0.84, 0.06, 0.2]]) {
-    parts.push(painted(new THREE.ConeGeometry(r, h, 7).translate(0, y + h / 2 - 0.05, 0), 0x2f4a26));
-  }
-  return mergeGeometries(parts)!;
-}
-
-// 葉（細長い三角）を、根元から外へ斜めに広げる。シダとソテツの葉に使う
-function frondCrown(count: number, length: number, width: number, lean: number, y: number, color: number) {
-  const parts: THREE.BufferGeometry[] = [];
-  for (let k = 0; k < count; k++) {
-    const leaf = new THREE.ConeGeometry(width, length, 3);
-    leaf.scale(1, 1, 0.25); // 平たくして葉らしくする
-    leaf.translate(0, length / 2, 0);
-    leaf.rotateX(lean);
-    leaf.rotateY((k / count) * Math.PI * 2 + (k % 2) * 0.3);
-    leaf.translate(0, y, 0);
-    parts.push(painted(leaf, color));
-  }
-  return parts;
-}
-
-function fernGeometry(): THREE.BufferGeometry {
-  return mergeGeometries(frondCrown(9, 1, 0.12, 1.05, 0, 0x4a6b2a))!;
-}
-
-function cycadGeometry(): THREE.BufferGeometry {
-  const trunk = painted(new THREE.CylinderGeometry(0.16, 0.22, 0.7, 8).translate(0, 0.35, 0), 0x6b5a3e);
-  return mergeGeometries([trunk, ...frondCrown(12, 1.1, 0.1, 0.9, 0.65, 0x3f6224)])!;
-}
-
-function rockGeometry(): THREE.BufferGeometry {
-  return painted(new THREE.DodecahedronGeometry(1, 0).scale(1, 0.55, 0.8), 0x7b766c);
+// 両面の板の、裏側の法線を裏返さないようにする。
+// three.js は両面の材質で裏から見たときに法線を反転するが、葉の法線は「中心から外向き」にそろえたので、反転すると裏側だけ暗くなる
+function foliageMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    map,
+    vertexColors: true,
+    alphaTest: ALPHA_TEST,
+    side: THREE.DoubleSide,
+    roughness: 0.9,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <normal_fragment_begin>",
+      THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""),
+    );
+  };
+  return mat;
 }
 
 type Kind = {
-  geometry: THREE.BufferGeometry;
+  near: THREE.BufferGeometry;
+  far: THREE.BufferGeometry;
+  material: THREE.Material;
+  lodDistance: number; // カメラからこれより遠いと、簡単な形にする（m）
   count: number;
   scale: [number, number]; // 大きさの幅（m）
+  width?: [number, number]; // 高さに対する横幅の倍率（針葉樹だけ。細いメタセコイア〜広がるヌマスギ）
+  reach: number; // 柵を置いたときに片付ける広さ（大きさに対する倍率。根元から枝や葉の届く所まで）
   shadow: boolean;
   avoidFences: boolean; // 区画の中や柵のそばには置かない（恐竜が木をすり抜けて見えないように）
+  forest?: boolean; // まわりの森に集める（背の高い木）
 };
 
-export function createFlora(blocked: (x: number, z: number) => boolean): THREE.Group {
-  const rand = seeded(20261018);
-  const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide });
-  const kinds: Kind[] = [
-    { geometry: coniferGeometry(), count: 260, scale: [12, 24], shadow: true, avoidFences: true },
-    { geometry: cycadGeometry(), count: 280, scale: [1.6, 3], shadow: true, avoidFences: true },
-    { geometry: rockGeometry(), count: 140, scale: [0.6, 2.2], shadow: true, avoidFences: true },
-    { geometry: fernGeometry(), count: 2600, scale: [0.8, 1.8], shadow: false, avoidFences: false },
-  ];
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const s = new THREE.Vector3();
-  const p = new THREE.Vector3();
-  const tint = new THREE.Color();
-  for (const kind of kinds) {
-    const mesh = new THREE.InstancedMesh(kind.geometry, material, kind.count);
-    mesh.castShadow = kind.shadow;
-    mesh.receiveShadow = true;
-    let placed = 0;
-    for (let tries = 0; placed < kind.count && tries < kind.count * 20; tries++) {
-      // 木は群れて生えるほうが自然なので、針葉樹は森になりやすい所（大きな波が高い所）に多く置く
-      const x = (rand() * 2 - 1) * (HALF - 2);
-      const z = (rand() * 2 - 1) * (HALF - 2);
-      if (kind.avoidFences && blocked(x, z)) continue;
-      if (kind.geometry === kinds[0].geometry) {
-        // 地図の真ん中（パークを作る所）は開けた土地にして、背の高い木はまわりの森に集める。
-        // 木が区画のそばにあると、斜め上から見たときにパークが隠れてしまったため
-        const r = Math.hypot(x, z) / HALF;
-        if (r < 0.55 && rand() > r * r) continue;
-        if (Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05 - 0.5) < 0.05 && rand() < 0.8) continue;
-      }
-      const size = kind.scale[0] + rand() * (kind.scale[1] - kind.scale[0]);
-      p.set(x, heightAt(x, z) - 0.1, z);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rand() * Math.PI * 2);
-      s.setScalar(size);
-      m.compose(p, q, s);
-      mesh.setMatrixAt(placed, m);
-      // 1本ずつ色を少し変えて、同じ形が並んでいる感じを減らす
-      // （頂点の色に掛け合わせる値なので、白に近い色で明るさと赤み・青みをわずかに揺らす）
-      const b = 0.8 + rand() * 0.4;
-      tint.setRGB(b * (0.95 + rand() * 0.1), b, b * (0.9 + rand() * 0.1));
-      mesh.setColorAt(placed, tint);
-      placed++;
-    }
-    mesh.count = placed;
-    group.add(mesh);
+// 1種類の植物。近い形と遠い形の2つのインスタンス描画を持ち、1本ずつの位置と行列は自分で覚えておく
+// （柵で消したり、近い・遠いを入れ替えたりするため）
+class Layer {
+  readonly near: THREE.InstancedMesh;
+  readonly far: THREE.InstancedMesh;
+  readonly x: Float32Array;
+  readonly y: Float32Array;
+  readonly z: Float32Array;
+  readonly reach: Float32Array;
+  readonly matrices: Float32Array;
+  readonly colors: Float32Array;
+  readonly kind: Kind;
+  n = 0;
+  constructor(kind: Kind) {
+    this.kind = kind;
+    const cap = kind.count;
+    this.near = this.mesh(kind.near, cap);
+    this.far = this.mesh(kind.far, cap);
+    this.x = new Float32Array(cap);
+    this.y = new Float32Array(cap);
+    this.z = new Float32Array(cap);
+    this.reach = new Float32Array(cap);
+    this.matrices = new Float32Array(cap * 16);
+    this.colors = new Float32Array(cap * 3);
   }
-  return group;
+  private mesh(geo: THREE.BufferGeometry, cap: number) {
+    const m = new THREE.InstancedMesh(geo, this.kind.material, cap);
+    m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); // カメラが動くと中身を入れ替えるため
+    m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    m.castShadow = this.kind.shadow;
+    m.receiveShadow = true;
+    m.count = 0;
+    return m;
+  }
+  push(x: number, y: number, z: number, reach: number, matrix: THREE.Matrix4, color: THREE.Color) {
+    const k = this.n++;
+    this.x[k] = x;
+    this.y[k] = y;
+    this.z[k] = z;
+    this.reach[k] = reach;
+    matrix.toArray(this.matrices, k * 16);
+    color.toArray(this.colors, k * 3);
+  }
+  // k 番目を消す。最後の1本を空いた所へ移すので、ずらす手間が無い（並び順は関係ないため）
+  removeAt(k: number) {
+    const last = --this.n;
+    this.x[k] = this.x[last];
+    this.y[k] = this.y[last];
+    this.z[k] = this.z[last];
+    this.reach[k] = this.reach[last];
+    this.matrices.copyWithin(k * 16, last * 16, last * 16 + 16);
+    this.colors.copyWithin(k * 3, last * 3, last * 3 + 3);
+  }
+  // カメラからの距離で、近い形と遠い形に振り分け直す
+  sort(cam: THREE.Vector3) {
+    const d2 = this.kind.lodDistance ** 2;
+    const nm = this.near.instanceMatrix.array as Float32Array;
+    const fm = this.far.instanceMatrix.array as Float32Array;
+    const nc = this.near.instanceColor!.array as Float32Array;
+    const fc = this.far.instanceColor!.array as Float32Array;
+    let a = 0;
+    let b = 0;
+    for (let k = 0; k < this.n; k++) {
+      const dist = (this.x[k] - cam.x) ** 2 + (this.y[k] - cam.y) ** 2 + (this.z[k] - cam.z) ** 2;
+      const m = this.matrices.subarray(k * 16, k * 16 + 16);
+      const c = this.colors.subarray(k * 3, k * 3 + 3);
+      if (dist < d2) {
+        nm.set(m, a * 16);
+        nc.set(c, a * 3);
+        a++;
+      } else {
+        fm.set(m, b * 16);
+        fc.set(c, b * 3);
+        b++;
+      }
+    }
+    for (const [mesh, count] of [[this.near, a], [this.far, b]] as const) {
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor!.needsUpdate = true;
+      mesh.boundingSphere = null; // 画面の外の判定に使う範囲を、入れ替えた後の中身で計算し直させる
+    }
+  }
+}
+
+// 点 (px, pz) から線分 (ax, az)-(bx, bz) までの水平の距離
+function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0;
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+export class Flora {
+  readonly group = new THREE.Group();
+  private layers: Layer[] = [];
+  private lastCam = new THREE.Vector3(Infinity, 0, 0);
+  private dirty = true;
+
+  constructor(blocked: (x: number, z: number) => boolean) {
+    const rand = seeded(20261018);
+    const leaf = foliageMaterial(createAtlas());
+    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    const kinds: Kind[] = [
+      {
+        near: coniferGeometry(11, 5, 6),
+        far: coniferGeometry(6, 4, 4, 1.3),
+        material: leaf,
+        lodDistance: 110,
+        count: 260,
+        scale: [12, 24],
+        width: [0.8, 1.25],
+        reach: 0.25, // いちばん下の枝の先（垂れて柵の高さまで下がる）
+        shadow: true,
+        avoidFences: true,
+        forest: true,
+      },
+      {
+        near: cycadGeometry(14, 2, 7),
+        far: cycadGeometry(7, 1, 5),
+        material: leaf,
+        lodDistance: 130, // 遠い形は真上から見ると幹の黒い点が目立ったので、パーク全体を見る距離までは近い形にする（280本だけなので軽い）
+        count: 280,
+        scale: [1.6, 3],
+        reach: 0.9, // 葉の先まで
+        shadow: true,
+        avoidFences: true,
+      },
+      {
+        near: rockGeometry(1),
+        far: rockGeometry(0),
+        material: stone,
+        lodDistance: 60,
+        count: 140,
+        scale: [0.6, 2.2],
+        reach: 1.2, // こぶの出っ張りまで
+        shadow: true,
+        avoidFences: true,
+      },
+      {
+        near: fernGeometry(8, 3),
+        far: fernGeometry(5, 1),
+        material: leaf,
+        lodDistance: 55,
+        count: 2600,
+        scale: [0.8, 1.8],
+        reach: 0.6,
+        shadow: false,
+        avoidFences: false,
+      },
+    ];
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const tint = new THREE.Color();
+    for (const kind of kinds) {
+      const layer = new Layer(kind);
+      for (let tries = 0; layer.n < kind.count && tries < kind.count * 20; tries++) {
+        const x = (rand() * 2 - 1) * (HALF - 2);
+        const z = (rand() * 2 - 1) * (HALF - 2);
+        if (kind.avoidFences && blocked(x, z)) continue;
+        if (kind.forest) {
+          // 地図の真ん中（パークを作る所）は開けた土地にして、背の高い木はまわりの森に集める。
+          // 木が区画のそばにあると、斜め上から見たときにパークが隠れてしまったため。
+          // 木は群れて生えるほうが自然なので、森になりやすい所（大きな波が高い所）に多く置く
+          const r = Math.hypot(x, z) / HALF;
+          if (r < 0.55 && rand() > r * r) continue;
+          if (Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05 - 0.5) < 0.05 && rand() < 0.8) continue;
+        }
+        const size = kind.scale[0] + rand() * (kind.scale[1] - kind.scale[0]);
+        const w = kind.width ? size * (kind.width[0] + rand() * (kind.width[1] - kind.width[0])) : size;
+        const y = heightAt(x, z) - 0.1;
+        p.set(x, y, z);
+        q.setFromAxisAngle(up, rand() * Math.PI * 2);
+        s.set(w, size, w);
+        m.compose(p, q, s);
+        // 1本ずつ色を少し変えて、同じ形が並んでいる感じを減らす
+        // （絵の色に掛け合わせる値なので、白に近い色で明るさと赤み・青みをわずかに揺らす）
+        const b = 0.8 + rand() * 0.4;
+        tint.setRGB(b * (0.95 + rand() * 0.1), b, b * (0.9 + rand() * 0.1));
+        layer.push(x, y, z, kind.reach * w, m, tint);
+      }
+      this.layers.push(layer);
+      this.group.add(layer.near, layer.far);
+    }
+  }
+
+  // 線分（柵の1区間）から margin（m）以内に枝や葉がかかる植物と岩を取り除く。消した数を返す
+  clearAlongSegment(ax: number, az: number, bx: number, bz: number, margin = 1.5): number {
+    let removed = 0;
+    for (const layer of this.layers) {
+      for (let k = 0; k < layer.n; ) {
+        if (distToSegment(layer.x[k], layer.z[k], ax, az, bx, bz) < margin + layer.reach[k]) {
+          layer.removeAt(k); // 最後の1本が k に来るので、k は進めずにもう一度調べる
+          removed++;
+        } else {
+          k++;
+        }
+      }
+    }
+    if (removed) this.dirty = true;
+    return removed;
+  }
+
+  // 毎フレーム呼ぶ。カメラが 4m 以上動いたときだけ、近い形・遠い形を振り分け直す
+  // （毎フレームやると、止まっていても植物の行列を GPU に送り直すことになるため）
+  update(camera: THREE.Camera) {
+    if (!this.dirty && camera.position.distanceToSquared(this.lastCam) < 16) return;
+    this.lastCam.copy(camera.position);
+    this.dirty = false;
+    for (const layer of this.layers) layer.sort(camera.position);
+  }
+
+  // 今の数（記録・確認用）
+  stats() {
+    return this.layers.map((l) => ({ total: l.n, near: l.near.count, far: l.far.count }));
+  }
+}
+
+export function createFlora(blocked: (x: number, z: number) => boolean): Flora {
+  return new Flora(blocked);
 }
