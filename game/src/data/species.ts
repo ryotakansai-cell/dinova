@@ -3,14 +3,13 @@
 // 文は子どもも読むので短くする。事実の文には、必ず出典（sources.ts の id）を付ける。
 // 研究が分かれている所は debated に、分かっていない所は unknown に分けて書き、言い切らない。
 
-import type { Fact, HabitatId, PlantKind } from "./habitats";
-import type { SourceId } from "./sources";
+import type { Fact, HabitatId, PlantKind, Range } from "./habitats";
 
 export type Diet = "herbivore" | "carnivore";
 export const DIET_LABEL: Record<Diet, string> = { herbivore: "草食", carnivore: "肉食" };
 
-// 数の範囲（例: 体重 5〜9トン）。研究や個体で差があるので、1つの値にしない
-export type Range = { min: number; max: number; sources: SourceId[] };
+// Range は habitats.ts（地層の年代にも使う）で決めて、ここからも使えるようにする
+export type { Range };
 
 export type SpeciesInfo = {
   // パークの恐竜（dinos.ts の SpeciesId）と同じ文字にする。パークで恐竜をクリックしたときに、この id で解説を開く
@@ -67,14 +66,6 @@ export const SPECIES_INFO: SpeciesInfo[] = [
       {
         text: "えりかざりの骨に、けがの跡が多い。角で仲間どうし戦った跡と考えられている。近い仲間のセントロサウルスより、ずっと多かった。",
         sources: ["farke2009"],
-      },
-      {
-        text: "ティラノサウルスの歯の跡が、たくさん残った腰の骨が見つかっている。ティラノに食べられたことがあった。",
-        sources: ["ericksonOlson1996"],
-      },
-      {
-        text: "ティラノサウルスと同じ時代・同じ場所（ヘル・クリーク層）にすんでいた。",
-        sources: ["ndgsHellCreek"],
       },
     ],
     debated: [
