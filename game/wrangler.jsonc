@@ -1,0 +1,22 @@
+// DINOVA を Cloudflare Workers で公開する設定。
+// ゲームはサーバーの処理が要らない静的ファイルだけ（npm run build で dist/ にできる）なので、Worker のプログラム（main）は無く、
+// dist/ をそのまま配る。静的ファイルへのリクエストは無料・無制限（配信トレンド・ヨルシカと同じアカウント）
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dinova",
+  "compatibility_date": "2026-10-01",
+
+  // 公開URLは dinova.sukinote.com だけにする。*.workers.dev の既定URLは
+  // アカウントのサブドメイン（本名を含む）が出るのと、入口が増えるだけなので作らない（配信トレンドと同じ判断）
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // 独自ドメインで公開する。DNS の行は Cloudflare が自動で作る
+  "routes": [{ "pattern": "dinova.sukinote.com", "custom_domain": true }],
+
+  "assets": {
+    "directory": "./dist",
+    // 無いページを開かれたら 404 を返す（ゲームは1ページだけで、URL で画面を切り替えないため）
+    "not_found_handling": "none",
+  },
+}

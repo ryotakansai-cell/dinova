@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# wrangler dev（手元で Cloudflare と同じように動かす）が作る一時ファイル
+.wrangler/

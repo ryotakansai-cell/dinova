@@ -1,0 +1,7 @@
+# Cloudflare が返すときに付ける HTTP ヘッダー（Workers の静的ファイルの決まりの書き方）。
+# 作りかけの間は、検索エンジンに載せない。index.html の meta robots は HTML にしか効かないので、
+# 3Dモデル（GLB）や JS などのファイルにも同じ指示を付けるため、ここでも全部に付ける。
+# robots.txt で「来ないで」と書く方法は使わない。来ないと noindex の指示も読まれず、URL だけ検索に出ることがあるため。
+# 完成版で検索に載せるときは、この行と index.html の meta robots を消す
+/*
+  X-Robots-Tag: noindex, nofollow

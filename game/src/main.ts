@@ -9,6 +9,7 @@ import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, setStatus, type Tool } from "./ui";
 import { createWater, isWaterCell } from "./water";
 import { createZukan } from "./zukan/zukan";
+import { createCredits } from "./credits";
 
 // --- 描画の準備
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -188,6 +189,8 @@ createToolbar((t) => {
 
 // 図鑑。道具の列のあとに作る（「図鑑」のボタンを列の最後に足すため）
 const zukan = createZukan();
+// クレジットのボタンは、図鑑のさらに後ろ（いちばん右）に置く
+createCredits();
 
 // 「見る」のとき、恐竜をクリックすると、その種の図鑑の解説を開く。
 // 左ドラッグはカメラの移動にも使うので、押してから離すまでにほとんど動かなかったときだけをクリックとみなす

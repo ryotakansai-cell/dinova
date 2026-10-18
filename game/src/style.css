@@ -64,3 +64,61 @@ body {
   left: auto;
   max-width: 320px;
 }
+
+/* クレジット: 道具の列の中では目立たないよう、小さく薄い文字にする */
+#toolbar button.credits-open {
+  font-size: 12px;
+  padding: 8px 10px;
+  background: transparent;
+  color: #ccc;
+}
+#credits {
+  /* 余白と線も幅に含める（含めないと、スマホで枠が画面の端まではみ出した） */
+  box-sizing: border-box;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 16px 18px;
+  border: 1px solid #ffffff33;
+  border-radius: 10px;
+  background: #1d1f1a;
+  color: #eee;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#credits::backdrop {
+  background: #0008;
+}
+#credits h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+}
+#credits ul {
+  margin: 0;
+  padding-left: 18px;
+}
+#credits li {
+  margin-bottom: 6px;
+}
+#credits a {
+  color: #a6c96a;
+  margin: 0 4px;
+}
+#credits .cr-note,
+#credits p {
+  color: #b9b5a6;
+}
+#credits .cr-note {
+  display: block;
+}
+#credits form {
+  margin-top: 10px;
+  text-align: right;
+}
+#credits form button {
+  font: inherit;
+  padding: 6px 14px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+  color: #eee;
+  cursor: pointer;
+}
