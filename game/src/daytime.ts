@@ -31,7 +31,9 @@ type Look = {
 const LOOKS: Record<Phase, Look> = {
   morning: {
     label: "🌅 朝",
-    azimuth: 20, // 東の低い所。影が西へ長く伸びる
+    // 東南東の低い所。影が西へ長く伸びる。最初は東北東にしたが、最初のカメラ（南から北を見る）から見て
+    // 恐竜が逆光になり、黒い影絵のようになったので、朝も夕も南寄りにした
+    azimuth: -20,
     elevation: 16,
     sunColor: 0xffc890,
     sunIntensity: 2.2,
@@ -58,7 +60,7 @@ const LOOKS: Record<Phase, Look> = {
   },
   evening: {
     label: "🌇 夕",
-    azimuth: 160, // 西の低い所
+    azimuth: 200, // 西南西の低い所
     elevation: 12,
     sunColor: 0xff9450,
     sunIntensity: 2.2,
@@ -76,7 +78,7 @@ const LOOKS: Record<Phase, Look> = {
     azimuth: -120,
     elevation: 50,
     sunColor: 0xa8bcff,
-    sunIntensity: 1.0,
+    sunIntensity: 1.3,
     skyColor: 0x5a6fa8,
     groundColor: 0x232a1c,
     hemiIntensity: 1.0,

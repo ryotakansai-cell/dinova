@@ -26,7 +26,11 @@ body {
   background: #000a;
   flex-wrap: wrap;
   justify-content: center;
+  /* left: 50% だけだと、折り返す幅が画面の右半分しか無いと計算され、スマホで6段に折り返した。
+     中身の幅を先に決めてから、画面の幅に収める */
+  width: max-content;
   max-width: calc(100vw - 32px);
+  box-sizing: border-box;
 }
 #toolbar button {
   font: inherit;
@@ -63,6 +67,41 @@ body {
   right: 12px;
   left: auto;
   max-width: 320px;
+}
+#hint .hint-toggle {
+  display: none;
+}
+/* スマホの幅: ヒントを「？ 操作」のボタンに畳む（左上の状態と横幅を取り合って重なったため） */
+@media (max-width: 640px) {
+  #hint {
+    padding: 0;
+    background: none;
+    max-width: calc(100vw - 24px);
+    pointer-events: auto;
+    text-align: right;
+  }
+  #hint .hint-toggle {
+    display: inline-block;
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 10px;
+    border: 1px solid #ffffff33;
+    border-radius: 8px;
+    background: #000a;
+    color: #eee;
+    cursor: pointer;
+  }
+  #hint .hint-body {
+    display: none;
+    margin-top: 6px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: #000c;
+    text-align: left;
+  }
+  #hint.open .hint-body {
+    display: block;
+  }
 }
 
 /* クレジット: 道具の列の中では目立たないよう、小さく薄い文字にする */
