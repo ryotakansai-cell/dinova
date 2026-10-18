@@ -4,12 +4,13 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { Dino, SPECIES, type SpeciesId } from "./dinos";
 import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
 import { createFlora } from "./flora";
-import { CELL, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
+import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
 import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, setStatus, type Tool } from "./ui";
 import { createWater, isWaterCell } from "./water";
 import { createZukan } from "./zukan/zukan";
 import { createCredits } from "./credits";
+import { fitShadowToMap } from "./shadow";
 
 // --- 描画の準備
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -21,8 +22,9 @@ document.getElementById("app")!.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9c4d8);
-// 遠くをかすませて、地図の端が目立たないようにする
-scene.fog = new THREE.Fog(0xa9c4d8, 180, 420);
+// 遠くをかすませて、地図の端が目立たないようにする。
+// かすみ始め・真っ白になる距離は、いちばん引いたとき（330m）に地図の真ん中が2割ほどかすむくらい（160m 四方の地図のときは 180〜420m）
+scene.fog = new THREE.Fog(0xa9c4d8, 260, 600);
 
 // パークを斜め上から見下ろすカメラ
 const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 1000);
@@ -32,14 +34,20 @@ controls.enableDamping = true;
 controls.screenSpacePanning = false; // 左ドラッグで地面に沿って動く（上下には動かない）
 controls.maxPolarAngle = 1.3; // 地面より下に回り込まないように
 controls.minDistance = 12;
-controls.maxDistance = 240;
+controls.maxDistance = 330; // 地図全体（256m 四方）を見渡せるまで引ける。前の 160m 四方のときは 240
 
 scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x4a5a2a, 1.1));
 const sun = new THREE.DirectionalLight(0xffffff, 2.4);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -HALF, right: HALF, top: HALF, bottom: -HALF, near: 1, far: 300 });
+// 影の絵の細かさ。地図を 256m 四方に広げると、影の範囲が広がって1画素が 7.8cm → 17cm になり、近くで見ると柵の影がにじんだ。
+// PC は 4096（約9cm）にする。スマホは画面が小さく粗さが目立ちにくいのと、GPU のメモリ（4096 だと 64MB）を食うので 2048 のまま
+const shadowSize = matchMedia("(pointer: coarse)").matches ? 2048 : 4096;
+sun.shadow.mapSize.set(shadowSize, shadowSize);
+// 影を描く範囲は地図全体（地面の低い所 −6m 〜 木のてっぺん 32m まで）。太陽から斜めに見た形に合わせる（shadow.ts）
+fitShadowToMap(sun, HALF, -6, 32);
+// 影の深さを少しずらす。ずらさないと、葉が自分の影を細かい縞のように落とし（shadow acne）、カメラを動かすとちらついた
+sun.shadow.bias = -0.0005;
 scene.add(sun);
 
 // 丘のある地形。マス目の線は普段は出さず、柵を置く・壊すときだけマウスの周りに出す（下の cursorGrid）
@@ -89,8 +97,11 @@ function refreshStatus() {
 }
 
 // 最初から区画を2つ用意しておく（何も無い画面から始めると、何をすればよいか分かりにくいため）
-addRect(10, 14, 17, 21);
-addRect(21, 13, 29, 23);
+// 位置は地図の真ん中のマス（mid）から数える。地図の広さ（GRID）を変えても真ん中に残り、
+// 池（water.ts。真ん中からの m で決めている）とも重なり方が変わらないように
+const mid = GRID / 2;
+addRect(mid - 10, mid - 6, mid - 3, mid + 1);
+addRect(mid + 1, mid - 7, mid + 9, mid + 3);
 fences.updateRegions();
 const flora = createFlora((x, z) => {
   // 区画の中か、そのまわり1マス以内（柵のそば）なら置かない
@@ -111,9 +122,9 @@ function clearAroundFence(key: EdgeKey) {
   flora.clearAlongSegment(a.x, a.z, b.x, b.z);
 }
 for (const key of fences.edges) clearAroundFence(key);
-spawn("triceratops", 13, 17);
-spawn("triceratops", 15, 19);
-spawn("trex", 25, 18);
+spawn("triceratops", mid - 7, mid - 3);
+spawn("triceratops", mid - 5, mid - 1);
+spawn("trex", mid + 5, mid - 2);
 
 // --- 操作
 const raycaster = new THREE.Raycaster();

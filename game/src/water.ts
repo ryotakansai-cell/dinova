@@ -24,15 +24,23 @@ const PONDS: Pond[] = [
   { x: 0, z: 36, r: 8, seed: 2.7, level: 0 },
   { x: -50, z: 30, r: 5.5, seed: 5.9, level: 0 },
   { x: 50, z: 40, r: 6, seed: 0.4, level: 0 },
+  // 地図を 256m 四方に広げたときに足した、外側の森の中の池（遠くまで歩いて区画を作る理由になるように）
+  { x: -96, z: 18, r: 7, seed: 3.3, level: 0 },
+  { x: 92, z: -24, r: 6.5, seed: 1.9, level: 0 },
+  { x: 16, z: 92, r: 7.5, seed: 4.7, level: 0 },
+  { x: -78, z: 84, r: 5.5, seed: 0.9, level: 0 },
+  { x: 96, z: 78, r: 6, seed: 2.2, level: 0 },
 ];
 
-// 川の道すじ（地図の奥を西から東へ）。地図の外から入って外へ出る。パークを作る真ん中は通らない
+// 川の道すじ（地図の奥を西から東へ）。地図の外から入って外へ出る。パークを作る真ん中は通らない。
+// 地図を広げたとき、両端を地図の外まで伸ばし、真ん中にパークを作る場所を広く取るため全体を 16m 奥へずらした
 const RIVER_POINTS: [number, number][] = [
-  [-95, -38], [-70, -46], [-48, -36], [-28, -50], [-5, -58], [18, -50], [40, -56], [62, -60], [80, -70], [95, -76],
+  [-150, -60], [-122, -48], [-95, -54], [-70, -62], [-48, -52], [-28, -66], [-5, -74], [18, -66], [40, -72], [62, -76],
+  [80, -86], [100, -92], [124, -86], [150, -96],
 ];
 const RIVER_WIDTH = 4.5; // 半分の幅（m）。川幅は約9m
 // 川の途中を広げて湖にする（流れのゆるい所に水がたまったもの）
-const LAKE = { x: 46, z: -57, r: 9, sigma: 9 };
+const LAKE = { x: 46, z: -73, r: 9, sigma: 9 };
 
 function pondRadius(p: Pond, x: number, z: number): number {
   const a = Math.atan2(z - p.z, x - p.x);
@@ -44,7 +52,12 @@ let riverX: number[] = [];
 let riverZ: number[] = [];
 let riverV: number[] = [];
 let riverW: number[] = [];
-const riverBox = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+// 川の区間を、16m 四方のます目ごとに分けた表（ます目の番号 → そのます目に川の影響が届く区間の番号）。
+// 地形の頂点は6万6千あり、1点ずつ川の百数十の区間を全部調べると、地形を作るのに 0.3 秒かかったため（160m 四方の地図のときは
+// 川を囲む箱の外を飛ばすだけで足りたが、地図を広げると箱が地図の横幅いっぱいになった）
+const BUCKET = 16;
+const riverBuckets = new Map<number, number[]>();
+const bucketKey = (bx: number, bz: number) => (bx + 512) * 1024 + (bz + 512);
 let base: Height = () => 0;
 const waterCells = new Set<string>();
 
@@ -96,12 +109,23 @@ export function initWater(baseHeight: Height) {
     return sum / n;
   });
   riverW = pts.map((p) => RIVER_WIDTH + LAKE.r * Math.exp(-((p.x - LAKE.x) ** 2 + (p.z - LAKE.z) ** 2) / (2 * LAKE.sigma ** 2)));
-  // 川が地形を変える範囲（中心線から 川幅 + 3m の平ら + 12m で丘に戻る）を囲む箱
+  // 川が地形を変える範囲（中心線から 川幅 + 3m の平ら + 12m で丘に戻る）。区間ごとに、この範囲がかかるます目に番号を入れておく
   const reach = Math.max(...riverW) + 20;
-  riverBox.minX = Math.min(...riverX) - reach;
-  riverBox.maxX = Math.max(...riverX) + reach;
-  riverBox.minZ = Math.min(...riverZ) - reach;
-  riverBox.maxZ = Math.max(...riverZ) + reach;
+  riverBuckets.clear();
+  for (let k = 0; k < riverX.length - 1; k++) {
+    const x0 = Math.floor((Math.min(riverX[k], riverX[k + 1]) - reach) / BUCKET);
+    const x1 = Math.floor((Math.max(riverX[k], riverX[k + 1]) + reach) / BUCKET);
+    const z0 = Math.floor((Math.min(riverZ[k], riverZ[k + 1]) - reach) / BUCKET);
+    const z1 = Math.floor((Math.max(riverZ[k], riverZ[k + 1]) + reach) / BUCKET);
+    for (let bx = x0; bx <= x1; bx++) {
+      for (let bz = z0; bz <= z1; bz++) {
+        const key = bucketKey(bx, bz);
+        const list = riverBuckets.get(key);
+        if (list) list.push(k);
+        else riverBuckets.set(key, [k]);
+      }
+    }
+  }
 
   waterCells.clear();
   for (let i = 0; i < GRID; i++) {
@@ -115,10 +139,10 @@ export function initWater(baseHeight: Height) {
 // 川のいちばん近い点。d は川の中心線からの距離、v は谷の高さ、w は半分の幅
 function nearestRiver(x: number, z: number): { d: number; v: number; w: number } {
   let best = { d: Infinity, v: 0, w: RIVER_WIDTH };
-  // 川から十分に遠い点（川の影響が届かない所）は、全部の区間との距離を測らずに返す。
-  // 地形の頂点は2万6千あり、1点ずつ百数十の区間を調べると、地形を作るのに時間がかかったため
-  if (x < riverBox.minX || x > riverBox.maxX || z < riverBox.minZ || z > riverBox.maxZ) return best;
-  for (let k = 0; k < riverX.length - 1; k++) {
+  // その点のます目に川の影響が届く区間だけを調べる。どの区間も届かない所（川から遠い所）は、すぐに返す
+  const list = riverBuckets.get(bucketKey(Math.floor(x / BUCKET), Math.floor(z / BUCKET)));
+  if (!list) return best;
+  for (const k of list) {
     const ax = riverX[k];
     const az = riverZ[k];
     const bx = riverX[k + 1] - ax;

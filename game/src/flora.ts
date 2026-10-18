@@ -159,6 +159,24 @@ function drawSpray(ctx: CanvasRenderingContext2D, rnd: () => number) {
       }
     }
   };
+  // 小枝のあいだの内側を、暗い緑で塗りつぶしておく（葉が重なった奥の暗がり）。
+  // 小枝と透明なすき間が平行に並ぶ縞のままだと、遠くでは縞が1〜2画素の幅になり、アルファテストで抜ける穴は
+  // 縮小した絵でもぼかせないので、カメラを動かすと縞（モアレ）がちらついた。
+  // 内側を塗ると、ちらつきの元になる穴は枝の外側のふちだけになり、内側の小枝の模様は色の違いとしてなめらかに縮む
+  ctx.fillStyle = hsl(104, 34, 20);
+  ctx.beginPath();
+  ctx.moveTo(ox + 8, cy);
+  for (const sg of [-1, 1]) {
+    for (let k = 0; k <= 20; k++) {
+      const s = sg < 0 ? k / 20 : 1 - k / 20;
+      // 小枝の長さの 75% の所を結んだ扇の形（外側の 25% は葉の先がばらける、ふさふさした縁として残す）
+      const len = ((1 - s) * 190 + 30) * 0.75;
+      const th = (50 * Math.PI) / 180;
+      ctx.lineTo(ox + 8 + 492 * s * 0.95 + Math.cos(th) * len, cy + sg * Math.sin(th) * len);
+    }
+  }
+  ctx.closePath();
+  ctx.fill();
   ctx.lineCap = "round";
   ctx.lineWidth = 3;
   let side = 1;
@@ -225,6 +243,9 @@ function drawBark(ctx: CanvasRenderingContext2D, rnd: () => number) {
 }
 
 const ALPHA_TEST = 0.45;
+
+// 背の高い木を減らして開けた土地にする、真ん中からの距離（m）。terrain.ts の平らにする広さ（70m）とそろえた
+const OPEN_RADIUS = 70;
 
 // 縮小した絵（ミップマップ）を自分で作る。
 // 普通に縮小すると、細い葉と透明な所が平均されて透明度が下がり、アルファテストで消えてしまう（遠くの木がすかすかになった）。
@@ -527,23 +548,86 @@ function foliageMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
     map,
     vertexColors: true,
     alphaTest: ALPHA_TEST,
+    // 葉のふちを、MSAA の4つの点のうちいくつを塗るかで半透明に見せる（alpha to coverage）。
+    // アルファテストだけだと、ふちの画素が「塗る・塗らない」の2通りしかなく、カメラを動かすとふちがちらついた
+    alphaToCoverage: true,
     side: THREE.DoubleSide,
     roughness: 0.9,
   });
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <normal_fragment_begin>",
-      THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""),
-    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <normal_fragment_begin>",
+        THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""),
+      )
+      .replace(
+        "#include <alphatest_fragment>",
+        // three.js の alpha to coverage は、しきい値ちょうどで塗る割合が 0 になる式なので、遠くの細い葉ほど薄くなり、
+        // ソテツが葉の無い幹だけに見えた。しきい値で 50% になる式にして、アルファテストと同じ広さを保ったまま、ふちだけをなめらかにする
+        `diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.0001) + 0.5, 0.0, 1.0);
+        if (diffuseColor.a <= 0.0) discard;`,
+      );
   };
+  return mat;
+}
+
+// 近い形と遠い形を、境目の距離で一度に入れ替えると、カメラを動かすたびに境目の植物の形がぱっと変わってちらついた。
+// そこで境目の前後 band m では、両方の形を細かい点の模様（4×4 のディザ）で半分ずつ描き、距離に合わせて割合を変える
+// （近い形が抜けた点を、遠い形がちょうど埋める）。距離は頂点シェーダーで毎フレーム計算するので、
+// 振り分け直しが 4m ごとでも、入れ替わりはなめらかになる
+// 距離を測るカメラの位置。three.js の cameraPosition は影を描くときは太陽の側のカメラになるので、
+// 画面のカメラの位置を自分で渡す（影も画面と同じ割合で入れ替わるように）。全部の材質で1つを共有し、Flora.update で毎フレーム更新する
+const lodCamera = { value: new THREE.Vector3() };
+
+function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod: number, band: number, key: string): M {
+  const before = mat.onBeforeCompile.bind(mat);
+  mat.onBeforeCompile = (shader, renderer) => {
+    before(shader, renderer);
+    shader.uniforms.uLodStart = { value: lod - band / 2 };
+    shader.uniforms.uLodBand = { value: band };
+    shader.uniforms.uLodCamera = lodCamera;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nuniform float uLodStart;\nuniform float uLodBand;\nuniform vec3 uLodCamera;\nvarying float vLodFade;",
+      )
+      .replace(
+        "#include <begin_vertex>",
+        // 1本ずつの根元の位置（インスタンスの行列の4列目）とカメラの距離。0 = 近い形だけ、1 = 遠い形だけ
+        `#include <begin_vertex>
+        vec3 lodOrigin = (modelMatrix * instanceMatrix[3]).xyz;
+        vLodFade = clamp((distance(lodOrigin, uLodCamera) - uLodStart) / uLodBand, 0.0, 1.0);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        varying float vLodFade;
+        float lodDither(vec2 p) {
+          // 4×4 のバイエル行列（となり合う点の値が離れるように並べた表）。画面の画素ごとに 0〜1 のしきい値を返す
+          const float m[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
+          ivec2 i = ivec2(mod(p, 4.0));
+          return (m[i.x + i.y * 4] + 0.5) / 16.0;
+        }`,
+      )
+      .replace(
+        "#include <clipping_planes_fragment>",
+        `#include <clipping_planes_fragment>
+        ${role === "near" ? "if (vLodFade > lodDither(gl_FragCoord.xy)) discard;" : "if (vLodFade <= lodDither(gl_FragCoord.xy)) discard;"}`,
+      );
+  };
+  // three.js は、材質の作り方が同じなら同じシェーダーを使い回す。近い形と遠い形でシェーダーの中身が違うので、別の名前を付ける
+  mat.customProgramCacheKey = () => `${key}-lod-${role}`;
   return mat;
 }
 
 type Kind = {
   near: THREE.BufferGeometry;
   far: THREE.BufferGeometry;
-  material: THREE.Material;
+  material: () => THREE.Material; // 近い形と遠い形で別の材質にする（入れ替わりのディザの向きが逆のため）ので、作る関数を渡す
+  key: string; // シェーダーを使い回すための材質の名前
   lodDistance: number; // カメラからこれより遠いと、簡単な形にする（m）
+  band: number; // 近い形と遠い形を混ぜて入れ替える幅（m）。lodDistance の前後 band/2 ずつ
   count: number;
   scale: [number, number]; // 大きさの幅（m）
   width?: [number, number]; // 高さに対する横幅の倍率（針葉樹だけ。細いメタセコイア〜広がるヌマスギ）
@@ -569,8 +653,8 @@ class Layer {
   constructor(kind: Kind) {
     this.kind = kind;
     const cap = kind.count;
-    this.near = this.mesh(kind.near, cap);
-    this.far = this.mesh(kind.far, cap);
+    this.near = this.mesh(kind.near, cap, "near");
+    this.far = this.mesh(kind.far, cap, "far");
     this.x = new Float32Array(cap);
     this.y = new Float32Array(cap);
     this.z = new Float32Array(cap);
@@ -578,8 +662,12 @@ class Layer {
     this.matrices = new Float32Array(cap * 16);
     this.colors = new Float32Array(cap * 3);
   }
-  private mesh(geo: THREE.BufferGeometry, cap: number) {
-    const m = new THREE.InstancedMesh(geo, this.kind.material, cap);
+  private mesh(geo: THREE.BufferGeometry, cap: number, role: "near" | "far") {
+    const { lodDistance: lod, band, key } = this.kind;
+    const m = new THREE.InstancedMesh(geo, withLodFade(this.kind.material(), role, lod, band, key), cap);
+    // 影を描くときの材質にも、同じ入れ替えを入れる（入れないと、入れ替えの幅の中では両方の形の影が重なって濃くなり、
+    // 振り分け直すたびに影の形が変わった）。絵とアルファテストは three.js が本体の材質から写してくれる
+    m.customDepthMaterial = withLodFade(new THREE.MeshDepthMaterial(), role, lod, band, "depth");
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); // カメラが動くと中身を入れ替えるため
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     m.castShadow = this.kind.shadow;
@@ -606,9 +694,13 @@ class Layer {
     this.matrices.copyWithin(k * 16, last * 16, last * 16 + 16);
     this.colors.copyWithin(k * 3, last * 3, last * 3 + 3);
   }
-  // カメラからの距離で、近い形と遠い形に振り分け直す
+  // カメラからの距離で、近い形と遠い形に振り分け直す。
+  // 入れ替えの幅（band）の中にいる植物は両方に入れる。振り分け直すのはカメラが 4m 動いたときだけなので、
+  // その間に距離が 4m 変わっても幅からはみ出さないよう、少し広めに両方へ入れておく（どちらを描くかはシェーダーが決める）
   sort(cam: THREE.Vector3) {
-    const d2 = this.kind.lodDistance ** 2;
+    const slack = this.kind.band / 2 + 4.5;
+    const nearMax = (this.kind.lodDistance + slack) ** 2;
+    const farMin = Math.max(0, this.kind.lodDistance - slack) ** 2;
     const nm = this.near.instanceMatrix.array as Float32Array;
     const fm = this.far.instanceMatrix.array as Float32Array;
     const nc = this.near.instanceColor!.array as Float32Array;
@@ -619,11 +711,12 @@ class Layer {
       const dist = (this.x[k] - cam.x) ** 2 + (this.y[k] - cam.y) ** 2 + (this.z[k] - cam.z) ** 2;
       const m = this.matrices.subarray(k * 16, k * 16 + 16);
       const c = this.colors.subarray(k * 3, k * 3 + 3);
-      if (dist < d2) {
+      if (dist < nearMax) {
         nm.set(m, a * 16);
         nc.set(c, a * 3);
         a++;
-      } else {
+      }
+      if (dist > farMin) {
         fm.set(m, b * 16);
         fc.set(c, b * 3);
         b++;
@@ -656,15 +749,21 @@ export class Flora {
 
   constructor(blocked: (x: number, z: number) => boolean) {
     const rand = seeded(20261018);
-    const leaf = foliageMaterial(createAtlas());
-    const stone = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    const atlas = createAtlas();
+    const leaf = () => foliageMaterial(atlas);
+    const stone = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    // 本数は 1ha（100m 四方）あたりの数で決め、地図の面積を掛ける（地図を広げても、森やシダの混み具合が変わらないように）。
+    // 160m 四方の地図のときの本数（針葉樹 260・ソテツ 280・岩 140・シダ 2,600）を、その面積 2.56ha で割った値にした
+    const perHectare = (n: number) => Math.round((n * (2 * HALF) ** 2) / 10000);
     const kinds: Kind[] = [
       {
         near: coniferGeometry(11, 5, 6),
         far: coniferGeometry(6, 4, 4, 1.3),
         material: leaf,
+        key: "leaf",
         lodDistance: 110,
-        count: 260,
+        band: 20,
+        count: perHectare(100),
         scale: [12, 24],
         width: [0.8, 1.25],
         reach: 0.25, // いちばん下の枝の先（垂れて柵の高さまで下がる）
@@ -676,8 +775,10 @@ export class Flora {
         near: cycadGeometry(14, 2, 7),
         far: cycadGeometry(7, 1, 5),
         material: leaf,
+        key: "leaf",
         lodDistance: 130, // 遠い形は真上から見ると幹の黒い点が目立ったので、パーク全体を見る距離までは近い形にする（280本だけなので軽い）
-        count: 280,
+        band: 20,
+        count: perHectare(110),
         scale: [1.6, 3],
         reach: 0.9, // 葉の先まで
         shadow: true,
@@ -687,8 +788,10 @@ export class Flora {
         near: rockGeometry(1),
         far: rockGeometry(0),
         material: stone,
+        key: "stone",
         lodDistance: 60,
-        count: 140,
+        band: 12,
+        count: perHectare(55),
         scale: [0.6, 2.2],
         reach: 1.2, // こぶの出っ張りまで
         shadow: true,
@@ -698,8 +801,10 @@ export class Flora {
         near: fernGeometry(8, 3),
         far: fernGeometry(5, 1),
         material: leaf,
+        key: "leaf",
         lodDistance: 55,
-        count: 2600,
+        band: 12,
+        count: perHectare(1000),
         scale: [0.8, 1.8],
         reach: 0.6,
         shadow: false,
@@ -724,7 +829,8 @@ export class Flora {
           // 地図の真ん中（パークを作る所）は開けた土地にして、背の高い木はまわりの森に集める。
           // 木が区画のそばにあると、斜め上から見たときにパークが隠れてしまったため。
           // 木は群れて生えるほうが自然なので、森になりやすい所（大きな波が高い所）に多く置く
-          const r = Math.hypot(x, z) / HALF;
+          // 開けた土地は真ん中から OPEN_RADIUS m まで（地図の広さの割合ではなく m で決め、広げた分は森になる）
+          const r = (Math.hypot(x, z) / OPEN_RADIUS) * 0.55;
           if (r < 0.55 && rand() > r * r) continue;
           if (Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05 - 0.5) < 0.05 && rand() < 0.8) continue;
         }
@@ -766,6 +872,7 @@ export class Flora {
   // 毎フレーム呼ぶ。カメラが 4m 以上動いたときだけ、近い形・遠い形を振り分け直す
   // （毎フレームやると、止まっていても植物の行列を GPU に送り直すことになるため）
   update(camera: THREE.Camera) {
+    lodCamera.value.copy(camera.position); // 入れ替えの割合はシェーダーが毎フレーム計算する
     if (!this.dirty && camera.position.distanceToSquared(this.lastCam) < 16) return;
     this.lastCam.copy(camera.position);
     this.dirty = false;
