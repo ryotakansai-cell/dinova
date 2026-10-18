@@ -1,0 +1,66 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, "Yu Gothic UI", "Meiryo", sans-serif;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #1d1f1a;
+  color: #eee;
+}
+#app canvas {
+  display: block;
+}
+
+#toolbar {
+  position: fixed;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 10px;
+  background: #000a;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 32px);
+}
+#toolbar button {
+  font: inherit;
+  font-size: 14px;
+  padding: 8px 12px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+  color: #eee;
+  cursor: pointer;
+}
+#toolbar button[aria-pressed="true"] {
+  background: #6b8f3a;
+  border-color: #a6c96a;
+}
+
+#status,
+#hint {
+  position: fixed;
+  left: 12px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #000a;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-line;
+  pointer-events: none;
+}
+#status {
+  top: 12px;
+}
+#hint {
+  top: 12px;
+  right: 12px;
+  left: auto;
+  max-width: 320px;
+}
