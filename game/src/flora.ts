@@ -635,6 +635,8 @@ type Kind = {
   shadow: boolean;
   avoidFences: boolean; // 区画の中や柵のそばには置かない（恐竜が木をすり抜けて見えないように）
   forest?: boolean; // まわりの森に集める（背の高い木）
+  // 歩くモード（walk.ts）で人が通り抜けられない太さ（横幅に対する倍率）。無ければ通り抜けられる（シダは葉だけなので）
+  solid?: number;
 };
 
 // 1種類の植物。近い形と遠い形の2つのインスタンス描画を持ち、1本ずつの位置と行列は自分で覚えておく
@@ -770,6 +772,7 @@ export class Flora {
         shadow: true,
         avoidFences: true,
         forest: true,
+        solid: 0.03, // 幹の根元の太さ 0.024 に、皮のでこぼこの分を少し足す
       },
       {
         near: cycadGeometry(14, 2, 7),
@@ -783,6 +786,7 @@ export class Flora {
         reach: 0.9, // 葉の先まで
         shadow: true,
         avoidFences: true,
+        solid: 0.15, // 幹の根元の太さ（葉は通り抜けられる）
       },
       {
         near: rockGeometry(1),
@@ -796,6 +800,7 @@ export class Flora {
         reach: 1.2, // こぶの出っ張りまで
         shadow: true,
         avoidFences: true,
+        solid: 0.85, // 横 1.0・奥行き 0.8 の楕円の岩を円で近似する（こぶの出っ張りで ±16% 揺れる）
       },
       {
         near: fernGeometry(8, 3),
@@ -877,6 +882,24 @@ export class Flora {
     this.lastCam.copy(camera.position);
     this.dirty = false;
     for (const layer of this.layers) layer.sort(camera.position);
+  }
+
+  // (x, z) から range（m）以内にある、通り抜けられない幹と岩（歩くモードの当たり判定に使う）。
+  // 全部で千数百本なので、毎フレーム全部を調べても軽い（場所ごとの表は作らない）
+  obstaclesNear(x: number, z: number, range: number): { x: number; z: number; r: number }[] {
+    const out: { x: number; z: number; r: number }[] = [];
+    for (const layer of this.layers) {
+      const solid = layer.kind.solid;
+      if (!solid) continue;
+      for (let k = 0; k < layer.n; k++) {
+        // 横幅 w は覚えていないが、reach ＝ kind.reach × w なので、そこから戻す
+        const r = (layer.reach[k] / layer.kind.reach) * solid;
+        const dx = layer.x[k] - x;
+        const dz = layer.z[k] - z;
+        if (dx * dx + dz * dz < (range + r) ** 2) out.push({ x: layer.x[k], z: layer.z[k], r });
+      }
+    }
+    return out;
   }
 
   // 今の数（記録・確認用）

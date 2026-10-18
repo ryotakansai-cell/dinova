@@ -12,6 +12,7 @@ import { createZukan } from "./zukan/zukan";
 import { createCredits } from "./credits";
 import { fitShadowToMap } from "./shadow";
 import { createDaytime } from "./daytime";
+import { createWalk } from "./walk";
 
 // --- 描画の準備
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -201,6 +202,10 @@ createToolbar((t) => {
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
 })("view");
 
+// 歩くモード（人の目の高さでフィールドを歩く。walk.ts）。ボタンは道具の列のすぐあと。
+// 図鑑はこのあとで作るが、開くのは恐竜を選んだときなので間に合う
+const walk = createWalk({ camera, controls, scene, fences, dinos, flora, onPickDino: (d) => zukan.open(d.species) });
+
 // 時間帯（朝・昼・夕・夜）の切り替えボタン。道具の列のすぐあとに置く
 // 時間帯で太陽の向きが変わると、太陽から見た地図の形も変わるので、影の範囲をそのたびに合わせ直す（8つの角を測るだけなので軽い）
 const daytime = createDaytime({ scene, sun, hemi, water: water.material, onSunMove: () => fitShadowToMap(sun, HALF, -6, 32) });
@@ -357,8 +362,12 @@ let statusTimer = 0;
 renderer.setAnimationLoop(() => {
   // タブを切り替えて戻ったときに、恐竜が一気にワープしないよう、1フレームの時間に上限を付ける
   const dt = Math.min(clock.getDelta(), 0.1);
-  keyboardMove(dt);
-  controls.update();
+  // 歩いている間は、見下ろしのカメラを動かさない（同じカメラを walk.ts が動かす）
+  if (walk.active) walk.update(dt);
+  else {
+    keyboardMove(dt);
+    controls.update();
+  }
   for (const d of dinos) d.update(dt, fences);
   flora.update(camera);
   water.update(clock.elapsedTime);
@@ -372,4 +381,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell, daytime } });
+Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell, daytime, walk } });
