@@ -27,6 +27,7 @@ dinova/
     ├─ public/models/   ゲームで使う恐竜の GLB
     └─ src/
         ├─ main.ts      入り口。画面・カメラ・光・操作・毎フレームの処理
+        ├─ daytime.ts   時間帯（朝・昼・夕・夜）の光・空・霧・水の色（docs/daytime.md）
         ├─ grid.ts      マス目と、位置 ⇔ マスの変換
         ├─ terrain.ts   丘のある地形（高さの数式）
         ├─ flora.ts     白亜紀の植物

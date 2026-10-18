@@ -2,11 +2,16 @@
 
 export type Tool = "view" | "fence" | "erase" | "triceratops" | "trex";
 
+// 指で操作する画面（スマホ・タブレット）か。MapControls は、1本指で移動、2本指で回転とズームになる
+const TOUCH = matchMedia("(pointer: coarse)").matches;
+
 const TOOLS: { id: Tool; label: string; hint: string }[] = [
   {
     id: "view",
     label: "見る",
-    hint: "左ドラッグ・WASD: 移動\n右ドラッグ・Q/E: 回転\nホイール: ズーム\n恐竜をクリック: 図鑑の解説",
+    hint: TOUCH
+      ? "1本指: 移動\n2本指: 回転・ズーム\n恐竜をタップ: 図鑑の解説"
+      : "左ドラッグ・WASD: 移動\n右ドラッグ・Q/E: 回転\nホイール: ズーム\n恐竜をクリック: 図鑑の解説",
   },
   {
     id: "fence",
@@ -21,10 +26,20 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
 export function createToolbar(onChange: (tool: Tool) => void): (tool: Tool) => void {
   const bar = document.getElementById("toolbar")!;
   const hint = document.getElementById("hint")!;
+  // スマホの幅では左上の状態と重なるので、ヒントは「？ 操作」のボタンに畳み、押したときだけ開く（style.css）
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "hint-toggle";
+  toggle.textContent = "？ 操作";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.onclick = () => toggle.setAttribute("aria-expanded", String(hint.classList.toggle("open")));
+  const body = document.createElement("div");
+  body.className = "hint-body";
+  hint.append(toggle, body);
   const buttons = new Map<Tool, HTMLButtonElement>();
   const select = (tool: Tool) => {
     for (const [id, b] of buttons) b.setAttribute("aria-pressed", String(id === tool));
-    hint.textContent = TOOLS.find((t) => t.id === tool)!.hint;
+    body.textContent = TOOLS.find((t) => t.id === tool)!.hint;
     onChange(tool);
   };
   for (const t of TOOLS) {

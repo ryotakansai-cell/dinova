@@ -11,6 +11,7 @@ import { createWater, isWaterCell } from "./water";
 import { createZukan } from "./zukan/zukan";
 import { createCredits } from "./credits";
 import { fitShadowToMap } from "./shadow";
+import { createDaytime } from "./daytime";
 
 // --- 描画の準備
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -36,7 +37,9 @@ controls.maxPolarAngle = 1.3; // 地面より下に回り込まないように
 controls.minDistance = 12;
 controls.maxDistance = 330; // 地図全体（256m 四方）を見渡せるまで引ける。前の 160m 四方のときは 240
 
-scene.add(new THREE.HemisphereLight(0xdfe8ff, 0x4a5a2a, 1.1));
+// 光と空の色は、時間帯（daytime.ts）が決める。ここで入れる値は、時間帯を作る前の昼の見た目
+const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x4a5a2a, 1.1);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 2.4);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
@@ -198,6 +201,10 @@ createToolbar((t) => {
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
 })("view");
 
+// 時間帯（朝・昼・夕・夜）の切り替えボタン。道具の列のすぐあとに置く
+// 時間帯で太陽の向きが変わると、太陽から見た地図の形も変わるので、影の範囲をそのたびに合わせ直す（8つの角を測るだけなので軽い）
+const daytime = createDaytime({ scene, sun, hemi, water: water.material, onSunMove: () => fitShadowToMap(sun, HALF, -6, 32) });
+
 // 図鑑。道具の列のあとに作る（「図鑑」のボタンを列の最後に足すため）
 const zukan = createZukan();
 // クレジットのボタンは、図鑑のさらに後ろ（いちばん右）に置く
@@ -355,6 +362,7 @@ renderer.setAnimationLoop(() => {
   for (const d of dinos) d.update(dt, fences);
   flora.update(camera);
   water.update(clock.elapsedTime);
+  daytime.update(dt);
   statusTimer -= dt;
   if (statusTimer <= 0) {
     refreshStatus();
@@ -364,4 +372,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell } });
+Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell, daytime } });

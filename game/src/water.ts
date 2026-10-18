@@ -202,7 +202,8 @@ export function wetnessAt(x: number, z: number): number {
 
 // 水面の見た目。揺れは形を動かさず、光の当たり方（面の向き）だけを時間で揺らす。
 // 頂点を動かすと細かいメッシュが要って重くなるため。返す関数を毎フレーム呼んで時間を進める
-export function createWater(): { mesh: THREE.Group; update: (t: number) => void } {
+// material は、時間帯（daytime.ts）が水の色を変えるために外へ渡す
+export function createWater(): { mesh: THREE.Group; material: THREE.MeshStandardMaterial; update: (t: number) => void } {
   const time = { value: 0 };
   const mat = new THREE.MeshStandardMaterial({
     color: 0x3f6a63, // 沼や川の、少し緑がかった濁った水
@@ -271,5 +272,5 @@ export function createWater(): { mesh: THREE.Group; update: (t: number) => void 
   group.add(river);
   group.traverse((o) => (o.renderOrder = 1)); // 地面より後に描く（透ける物は不透明な物のあとに描く決まり）
 
-  return { mesh: group, update: (t) => (time.value = t) };
+  return { mesh: group, material: mat, update: (t) => (time.value = t) };
 }
