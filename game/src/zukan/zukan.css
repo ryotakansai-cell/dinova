@@ -428,3 +428,11 @@
 .zk-mate:focus-visible {
   border-color: var(--zk-accent);
 }
+
+/* まだ研究していない種（経営モード）: 絵は黒いシルエットにする */
+.zk-locked .zk-thumb {
+  filter: brightness(0) opacity(0.55);
+}
+.zk-locked b {
+  letter-spacing: 0.1em;
+}

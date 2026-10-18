@@ -12,6 +12,7 @@ import { createZukan } from "./zukan/zukan";
 import { createCredits } from "./credits";
 import { fitShadowToMap } from "./shadow";
 import { createDaytime } from "./daytime";
+import { createCraft, type Craft } from "./craft/craft";
 
 // --- 描画の準備
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -77,12 +78,19 @@ function addRect(i0: number, j0: number, i1: number, j1: number) {
   }
 }
 
+// パークを片づけるたびに1つ増やす番号。読み込み中に片づけた恐竜が、あとから出てこないようにする（経営と自由の切り替え）
+let worldGen = 0;
 async function spawn(species: SpeciesId, i: number, j: number) {
+  const gen = worldGen;
   const d = await Dino.create(species, { i, j });
+  if (gen !== worldGen) return;
   scene.add(d.object);
   dinos.push(d);
   refreshStatus();
 }
+
+// 経営モード（craft/）。下で作る。作る前に refreshStatus が呼ばれることがあるので undefined も許す
+let craft: Craft | undefined;
 
 function refreshStatus() {
   const count = (s: SpeciesId) => dinos.filter((d) => d.species === s).length;
@@ -91,6 +99,7 @@ function refreshStatus() {
   const dry = fences.regionHasWater.filter((w) => !w).length;
   const parched = dinos.filter((d) => d.parched).length;
   setStatus(
+    (craft?.statusText() ?? "") +
     `区画: ${fences.regions.length}\n` +
       `${SPECIES.triceratops.name}: ${count("triceratops")} / ${SPECIES.trex.name}: ${count("trex")}` +
       (escaped ? `\n⚠ 脱走中: ${escaped}` : "") +
@@ -125,9 +134,23 @@ function clearAroundFence(key: EdgeKey) {
   flora.clearAlongSegment(a.x, a.z, b.x, b.z);
 }
 for (const key of fences.edges) clearAroundFence(key);
-spawn("triceratops", mid - 7, mid - 3);
-spawn("triceratops", mid - 5, mid - 1);
-spawn("trex", mid + 5, mid - 2);
+// 「自由に作る」の最初のパーク。経営モードでは使わず、保存した柵と恐竜を組み立てる（craft/craft.ts）
+function buildFreeLayout() {
+  addRect(mid - 10, mid - 6, mid - 3, mid + 1);
+  addRect(mid + 1, mid - 7, mid + 9, mid + 3);
+  fences.updateRegions();
+  spawn("triceratops", mid - 7, mid - 3);
+  spawn("triceratops", mid - 5, mid - 1);
+  spawn("trex", mid + 5, mid - 2);
+}
+// 柵と恐竜を全部片づける
+function clearWorld() {
+  worldGen++;
+  for (const key of [...fences.edges]) fences.remove(key);
+  fences.updateRegions();
+  for (const d of dinos) scene.remove(d.object);
+  dinos.length = 0;
+}
 
 // --- 操作
 const raycaster = new THREE.Raycaster();
@@ -194,12 +217,13 @@ eraseMarker.visible = false;
 scene.add(eraseMarker);
 
 let tool: Tool = "view";
-createToolbar((t) => {
+const selectTool = createToolbar((t) => {
   tool = t;
   // 「見る」以外では、左ドラッグを柵や恐竜を置く操作に使うので、カメラの移動は右ドラッグ・キーに任せる
   controls.mouseButtons.LEFT = t === "view" ? THREE.MOUSE.PAN : null;
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
-})("view");
+});
+selectTool("view");
 
 // 時間帯（朝・昼・夕・夜）の切り替えボタン。道具の列のすぐあとに置く
 // 時間帯で太陽の向きが変わると、太陽から見た地図の形も変わるので、影の範囲をそのたびに合わせ直す（8つの角を測るだけなので軽い）
@@ -209,6 +233,19 @@ const daytime = createDaytime({ scene, sun, hemi, water: water.material, onSunMo
 const zukan = createZukan();
 // クレジットのボタンは、図鑑のさらに後ろ（いちばん右）に置く
 createCredits();
+
+craft = createCraft({
+  scene, fences, dinos, flora, zukan, spawn, selectTool, buildFreeLayout, clear: clearWorld,
+  addFence(key) {
+    fences.add(key);
+    clearAroundFence(key);
+  },
+  refresh() {
+    fences.updateRegions();
+    refreshStatus();
+  },
+});
+refreshStatus(); // 作っている途中の refreshStatus では、まだ craft が入っていないため
 
 // 「見る」のとき、恐竜をクリックすると、その種の図鑑の解説を開く。
 // 左ドラッグはカメラの移動にも使うので、押してから離すまでにほとんど動かなかったときだけをクリックとみなす
@@ -221,6 +258,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   clickFrom = null;
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
+  if (craft!.click(raycaster)) return; // 発掘場をクリックしたら、発掘の画面を開く
   const hit = raycaster.intersectObjects(dinos.map((d) => d.object), true)[0];
   // 当たったのは恐竜の中の部品（メッシュ）なので、どの恐竜の部品かを探す
   const dino = hit && dinos.find((d) => d.object.getObjectById(hit.object.id));
@@ -238,6 +276,13 @@ function nearestEdge(p: THREE.Vector3): EdgeKey | null {
 }
 
 let dragStart: { i: number; j: number } | null = null;
+// ドラッグの始めから終わりまでの柵の区間
+function fenceKeysBetween(s: { i: number; j: number }, end: { i: number; j: number }): EdgeKey[] {
+  const keys: EdgeKey[] = [];
+  for (let i = Math.min(s.i, end.i); i < Math.max(s.i, end.i); i++) keys.push(edgeKey("h", i, s.j));
+  for (let j = Math.min(s.j, end.j); j < Math.max(s.j, end.j); j++) keys.push(edgeKey("v", s.i, j));
+  return keys;
+}
 function dragEnd(p: THREE.Vector3) {
   // 縦か横の、長く動かした方の向きにだけ柵を伸ばす（斜めの柵は作らない）
   const s = dragStart!;
@@ -256,11 +301,13 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     if (key && fences.edges.has(key)) {
       fences.remove(key);
       fences.updateRegions();
+      craft!.refundFence();
+      craft!.changed();
       refreshStatus();
     }
   } else {
     const cell = cellAt(p.x, p.z);
-    if (cell && fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell)) spawn(tool, cell.i, cell.j);
+    if (cell && fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell) && craft!.canPlace(tool)) craft!.place(tool, cell.i, cell.j);
   }
 });
 
@@ -278,6 +325,9 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     }
     previewLine.geometry.setFromPoints(pts);
     previewLine.visible = true;
+    // 経営で、お金が足りない長さなら赤くする
+    const newEdges = fenceKeysBetween(dragStart, end).filter((k) => !fences.edges.has(k)).length;
+    previewMat.color.set(craft!.canAffordFences(newEdges) ? 0xffe066 : 0xff4444);
   } else if (tool === "erase") {
     const key = nearestEdge(p);
     eraseMarker.visible = !!key && fences.edges.has(key);
@@ -296,7 +346,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
       const c = cellCenter(cell);
       cellMarker.position.set(c.x, heightAt(c.x, c.z) + 0.3, c.z);
       // 区画の中の陸なら緑、外か水の中なら赤（置けない）
-      const ok = fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell);
+      const ok = fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell) && craft!.canPlace(tool);
       (cellMarker.material as THREE.MeshBasicMaterial).color.set(ok ? 0x66ff66 : 0xff4444);
     }
   }
@@ -306,16 +356,15 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   if (tool !== "fence" || !dragStart) return;
   const p = groundPoint(e);
   if (p) {
-    const s = dragStart;
-    const end = dragEnd(p);
-    const keys: EdgeKey[] = [];
-    for (let i = Math.min(s.i, end.i); i < Math.max(s.i, end.i); i++) keys.push(edgeKey("h", i, s.j));
-    for (let j = Math.min(s.j, end.j); j < Math.max(s.j, end.j); j++) keys.push(edgeKey("v", s.i, j));
+    const keys = fenceKeysBetween(dragStart, dragEnd(p));
+    // 経営では、新しく置く区間の分だけお金を払う。足りなければ1区間も置かない
+    if (!craft!.payFences(keys.filter((k) => !fences.edges.has(k)).length)) keys.length = 0;
     for (const key of keys) {
       fences.add(key);
       clearAroundFence(key);
     }
     fences.updateRegions();
+    craft!.changed();
     refreshStatus();
   }
   dragStart = null;
@@ -363,6 +412,7 @@ renderer.setAnimationLoop(() => {
   flora.update(camera);
   water.update(clock.elapsedTime);
   daytime.update(dt);
+  craft!.update(dt);
   statusTimer -= dt;
   if (statusTimer <= 0) {
     refreshStatus();
@@ -372,4 +422,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell, daytime } });
+Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft } });
