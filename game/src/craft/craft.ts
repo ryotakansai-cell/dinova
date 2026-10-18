@@ -233,8 +233,14 @@ export function createCraft(world: World) {
                 : `<p class="cp-actions"><button type="button" data-reset="ask">最初からやり直す</button></p>`
             }`
           : ""
-      }`;
+      }
+      <p class="cp-actions menu-foot"><button type="button" data-credits>クレジット</button></p>`;
     menu.querySelector<HTMLButtonElement>(".cp-close")!.onclick = () => menu.close();
+    // スマホの幅では道具の列からクレジットのボタンを隠すので、ここからも開けるようにする（credits.ts の dialog）
+    menu.querySelector<HTMLButtonElement>("[data-credits]")!.onclick = () => {
+      menu.close();
+      document.querySelector<HTMLDialogElement>("#credits")?.showModal();
+    };
     for (const b of menu.querySelectorAll<HTMLButtonElement>("[data-mode]")) {
       b.onclick = () => {
         setMode(b.dataset.mode as Mode);

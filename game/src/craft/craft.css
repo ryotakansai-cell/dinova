@@ -229,3 +229,15 @@
 #toolbar button[hidden] {
   display: none;
 }
+/* スマホの幅では、道具の列が3段になったので、クレジットのボタンはメニュー（☰）の中に移す */
+@media (max-width: 640px) {
+  #toolbar button.credits-open {
+    display: none;
+  }
+}
+/* スマホの幅では、上に出すと左上の状態と重なるので、道具の列のすぐ上に出す */
+@media (max-width: 640px) {
+  #craft-toast {
+    inset: auto auto 124px 50%;
+  }
+}

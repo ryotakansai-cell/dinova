@@ -4,6 +4,7 @@
 
 import type { SpeciesId } from "../dinos";
 import { START_MONEY } from "../data/economy";
+import { GRID } from "../grid";
 
 export type Mode = "manage" | "free";
 
@@ -43,7 +44,8 @@ export function newManageState(): ManageState {
 
 const isSpecies = (v: unknown): v is SpeciesId => SPECIES_IDS.includes(v as SpeciesId);
 const num = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback);
-const int = (v: unknown) => (typeof v === "number" && Number.isInteger(v) ? v : NaN);
+// 地図の中のマスの番号か（地図を小さくしたあとに古い保存を読んでも、地図の外に柵や恐竜を出さないように）
+const inMap = (v: unknown, max = GRID - 1) => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max;
 
 // 読み込んだ値を、1つずつ確かめながら ManageState にする。おかしな値はその項目だけ初めの値にする
 function sanitize(raw: unknown): ManageState {
@@ -58,11 +60,16 @@ function sanitize(raw: unknown): ManageState {
   if (Array.isArray(r.researched)) s.researched = [...new Set(r.researched.filter(isSpecies))];
   const rest = r.restoring as Record<string, unknown> | null;
   if (rest && isSpecies(rest.species)) s.restoring = { species: rest.species, left: num(rest.left, 0) };
-  // 柵は "h:3:5" の形だけを受け取る
-  if (Array.isArray(r.fences)) s.fences = r.fences.filter((k): k is string => typeof k === "string" && /^[hv]:\d+:\d+$/.test(k));
+  // 柵は "h:3:5" の形で、地図の中のものだけを受け取る（柵はマスの境目なので、番号は GRID まである）
+  if (Array.isArray(r.fences)) {
+    s.fences = r.fences.filter((k): k is string => {
+      const m = typeof k === "string" ? /^[hv]:(\d+):(\d+)$/.exec(k) : null;
+      return !!m && inMap(Number(m[1]), GRID) && inMap(Number(m[2]), GRID);
+    });
+  }
   if (Array.isArray(r.dinos)) {
     for (const d of r.dinos as Record<string, unknown>[]) {
-      if (d && isSpecies(d.species) && int(d.i) >= 0 && int(d.j) >= 0) s.dinos.push({ species: d.species, i: d.i as number, j: d.j as number });
+      if (d && isSpecies(d.species) && inMap(d.i) && inMap(d.j)) s.dinos.push({ species: d.species, i: d.i as number, j: d.j as number });
     }
   }
   s.incomeTimer = num(r.incomeTimer, 0);
