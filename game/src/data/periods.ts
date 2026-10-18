@@ -91,9 +91,10 @@ export function epochsOf(r: { min: number; max: number }): { period: Period; epo
     }
   }
   // 範囲が幅0（min === max）でちょうど境目のときは上で何も入らないので、新しい方の期に入れる
+  // （境目の年代は、新しい方の期の始まりとして決められているため）
   if (out.length === 0 && r.min === r.max) {
     for (const period of PERIODS)
-      for (const epoch of period.epochs) if (r.min <= epoch.start.ma && r.min >= epoch.end.ma) return [{ period, epoch }];
+      for (const epoch of period.epochs) if (r.min <= epoch.start.ma && r.min > epoch.end.ma) return [{ period, epoch }];
   }
   return out;
 }
@@ -112,7 +113,9 @@ export function epochLabel(r: { min: number; max: number }): string {
   const name = (x: { period: Period; epoch: Epoch }) => `${x.period.ja}${x.epoch.ja}`;
   const first = list[0];
   const last = list[list.length - 1];
-  return first === last ? name(first) : `${name(first)}〜${name(last)}`;
+  if (first === last) return name(first);
+  // 同じ紀の中なら「三畳紀中期〜後期」と、紀の名前をくり返さない
+  return first.period === last.period ? `${name(first)}〜${last.epoch.ja}` : `${name(first)}〜${name(last)}`;
 }
 
 // 年表に出す目印（図鑑にいない生き物も、時代の距離を比べるために出す）。

@@ -278,3 +278,153 @@
     display: none;
   }
 }
+
+/* 年表（一覧の上）。帯の長さ＝今から何年前か */
+.zk-tl {
+  position: relative;
+  margin: 4px 0 8px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.zk-tl-marks {
+  position: relative;
+  height: 30px;
+}
+/* 目印の名前。下向きの三角で、帯のどこかを指す */
+.zk-tl-mark {
+  position: absolute;
+  bottom: 6px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  color: var(--zk-text);
+}
+.zk-tl-mark::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top-color: var(--zk-text);
+}
+/* 人間は右のはし（今）。名前が画面の外に出ないよう、右にそろえる */
+.zk-tl-mark.zk-tl-end {
+  transform: translateX(-100%);
+}
+.zk-tl-mark.zk-tl-end::after {
+  left: auto;
+  right: -5px;
+}
+.zk-tl-bar {
+  display: flex;
+  height: 26px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.zk-tl-bar span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  white-space: nowrap;
+  color: #fff;
+  font-weight: bold;
+  text-shadow: 0 1px 2px #0008;
+}
+.zk-tl-ends {
+  display: flex;
+  justify-content: space-between;
+  color: var(--zk-sub);
+  margin-top: 2px;
+}
+/* 2つの目印の間の長さ（かっこの形） */
+.zk-tl-gaps {
+  position: relative;
+  height: 34px;
+}
+.zk-tl-gap {
+  position: absolute;
+  top: 0;
+  height: 8px;
+  border: 2px solid var(--zk-accent);
+  border-top: 0;
+  border-radius: 0 0 4px 4px;
+  box-sizing: border-box;
+}
+.zk-tl-gap span {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  color: var(--zk-accent);
+  font-weight: bold;
+}
+
+/* 一覧の時代ごとの見出し。左の線は ICS の表の色 */
+.zk-period {
+  margin-top: 20px;
+}
+.zk-period h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 0 0 8px;
+  padding-left: 8px;
+  border-left: 6px solid var(--zk-period);
+  font-size: 16px;
+}
+.zk-period-name {
+  font-size: 18px;
+}
+.zk-period h3 small {
+  color: var(--zk-sub);
+  font-weight: normal;
+}
+.zk-period-years {
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--zk-sub);
+}
+.zk-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--zk-line);
+  border-radius: 12px;
+  color: var(--zk-sub);
+  font-size: 14px;
+}
+
+/* 同じ時代・同じ場所の仲間 */
+.zk-note {
+  margin: 0 0 8px;
+  color: var(--zk-sub);
+  font-size: 14px;
+}
+.zk-mates h4 {
+  margin: 12px 0 4px;
+  font-size: 15px;
+}
+.zk-mate-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.zk-mate {
+  font: inherit;
+  min-height: 40px;
+  padding: 4px 14px;
+  border: 1px solid var(--zk-line);
+  border-radius: 999px;
+  background: var(--zk-card);
+  color: var(--zk-text);
+  cursor: pointer;
+}
+.zk-mate:hover,
+.zk-mate:focus-visible {
+  border-color: var(--zk-accent);
+}

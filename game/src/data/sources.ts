@@ -186,7 +186,8 @@ export const SOURCES = {
     url: "https://www.sciltp.com/journals/gttsr/articles/2608004827",
   },
   nhmStegosaurus: {
-    label: "ロンドン自然史博物館",
+    // ティラノのページ（nhmTrex）と同じ文に並ぶので、名前で見分けられるようにする
+    label: "ロンドン自然史博物館（ステゴサウルス）",
     title: "Stegosaurus（Dino Directory）",
     where: "Natural History Museum, London",
     url: "https://www.nhm.ac.uk/discover/dino-directory/stegosaurus.html",

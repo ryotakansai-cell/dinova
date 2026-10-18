@@ -53,7 +53,7 @@ export function notTogetherText(aId: string, bId: string): string | undefined {
     return `${who(a)}と${who(b)}は、本当は一緒に暮らしていない。生きていた時代が、少なくとも約${formatMyr(t.gapMyr)}年はなれている。`;
   }
   return (
-    `${a.name.ja}と${b.name.ja}は同じころに生きていたが、化石が見つかる地層（${HABITATS[a.habitat].name}・${HABITATS[b.habitat].name}）がちがう。` +
+    `${a.name.ja}と${b.name.ja}は、生きていた時代は重なるが、化石が見つかる地層（${HABITATS[a.habitat].name}・${HABITATS[b.habitat].name}）がちがう。` +
     `一緒に暮らしていた証拠は無い。`
   );
 }

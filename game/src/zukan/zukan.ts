@@ -3,36 +3,20 @@
 // パークの main.ts からは createZukan() と open(id) だけを使う。
 
 import "./zukan.css";
-import { HABITATS, PLANT_LABEL, WATER_LABEL, type Fact } from "../data/habitats";
+import { HABITATS, PLANT_LABEL, WATER_LABEL } from "../data/habitats";
+import { ICS_SOURCE, PERIODS, epochLabel, periodOf } from "../data/periods";
 import { SOURCES, type SourceId } from "../data/sources";
 import { ABOUT_RESTORATION, DIET_LABEL, SPECIES_INFO, findSpecies, type Range, type SpeciesInfo } from "../data/species";
+import { companionsOf, encounterFacts, notTogetherText } from "../data/together";
+import { era, esc, factList, sourceLinks } from "./html";
+import { timelineHtml } from "./timeline";
 import { ModelViewer } from "./viewer";
 
 export type Zukan = { open(id?: string): void; close(): void };
 
-// データの文字を HTML に入れる前に、記号を無害な形にする（< などがタグとして読まれないように）
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
 // 数の範囲を「約9m」「約5〜9トン」の形にする
 function range(r: Range, unit: string): string {
   return r.min === r.max ? `約${r.min}${unit}` : `約${r.min}〜${r.max}${unit}`;
-}
-// 66〜68（100万年前の単位）を「約6,800万〜6,600万年前」にする
-function era(r: Range): string {
-  const man = (ma: number) => `${(ma * 100).toLocaleString("ja-JP")}万`;
-  return `約${man(r.max)}〜${man(r.min)}年前`;
-}
-
-function sourceLinks(ids: readonly SourceId[]): string {
-  return ids
-    .map((id) => `<a class="zk-src" href="${esc(SOURCES[id].url)}" target="_blank" rel="noopener">${esc(SOURCES[id].label)}</a>`)
-    .join("");
-}
-
-function factList(facts: readonly Fact[]): string {
-  return `<ul class="zk-facts">${facts.map((f) => `<li>${esc(f.text)}${sourceLinks(f.sources)}</li>`).join("")}</ul>`;
 }
 
 // 解説で使った出典を、出てきた順に重ならないように集める
@@ -41,12 +25,75 @@ function usedSources(s: SpeciesInfo): SourceId[] {
   const all: SourceId[] = [
     ...s.name.meaning.sources,
     ...s.eraMa.sources,
+    ICS_SOURCE,
     ...s.lengthM.sources,
     ...s.weightT.sources,
     ...h.facts.flatMap((f) => f.sources),
+    ...companionsOf(s.id).flatMap((c) => encounterFacts(s.id, c.id)).flatMap((f) => f.sources),
     ...[s.food, s.known, s.debated, s.unknown, s.dinova].flat().flatMap((f) => f.sources),
   ];
   return [...new Set(all)];
+}
+
+function card(s: SpeciesInfo): string {
+  return `
+    <li><button type="button" class="zk-card" data-id="${esc(s.id)}">
+      <img class="zk-thumb" alt="" data-id="${esc(s.id)}">
+      <span class="zk-card-text">
+        <b>${esc(s.name.ja)}</b>
+        <small>${esc(s.name.en)}</small>
+        <span class="zk-tags"><span class="zk-tag zk-${s.diet}">${DIET_LABEL[s.diet]}</span><span class="zk-tag">${range(s.lengthM, "m")}</span></span>
+      </span>
+    </button></li>`;
+}
+
+// 一覧を三畳紀・ジュラ紀・白亜紀に分ける（オーナーと決めた分け方。子どもが学校や本で出会う分け方で覚えやすい）。
+// まだ種のいない時代も見出しは出し、「これから増える」と分かるようにする
+function periodSections(): string {
+  return PERIODS.map((p) => {
+    const list = SPECIES_INFO.filter((s) => periodOf(s.eraMa)?.id === p.id);
+    return `
+      <section class="zk-period" style="--zk-period:${p.color}">
+        <h3><span class="zk-period-name">${esc(p.ja)}</span><small>${esc(p.en)}</small>
+          <span class="zk-period-years">${era({ min: p.end.ma, max: p.start.ma })}</span></h3>
+        ${
+          list.length
+            ? `<ul class="zk-list">${list.map(card).join("")}</ul>`
+            : `<p class="zk-empty">この時代の恐竜は、まだいない。これから増える予定。</p>`
+        }
+      </section>`;
+  }).join("");
+}
+
+// 「同じ時代・同じ場所の仲間」。同じ地層から化石が出る種と、出会っていた証拠を出す
+function companionsHtml(s: SpeciesInfo): string {
+  const h = HABITATS[s.habitat];
+  const mates = companionsOf(s.id);
+  const others = SPECIES_INFO.filter((o) => o.id !== s.id && o.habitat !== s.habitat);
+  const notTogether = others.map((o) => notTogetherText(s.id, o.id)).filter((t): t is string => !!t);
+  return `
+    <section class="zk-sec zk-mates">
+      <h3>同じ時代・同じ場所の仲間</h3>
+      <p class="zk-note">${esc(h.name)}（${esc(epochLabel(h.eraMa))}、${esc(era(h.eraMa))}）から化石が見つかる恐竜。
+        図鑑では、同じ地層の恐竜を「一緒に暮らしていた仲間」としている。${sourceLinks(h.eraMa.sources)}</p>
+      ${
+        mates.length
+          ? `<ul class="zk-mate-list">${mates
+              .map((m) => `<li><button type="button" class="zk-mate" data-id="${esc(m.id)}">${esc(m.name.ja)} →</button></li>`)
+              .join("")}</ul>`
+          : `<p class="zk-empty">図鑑にはまだ、同じ地層の恐竜がいない。</p>`
+      }
+      ${mates
+        .map((m) => {
+          const facts = encounterFacts(s.id, m.id);
+          return facts.length ? `<h4>${esc(m.name.ja)}と出会っていた証拠</h4>${factList(facts)}` : "";
+        })
+        .join("")}
+      <h4>ちがう時代の恐竜と一緒にしたら？</h4>
+      <p class="zk-note">パークでは、ちがう時代やちがう場所の恐竜も、同じ区画に入れられる。でも、本当は一緒に暮らしていない組み合わせもある。
+        化石が出る地層がちがう恐竜は、出会っていなかったかもしれない。</p>
+      ${notTogether.length ? `<ul class="zk-facts">${notTogether.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>` : ""}
+    </section>`;
 }
 
 export function createZukan(): Zukan {
@@ -73,19 +120,8 @@ export function createZukan(): Zukan {
     back.hidden = true;
     body.innerHTML = `
       <p class="zk-lead">化石の研究をもとに、DINOVA がよみがえらせた恐竜たち。えらぶと、くわしい解説が読めるよ。</p>
-      <ul class="zk-list">
-        ${SPECIES_INFO.map(
-          (s) => `
-          <li><button type="button" class="zk-card" data-id="${esc(s.id)}">
-            <img class="zk-thumb" alt="" data-id="${esc(s.id)}">
-            <span class="zk-card-text">
-              <b>${esc(s.name.ja)}</b>
-              <small>${esc(s.name.en)}</small>
-              <span class="zk-tags"><span class="zk-tag zk-${s.diet}">${DIET_LABEL[s.diet]}</span><span class="zk-tag">${range(s.lengthM, "m")}</span></span>
-            </span>
-          </button></li>`,
-        ).join("")}
-      </ul>
+      ${periodSections()}
+      ${timelineHtml()}
       <section class="zk-sec">
         <h3>恐竜は本当によみがえる？</h3>
         ${factList(ABOUT_RESTORATION)}
@@ -119,7 +155,7 @@ export function createZukan(): Zukan {
         <h3>かんたんデータ</h3>
         <dl class="zk-data">
           <dt>名前の意味</dt><dd>${esc(s.name.meaning.text)}${sourceLinks(s.name.meaning.sources)}</dd>
-          <dt>時代</dt><dd>${era(s.eraMa)}（白亜紀の終わり）${sourceLinks(s.eraMa.sources)}</dd>
+          <dt>時代</dt><dd>${era(s.eraMa)}（${esc(epochLabel(s.eraMa))}）${sourceLinks([...s.eraMa.sources, ICS_SOURCE])}</dd>
           <dt>すんでいた所</dt><dd>${esc(h.place)}</dd>
           <dt>体長</dt><dd>${range(s.lengthM, "m")}${sourceLinks(s.lengthM.sources)}</dd>
           <dt>体重</dt><dd>${range(s.weightT, "トン")}（推定）${sourceLinks(s.weightT.sources)}</dd>
@@ -134,6 +170,7 @@ export function createZukan(): Zukan {
         </ul>
         ${factList(h.facts)}
       </section>
+      ${companionsHtml(s)}
       <section class="zk-sec"><h3>食べ物</h3>${factList(s.food)}</section>
       <section class="zk-sec"><h3>研究で分かっていること</h3>${factList(s.known)}</section>
       <section class="zk-sec zk-debated"><h3>研究が分かれていること</h3>${factList(s.debated)}</section>
@@ -148,6 +185,7 @@ export function createZukan(): Zukan {
           })
           .join("")}</ol>
       </section>`;
+    for (const b of body.querySelectorAll<HTMLButtonElement>(".zk-mate")) b.onclick = () => showDetail(b.dataset.id!);
     if (s.model) {
       body.querySelector(".zk-view")!.prepend(viewer.canvas);
       viewer.show(s.model.url, s.model.clip).catch(() => {});
