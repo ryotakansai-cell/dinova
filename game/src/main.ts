@@ -363,8 +363,9 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   keyboardMove(dt);
   controls.update();
-  for (const d of dinos) d.update(dt, fences);
-  gameClock.update(dt);
+  // ゲームの時計を進める。恐竜の歩き・動きは本物の秒（dt）、のどの渇きはゲームの時間（gameHours）で進める
+  const gameHours = gameClock.update(dt);
+  for (const d of dinos) d.update(dt, fences, gameHours);
   flora.update(camera);
   water.update(clock.elapsedTime);
   daytime.update();
