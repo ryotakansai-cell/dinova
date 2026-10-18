@@ -16,6 +16,9 @@ export class FenceSystem {
   // どのマスがどの区画に入っているか（区画の番号）。柵で囲まれていないマスは入っていない
   regionOf = new Map<string, number>();
   regions: Cell[][] = [];
+  // 柵が変わるたびに1つ増える番号。恐竜は、道を決めたときの番号と違えば道を計算し直す
+  // （古い道のままだと、あとから置いた柵をすり抜けてしまった）
+  version = 0;
 
   // 柵の見た目は全部の区間で同じなので、形と色を1つずつ作って使い回す（メモリと読み込みの節約）
   private postGeo = new THREE.BoxGeometry(0.35, FENCE_HEIGHT, 0.35);
@@ -78,6 +81,7 @@ export class FenceSystem {
   // 区画を数え直す。地図のふちから柵を越えずに行けるマスを「外」として塗り、
   // 塗れずに残ったマスを、つながりごとに1つの区画とする（塗りつぶしは幅優先探索）
   updateRegions() {
+    this.version++;
     const outside = new Set<string>();
     const queue: Cell[] = [];
     for (let k = 0; k < GRID; k++) {

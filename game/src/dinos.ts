@@ -39,6 +39,9 @@ export class Dino {
   private clips: THREE.AnimationClip[];
   private current: THREE.AnimationAction | null = null;
   private path: Cell[] = [];
+  private target: Cell | null = null;
+  // 道を決めたときの柵の番号（FenceSystem.version）。柵が変わったら道を計算し直すために覚えておく
+  private planVersion = -1;
   private wait = 0;
 
   constructor(species: SpeciesId, gltf: GLTF, cell: Cell) {
@@ -98,7 +101,15 @@ export class Dino {
       const cells = fences.regions[region];
       target = cells[Math.floor(Math.random() * cells.length)];
     }
-    this.path = fences.path(here, target).slice(1);
+    this.target = target;
+    this.planPath(fences);
+  }
+
+  // 今いるマスから行き先までの道を、今の柵で計算する。たどり着けなければ休む
+  private planPath(fences: FenceSystem) {
+    const here = this.cell;
+    this.planVersion = fences.version;
+    this.path = here && this.target ? fences.path(here, this.target).slice(1) : [];
     if (this.path.length) this.play("Walk");
     else this.rest();
   }
@@ -127,6 +138,11 @@ export class Dino {
       if (this.wait <= 0) this.pickTarget(fences);
       return;
     }
+    // 歩いている途中で柵が置かれた・壊されたら、今の柵で道を計算し直す
+    if (this.planVersion !== fences.version) {
+      this.planPath(fences);
+      if (this.path.length === 0) return;
+    }
     // マスの真ん中を1つずつたどるとカクカク曲がるので、まっすぐ行ける一番先のマスを目指す
     while (this.path.length > 1 && this.canGoStraight(fences, this.path[1])) this.path.shift();
     const goal = cellCenter(this.path[0]);
@@ -147,7 +163,20 @@ export class Dino {
     // 向きが大きくずれている間は、ゆっくり進む（横歩きや、目標の周りをぐるぐる回るのを防ぐ）
     const speed = SPECIES[this.species].speed * Math.max(0, Math.cos(diff));
     const step = Math.min(dist, speed * dt);
-    pos.x += Math.sin(this.object.rotation.y) * step;
-    pos.z += Math.cos(this.object.rotation.y) * step;
+    const nx = pos.x + Math.sin(this.object.rotation.y) * step;
+    const nz = pos.z + Math.cos(this.object.rotation.y) * step;
+    // 最後の守り: 別のマスへ入る瞬間に、間に柵が無いかを確かめる。向きを変えながら進むので、
+    // 道どおりでも柵のあるとなりのマスへはみ出しそうになることがあるため
+    const from = this.cell;
+    const to = cellAt(nx, nz);
+    if (from && (!to || to.i !== from.i || to.j !== from.j)) {
+      if (!to || !fences.neighbors(from).some((n) => n.i === to.i && n.j === to.j)) {
+        this.path = [];
+        this.rest();
+        return;
+      }
+    }
+    pos.x = nx;
+    pos.z = nz;
   }
 }
