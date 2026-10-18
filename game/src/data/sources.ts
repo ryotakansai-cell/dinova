@@ -172,6 +172,52 @@ export const SOURCES = {
     url: "https://www.app.pan.pl/archive/published/app67/app009212021.html",
   },
 
+  // --- 時代
+  icsChart: {
+    label: "国際層序委員会 v2026/06",
+    title: "International Chronostratigraphic Chart（国際年代層序表）v2026/06",
+    where: "International Commission on Stratigraphy（Cohen ら 2025, updated）",
+    url: "https://stratigraphy.org/ICSchart/ChronostratChart2026-06.pdf",
+  },
+  tholt2025: {
+    label: "Tholt ら 2025",
+    title: "A Case Study of Maximum Depositional Ages from Terrestrial Sandstones near the Cretaceous—Paleogene Transition, Western Williston Basin, USA",
+    where: "Geochronology, Thermochronology and Time Scale Research",
+    url: "https://www.sciltp.com/journals/gttsr/articles/2608004827",
+  },
+  nhmStegosaurus: {
+    label: "ロンドン自然史博物館",
+    title: "Stegosaurus（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/stegosaurus.html",
+  },
+  smithsonianHomoSapiens: {
+    label: "スミソニアン博物館",
+    title: "Homo sapiens（Human Origins）",
+    where: "Smithsonian National Museum of Natural History",
+    url: "https://humanorigins.si.edu/evidence/human-fossils/species/homo-sapiens",
+  },
+
+  // --- 同じ時代・同じ場所の仲間（ティラノとトリケラトプスが出会っていた根拠）
+  berkeleyBite1996: {
+    label: "カリフォルニア大学バークレー校 1996",
+    title: "Nibbling Triceratops（1996年9月11日）",
+    where: "Berkeleyan, University of California, Berkeley",
+    url: "https://newsarchive.berkeley.edu/news/berkeleyan/1996/0911/chomp.html",
+  },
+  ericksonBiteForce1996: {
+    label: "Erickson ら 1996",
+    title: "Bite-force estimation for Tyrannosaurus rex from tooth-marked bones",
+    where: "Nature",
+    url: "https://doi.org/10.1038/382706a0",
+  },
+  happ2008: {
+    label: "Happ 2008（フロリダ自然史博物館の紹介）",
+    title: "An analysis of predator-prey behavior in a head-to-head encounter between Tyrannosaurus rex and Triceratops（『Tyrannosaurus rex, the Tyrant King』の章）",
+    where: "Florida Museum of Natural History（紹介のページ）",
+    url: "https://www.floridamuseum.ufl.edu/fossilproject/blog/featured-fossil-triceratops-vs-tyrannosaurus",
+  },
+
   // --- 復元の話（どの恐竜にも当てはまる）
   allentoft2012: {
     label: "Allentoft ら 2012",
