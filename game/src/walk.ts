@@ -71,8 +71,50 @@ export type Walk = {
   };
 };
 
+// 地図の外の地面（すそ）。目の高さで地図の端に立つと、地面がそこで切れて、その先に空しか無い崖のように見えたので、
+// 地図のふちから外へ地面を伸ばし、霧の中へ消えるようにする。見下ろしのときの見た目は変えないよう、歩いている間だけ出す。
+// 内側のふちは地形のふちの頂点（1m ごと）と同じ点・同じ高さにして、つなぎ目にすき間や段ができないようにする
+function createSkirt(): THREE.Mesh {
+  const N = 2 * HALF; // 1辺の点の数 − 1（1m ごと。terrain.ts の地形の細かさと同じ）
+  const RINGS = [0, 30, 1500]; // ふちからの距離（m）。30m までで高さを 0 へ近づけ、その先は平らに霧の向こうまで
+  const pos: number[] = [];
+  const index: number[] = [];
+  // 正方形のふちを1周する点（反時計回り）と、外向きの向き
+  const edge: { x: number; z: number; nx: number; nz: number }[] = [];
+  for (let k = 0; k < N; k++) edge.push({ x: -HALF + k, z: HALF, nx: 0, nz: 1 });
+  for (let k = 0; k < N; k++) edge.push({ x: HALF, z: HALF - k, nx: 1, nz: 0 });
+  for (let k = 0; k < N; k++) edge.push({ x: HALF - k, z: -HALF, nx: 0, nz: -1 });
+  for (let k = 0; k < N; k++) edge.push({ x: -HALF, z: -HALF + k, nx: -1, nz: 0 });
+  for (const e of edge) {
+    const h = heightAt(e.x, e.z);
+    for (const d of RINGS) {
+      // 角では外向きを斜めにして、となりの辺のすそとすき間ができないようにする
+      const cx = Math.abs(e.x) === HALF && Math.abs(e.z) === HALF ? Math.sign(e.x) : e.nx;
+      const cz = Math.abs(e.x) === HALF && Math.abs(e.z) === HALF ? Math.sign(e.z) : e.nz;
+      pos.push(e.x + cx * d, d === 0 ? h : d <= 30 ? h * 0.3 : 0, e.z + cz * d);
+    }
+  }
+  const R = RINGS.length;
+  for (let k = 0; k < edge.length; k++) {
+    const a = k * R;
+    const b = ((k + 1) % edge.length) * R;
+    for (let r = 0; r < R - 1; r++) index.push(a + r, a + r + 1, b + r, b + r, a + r + 1, b + r + 1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
+  // 色は地形のコケとシダの色の間（terrain.ts の MOSS と FERN の中くらい）。表と裏のどちらからでも見えるようにする
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x465f28, roughness: 1, side: THREE.DoubleSide }));
+  mesh.receiveShadow = true;
+  mesh.visible = false;
+  return mesh;
+}
+
 export function createWalk(deps: WalkDeps): Walk {
   const { camera, controls, scene, fences, dinos, flora } = deps;
+  const skirt = createSkirt();
+  scene.add(skirt);
 
   // --- 画面の部品: 入力を受ける透明な板、狙いの点、スマホのスティック、短いお知らせ
   const layer = document.createElement("div");
@@ -195,9 +237,13 @@ export function createWalk(deps: WalkDeps): Walk {
     for (const o of flora.obstaclesNear(p.x, p.y, RADIUS + 0.5)) pushOut(p, o.x, o.z, RADIUS + o.r);
   }
 
-  const clampToMap = (p: THREE.Vector2) => {
-    p.x = Math.max(-HALF + EDGE, Math.min(HALF - EDGE, p.x));
-    p.y = Math.max(-HALF + EDGE, Math.min(HALF - EDGE, p.y));
+  // 地図の中へ戻す。戻したら true
+  const clampToMap = (p: THREE.Vector2): boolean => {
+    const x = Math.max(-HALF + EDGE, Math.min(HALF - EDGE, p.x));
+    const z = Math.max(-HALF + EDGE, Math.min(HALF - EDGE, p.y));
+    const out = x !== p.x || z !== p.y;
+    p.set(x, z);
+    return out;
   };
 
   // 柵を1本もまたいでいないか（マスが変わったとき、前のマスから柵にさえぎられずに入れるマスか）。
@@ -218,10 +264,11 @@ export function createWalk(deps: WalkDeps): Walk {
   // (dx, dz) だけ動かす。1回に 0.15m までに分けて動かし（速く動いても柵の厚みを飛び越えないように）、
   // そのたびに 恐竜 → 幹と岩 → 柵 → 地図の端 の順で押し出す。柵を最後にするのは、押し出し合いになったときに
   // 柵の向こうへ押し込まれないようにするため。深い水に入る動きは、その向きの成分だけ取り消す（岸に沿ってすべって歩ける）
-  function moveBy(dx: number, dz: number): { fence: boolean; deep: boolean } {
+  function moveBy(dx: number, dz: number): { fence: boolean; deep: boolean; edge: boolean } {
     const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.15));
     let fence = false;
     let deep = false;
+    let edge = false;
     const next = new THREE.Vector2();
     for (let k = 0; k < n; k++) {
       const sx = dx / n;
@@ -245,7 +292,7 @@ export function createWalk(deps: WalkDeps): Walk {
       resolveDinos(next);
       resolveFlora(next);
       if (resolveFences(next)) fence = true;
-      clampToMap(next);
+      if (clampToMap(next)) edge = true;
       // 押し出した結果、深い水に入った・柵をまたいだなら、この1歩は動かない
       if (!wadeable(next.x, next.y) || crossesFence(pos, next)) {
         if (crossesFence(pos, next)) fence = true;
@@ -253,7 +300,7 @@ export function createWalk(deps: WalkDeps): Walk {
       }
       pos.copy(next);
     }
-    return { fence, deep };
+    return { fence, deep, edge };
   }
 
   // 恐竜が歩いてきて体が重なったときに、人を押し出す（自分が動いていなくても毎フレーム）
@@ -325,6 +372,7 @@ export function createWalk(deps: WalkDeps): Walk {
     camera.updateProjectionMatrix();
     fog.near = FOG.near;
     fog.far = FOG.far;
+    skirt.visible = true;
     active = true;
     layer.hidden = false;
     document.body.classList.add("walking");
@@ -346,6 +394,7 @@ export function createWalk(deps: WalkDeps): Walk {
     camera.updateProjectionMatrix();
     fog.near = saved.fogNear;
     fog.far = saved.fogFar;
+    skirt.visible = false;
     controls.enabled = true;
     controls.update();
     saved = null;
@@ -417,6 +466,16 @@ export function createWalk(deps: WalkDeps): Walk {
     layer.classList.toggle("locked", !!document.pointerLockElement);
   });
 
+  // 指やマウスが板の外へ出ても、離すまでの動きを受け取り続ける。ブラウザによっては失敗して例外になるが、
+  // 受け取れないのは板の外に出た間だけなので、止めずに続ける
+  const capture = (el: HTMLElement, id: number) => {
+    try {
+      el.setPointerCapture(id);
+    } catch {
+      // 何もしない
+    }
+  };
+
   // --- 入力: マウスと指（板の上）
   // PC: 押して離す（ほとんど動かさない）と、恐竜に当たれば図鑑、当たらなければマウスを捕まえて見回す（Pointer Lock）。
   // 捕まえられないとき（ブラウザが許さないなど）も、ドラッグで見回せる。
@@ -425,7 +484,7 @@ export function createWalk(deps: WalkDeps): Walk {
   layer.addEventListener("pointerdown", (e) => {
     if (e.target === stick || e.target === knob) return;
     presses.set(e.pointerId, { x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: 0 });
-    layer.setPointerCapture(e.pointerId);
+    capture(layer, e.pointerId);
   });
   layer.addEventListener("pointermove", (e) => {
     if (document.pointerLockElement === layer) {
@@ -477,7 +536,7 @@ export function createWalk(deps: WalkDeps): Walk {
   stick.addEventListener("pointerdown", (e) => {
     e.stopPropagation();
     stickId = e.pointerId;
-    stick.setPointerCapture(e.pointerId);
+    capture(stick, e.pointerId);
     const r = stick.getBoundingClientRect();
     stickCenter = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     moveStick(e);
@@ -555,6 +614,7 @@ export function createWalk(deps: WalkDeps): Walk {
       const r = moveBy(vel.x * dt, vel.y * dt);
       if (r.fence && len > 0) showNotice("柵の向こうは区画（恐竜の飼育場）。中には入れない");
       else if (r.deep && len > 0) showNotice("ここから先は深くて入れない");
+      else if (r.edge && len > 0) showNotice("ここがパークの土地の端");
       // 揺れは、実際に進んだ距離で進める（壁に向かって足踏みしているときは揺らさない）
       bobPhase += (pos.distanceTo(before) / STEP_LEN) * Math.PI;
     }
