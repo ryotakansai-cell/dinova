@@ -40,6 +40,8 @@ sun.position.set(60, 100, 40);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -HALF, right: HALF, top: HALF, bottom: -HALF, near: 1, far: 300 });
+// 影の深さを少しずらす。ずらさないと、葉が自分の影を細かい縞のように落とし（shadow acne）、カメラを動かすとちらついた
+sun.shadow.bias = -0.0005;
 scene.add(sun);
 
 // 丘のある地形。マス目の線は普段は出さず、柵を置く・壊すときだけマウスの周りに出す（下の cursorGrid）
