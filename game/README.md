@@ -22,7 +22,7 @@ npm run build    # 公開用のファイルを dist/ に作る（型のチェッ
 | `src/ui.ts` | 画面下の道具のボタンと、左上の状態・右上のヒント |
 | `src/terrain.ts` | 丘のある地形（高さの数式と、地面のメッシュ・色） |
 | `src/water.ts` | 川と池（地形のくぼみ・水面・水のマス・岸の湿り気）。くわしくは `docs/water.md` |
-| `src/flora.ts` | 白亜紀の植物（針葉樹・シダ・ソテツ・岩）をコードで作って置く |
+| `src/flora.ts` | 白亜紀の植物（針葉樹・シダ・ソテツ・岩）。葉の絵を canvas で描いて板に貼り、近い・遠いで形を変える。柵のまわりを片付ける（詳しくは `docs/plants.md`） |
 | `public/models/` | 恐竜の GLB（`models/trellis2/` の動き付きの版をコピーしたもの） |
 
 恐竜のモデルを作り直したら、`public/models/` にコピーし直す。

@@ -1,0 +1,184 @@
+// 図鑑の出典（論文・博物館のページ）。
+// 1か所にまとめて名前（id）で参照する。同じ論文を何度も書かずに済み、図鑑の「出典」の一覧も重ならずに作れるため。
+// 論文は 2026-10-18 に Crossref（論文の登録の公式データベース）で、題名・著者・年を確かめた。
+
+export type Source = {
+  // 図鑑に出す短い名前（例: 「Bell ら 2017」）
+  label: string;
+  // 題名と、のっている雑誌・サイト（出典の一覧に出す）
+  title: string;
+  where: string;
+  url: string;
+};
+
+// `as const satisfies` で、型の形は確かめつつ、キー（id）の一覧を型として取り出せるようにする。
+// こうすると、species.ts で存在しない出典の id を書いたときに、ビルドで気づける
+export const SOURCES = {
+  // --- 博物館
+  nhmTriceratops: {
+    label: "ロンドン自然史博物館",
+    title: "Triceratops（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/triceratops.html",
+  },
+  nhmTrex: {
+    label: "ロンドン自然史博物館",
+    title: "Tyrannosaurus（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/tyrannosaurus.html",
+  },
+  fieldSue: {
+    label: "フィールド自然史博物館",
+    title: "How well do you know SUE?",
+    where: "Field Museum, Chicago",
+    url: "https://www.fieldmuseum.org/blog/how-well-do-you-know-sue",
+  },
+  ndgsHellCreek: {
+    label: "ノースダコタ州 地質調査所",
+    title: "Hell Creek Formation（ポスター）",
+    where: "North Dakota Geological Survey",
+    url: "https://www.dmr.nd.gov/ndfossil/Poster/hellcreek/pdf/Hell_Creek.pdf",
+  },
+
+  // --- 環境
+  arensAllen2014: {
+    label: "Arens & Allen 2014",
+    title: "A florule from the base of the Hell Creek Formation in the type area of eastern Montana: Implications for vegetation and climate",
+    where: "GSA Special Paper 503",
+    url: "https://pure.psu.edu/en/publications/a-florule-from-the-base-of-the-hell-creek-formation-in-the-type-a/",
+  },
+  nichols2002: {
+    label: "Nichols 2002",
+    title: "Palynology and palynostratigraphy of the Hell Creek Formation in North Dakota: A microfossil record of plants at the end of Cretaceous time",
+    where: "GSA Special Paper 361",
+    url: "https://www.usgs.gov/publications/palynology-and-palynostratigraphy-hell-creek-formation-north-dakota-a-microfossil",
+  },
+  wilf2003: {
+    label: "Wilf ら 2003",
+    title: "Correlated terrestrial and marine evidence for global climate changes before mass extinction at the Cretaceous–Paleogene boundary",
+    where: "PNAS",
+    url: "https://doi.org/10.1073/pnas.0234701100",
+  },
+  gray2018: {
+    label: "Gray ら 2018（学会の要旨）",
+    title: "A high resolution carbonate-clumped terrestrial temperature record from a Cretaceous-Paleogene section in North Dakota, USA",
+    where: "Goldschmidt 2018",
+    url: "https://goldschmidtabstracts.info/2018/871.pdf",
+  },
+
+  // --- トリケラトプス
+  farke2009: {
+    label: "Farke ら 2009",
+    title: "Evidence of Combat in Triceratops",
+    where: "PLoS ONE",
+    url: "https://doi.org/10.1371/journal.pone.0004252",
+  },
+  paulChristiansen2000: {
+    label: "Paul & Christiansen 2000",
+    title: "Forelimb posture in neoceratopsian dinosaurs: implications for gait and locomotion",
+    where: "Paleobiology",
+    url: "https://doi.org/10.1666/0094-8373(2000)026%3C0450:FPINDI%3E2.0.CO;2",
+  },
+  thompsonHolmes2007: {
+    label: "Thompson & Holmes 2007",
+    title: "Forelimb Stance and Step Cycle in Chasmosaurus irvinensis",
+    where: "Palaeontologia Electronica",
+    url: "https://palaeo-electronica.org/2007_1/step/index.html",
+  },
+  mallon2013: {
+    label: "Mallon ら 2013",
+    title: "Feeding height stratification among the herbivorous dinosaurs from the Dinosaur Park Formation (upper Campanian) of Alberta, Canada",
+    where: "BMC Ecology",
+    url: "https://doi.org/10.1186/1472-6785-13-14",
+  },
+  scannellaHorner2010: {
+    label: "Scannella & Horner 2010",
+    title: "Torosaurus Marsh, 1891, is Triceratops Marsh, 1889 (Ceratopsidae: Chasmosaurinae): synonymy through ontogeny",
+    where: "Journal of Vertebrate Paleontology",
+    url: "https://doi.org/10.1080/02724634.2010.483632",
+  },
+  longrichField2012: {
+    label: "Longrich & Field 2012",
+    title: "Torosaurus Is Not Triceratops: Ontogeny in Chasmosaurine Ceratopsids as a Case Study in Dinosaur Taxonomy",
+    where: "PLoS ONE",
+    url: "https://doi.org/10.1371/journal.pone.0032623",
+  },
+  smithsonianTriceratopsSkin: {
+    label: "Smithsonian Magazine",
+    title: "Triceratops Wasn’t Toxic（2012年）",
+    where: "Smithsonian Magazine",
+    url: "https://www.smithsonianmag.com/science-nature/triceratops-wasnt-toxic-53573135/",
+  },
+
+  // --- ティラノサウルス
+  bell2017: {
+    label: "Bell ら 2017",
+    title: "Tyrannosauroid integument reveals conflicting patterns of gigantism and feather evolution",
+    where: "Biology Letters",
+    url: "https://doi.org/10.1098/rsbl.2017.0092",
+  },
+  xu2012: {
+    label: "Xu ら 2012",
+    title: "A gigantic feathered dinosaur from the Lower Cretaceous of China",
+    where: "Nature",
+    url: "https://doi.org/10.1038/nature10906",
+  },
+  cullen2023: {
+    label: "Cullen ら 2023",
+    title: "Theropod dinosaur facial reconstruction and the importance of soft tissues in paleobiology",
+    where: "Science",
+    url: "https://doi.org/10.1126/science.abo7877",
+  },
+  erickson2004: {
+    label: "Erickson ら 2004",
+    title: "Gigantism and comparative life-history parameters of tyrannosaurid dinosaurs",
+    where: "Nature",
+    url: "https://doi.org/10.1038/nature02699",
+  },
+  ericksonOlson1996: {
+    label: "Erickson & Olson 1996",
+    title: "Bite marks attributable to Tyrannosaurus rex: preliminary description and implications",
+    where: "Journal of Vertebrate Paleontology",
+    url: "https://doi.org/10.1080/02724634.1996.10011297",
+  },
+  depalma2013: {
+    label: "DePalma ら 2013",
+    title: "Physical evidence of predatory behavior in Tyrannosaurus rex",
+    where: "PNAS",
+    url: "https://doi.org/10.1073/pnas.1216534110",
+  },
+  hutchinsonGarcia2002: {
+    label: "Hutchinson & Garcia 2002",
+    title: "Tyrannosaurus was not a fast runner",
+    where: "Nature",
+    url: "https://doi.org/10.1038/4151018a",
+  },
+  vanBijlert2021: {
+    label: "van Bijlert ら 2021",
+    title: "Natural Frequency Method: estimating the preferred walking speed of Tyrannosaurus rex based on tail natural frequency",
+    where: "Royal Society Open Science",
+    url: "https://doi.org/10.1098/rsos.201441",
+  },
+  smithsonianTrexFinger: {
+    label: "Smithsonian Magazine",
+    title: "How Tyrannosaurus Lost a Finger（2011年）",
+    where: "Smithsonian Magazine",
+    url: "https://www.smithsonianmag.com/science-nature/how-tyrannosaurus-lost-a-finger-165824277/",
+  },
+  padian2022: {
+    label: "Padian 2022",
+    title: "Why tyrannosaurid forelimbs were so short: An integrative hypothesis",
+    where: "Acta Palaeontologica Polonica",
+    url: "https://www.app.pan.pl/archive/published/app67/app009212021.html",
+  },
+
+  // --- 復元の話（どの恐竜にも当てはまる）
+  allentoft2012: {
+    label: "Allentoft ら 2012",
+    title: "The half-life of DNA in bone: measuring decay kinetics in 158 dated fossils",
+    where: "Proceedings of the Royal Society B",
+    url: "https://doi.org/10.1098/rspb.2012.1745",
+  },
+} as const satisfies Record<string, Source>;
+
+export type SourceId = keyof typeof SOURCES;
