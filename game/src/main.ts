@@ -7,6 +7,7 @@ import { createFlora } from "./flora";
 import { CELL, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
 import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, setStatus, type Tool } from "./ui";
+import { createZukan } from "./zukan/zukan";
 
 // --- 描画の準備
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -175,6 +176,26 @@ createToolbar((t) => {
   controls.mouseButtons.LEFT = t === "view" ? THREE.MOUSE.PAN : null;
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
 })("view");
+
+// 図鑑。道具の列のあとに作る（「図鑑」のボタンを列の最後に足すため）
+const zukan = createZukan();
+
+// 「見る」のとき、恐竜をクリックすると、その種の図鑑の解説を開く。
+// 左ドラッグはカメラの移動にも使うので、押してから離すまでにほとんど動かなかったときだけをクリックとみなす
+let clickFrom: { x: number; y: number } | null = null;
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  clickFrom = e.button === 0 && tool === "view" ? { x: e.clientX, y: e.clientY } : null;
+});
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!clickFrom || Math.hypot(e.clientX - clickFrom.x, e.clientY - clickFrom.y) > 6) return;
+  clickFrom = null;
+  const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hit = raycaster.intersectObjects(dinos.map((d) => d.object), true)[0];
+  // 当たったのは恐竜の中の部品（メッシュ）なので、どの恐竜の部品かを探す
+  const dino = hit && dinos.find((d) => d.object.getObjectById(hit.object.id));
+  if (dino) zukan.open(dino.species);
+});
 
 // 地面の点に一番近い柵の辺（マス目の線）。線から 0.3 マス以内なら返す
 function nearestEdge(p: THREE.Vector3): EdgeKey | null {

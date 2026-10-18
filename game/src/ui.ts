@@ -6,7 +6,7 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   {
     id: "view",
     label: "見る",
-    hint: "左ドラッグ・WASD: 移動\n右ドラッグ・Q/E: 回転\nホイール: ズーム",
+    hint: "左ドラッグ・WASD: 移動\n右ドラッグ・Q/E: 回転\nホイール: ズーム\n恐竜をクリック: 図鑑の解説",
   },
   {
     id: "fence",
