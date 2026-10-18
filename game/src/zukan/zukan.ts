@@ -12,7 +12,11 @@ import { era, esc, factList, sourceLinks } from "./html";
 import { timelineHtml } from "./timeline";
 import { ModelViewer } from "./viewer";
 
-export type Zukan = { open(id?: string): void; close(): void };
+// setLocked: 経営モードで、まだ研究していない種を「？」にする（craft/craft.ts から渡す）。自由に作るモードでは全部読める
+export type Zukan = { open(id?: string): void; close(): void; setLocked(f: (id: string) => boolean): void };
+
+// まだ研究していない種か。研究していない種は、一覧ではシルエットと「？？？」だけを出し、解説は開かない
+let isLocked: (id: string) => boolean = () => false;
 
 // 数の範囲を「約9m」「約5〜9トン」の形にする
 function range(r: Range, unit: string): string {
@@ -36,6 +40,17 @@ function usedSources(s: SpeciesInfo): SourceId[] {
 }
 
 function card(s: SpeciesInfo): string {
+  if (isLocked(s.id)) {
+    return `
+    <li><button type="button" class="zk-card zk-locked" data-id="${esc(s.id)}">
+      <img class="zk-thumb" alt="" data-id="${esc(s.id)}">
+      <span class="zk-card-text">
+        <b>？？？</b>
+        <small>まだ研究していない</small>
+        <span class="zk-tags"><span class="zk-tag">化石を集めると読める</span></span>
+      </span>
+    </button></li>`;
+  }
   return `
     <li><button type="button" class="zk-card" data-id="${esc(s.id)}">
       <img class="zk-thumb" alt="" data-id="${esc(s.id)}">
@@ -79,14 +94,14 @@ function companionsHtml(s: SpeciesInfo): string {
       ${
         mates.length
           ? `<ul class="zk-mate-list">${mates
-              .map((m) => `<li><button type="button" class="zk-mate" data-id="${esc(m.id)}">${esc(m.name.ja)} →</button></li>`)
+              .map((m) => `<li><button type="button" class="zk-mate" data-id="${esc(m.id)}">${isLocked(m.id) ? "？？？" : esc(m.name.ja)} →</button></li>`)
               .join("")}</ul>`
           : `<p class="zk-empty">図鑑にはまだ、同じ地層の恐竜がいない。</p>`
       }
       ${mates
         .map((m) => {
           const facts = encounterFacts(s.id, m.id);
-          return facts.length ? `<h4>${esc(m.name.ja)}と出会っていた証拠</h4>${factList(facts)}` : "";
+          return facts.length && !isLocked(m.id) ? `<h4>${esc(m.name.ja)}と出会っていた証拠</h4>${factList(facts)}` : "";
         })
         .join("")}
       <h4>ちがう時代の恐竜と一緒にしたら？</h4>
@@ -138,9 +153,20 @@ export function createZukan(): Zukan {
     body.scrollTop = 0;
   }
 
+  // まだ研究していない種を選んだとき
+  function showLocked() {
+    viewer.stop();
+    back.hidden = false;
+    body.innerHTML = `
+      <div class="zk-title"><h1>？？？</h1></div>
+      <p class="zk-lead">この恐竜は、まだ研究していない。⛏ 発掘で化石（骨のかけら）を集めると、🧪 研究所で研究が進み、ここが読めるようになる。</p>`;
+    body.scrollTop = 0;
+  }
+
   function showDetail(id: string) {
     const s = findSpecies(id);
     if (!s) return showList();
+    if (isLocked(s.id)) return showLocked();
     const h = HABITATS[s.habitat];
     const c = h.conditions;
     back.hidden = false;
@@ -203,6 +229,10 @@ export function createZukan(): Zukan {
       button.setAttribute("aria-pressed", "true");
       if (id && findSpecies(id)) showDetail(id);
       else showList();
+    },
+    setLocked(f) {
+      isLocked = f;
+      if (!panel.hidden) showList();
     },
     close() {
       panel.hidden = true;

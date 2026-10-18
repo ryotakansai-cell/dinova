@@ -1,0 +1,52 @@
+// 経営モードの数字（お金・時間・化石の数）。
+// **全部「仮」の数字**（2026-10-19）。遊んで釣り合いを見ながら直す。数字はここ1か所にまとめ、ほかのファイルには書かない
+// （あちこちに散らばると、直すときに見落とすため）。決め方と、これからの直し方は docs/craft.md
+
+import type { SpeciesId } from "../dinos";
+
+// 最初の所持金。最初の1頭（発掘3回・復元・6×6マスの区画）を、収入を待たずに作れる額にした
+export const START_MONEY = 3000;
+
+// 柵の1区間（マス目の1辺＝4m）の値段と、壊したときに戻る額（半分）
+export const FENCE_COST = 40;
+export const FENCE_REFUND = 20;
+
+// 発掘を1回するのにかかるお金（発掘の道具と人を雇う費用、という設定）
+export const DIG_COST = 100;
+
+// 発掘の遊びの大きさ。スマホの幅（375px）でもマスが指で押せる大きさになるよう、横6マス
+export const DIG = {
+  cols: 6,
+  rows: 5,
+  // 骨の上にある土の層の数。ブラシは1層、つるはしは2層を一度に掘る
+  layers: 3,
+  // 1回の発掘で掘れる回数（体力）。全部のマスをつるはしで1回ずつ掘る（30回）には足りないので、どこを掘るか考える
+  energy: 20,
+  // 1回の発掘で埋まっている骨のかけらの数。同じ1頭の骨なので、となり合うマスにまとめて埋める
+  bones: { min: 2, max: 4 },
+} as const;
+
+type SpeciesEconomy = {
+  // 発掘で出る割合（全部の種で足して 1 にする）。ヘル・クリーク層ではトリケラトプスがいちばん多く見つかる大型の恐竜なので、
+  // ティラノより出やすくした（割合は仮。本当の比率は docs/craft.md の「これから」）
+  digWeight: number;
+  // 研究が終わるのに要る化石（骨のかけら）の数。研究が終わると図鑑が読めて、復元できる
+  research: number;
+  // 復元の値段と時間（ゲームの秒）。復元は1頭ずつ
+  restoreCost: number;
+  restoreSec: number;
+  // 区画の中にいる1頭が、収入の1回（INCOME.everySec ごと）に生むお金。来場者を作るまでの仮の収入
+  income: number;
+};
+
+export const SPECIES_ECONOMY: Record<SpeciesId, SpeciesEconomy> = {
+  triceratops: { digWeight: 0.7, research: 6, restoreCost: 1000, restoreSec: 30, income: 30 },
+  trex: { digWeight: 0.3, research: 8, restoreCost: 2500, restoreSec: 45, income: 60 },
+};
+
+// 仮の収入。来場者とお金（「進める順番」の3）を作ったら、来場者が払う入場料に置き換える
+export const INCOME = {
+  everySec: 10,
+  // パークにいる種類が多いほど増やす（2種類なら 1.25 倍）。いろいろな恐竜を見られるパークほど人が来る、という考え
+  perExtraSpecies: 0.25,
+} as const;

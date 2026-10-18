@@ -1,0 +1,243 @@
+/* 経営モードの画面（発掘・研究所・メニュー・知らせ）。色は図鑑（zukan.css）にそろえる */
+.craft-panel {
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 14px 16px;
+  border: 1px solid #ffffff33;
+  border-radius: 12px;
+  background: #1b1e17;
+  color: #ece9df;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.craft-panel::backdrop {
+  background: #0008;
+}
+.craft-panel h3 {
+  margin: 12px 0 4px;
+  font-size: 15px;
+}
+.craft-panel p {
+  margin: 6px 0;
+}
+.craft-panel button {
+  font: inherit;
+  min-height: 40px; /* 指で押しやすい大きさ */
+  padding: 6px 12px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+  color: #ece9df;
+  cursor: pointer;
+}
+.craft-panel button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.craft-panel button[aria-pressed="true"] {
+  background: #6b8f3a;
+  border-color: #a6c96a;
+}
+.craft-panel .cp-primary {
+  background: #6b8f3a;
+  border-color: #a6c96a;
+  font-weight: bold;
+}
+.craft-panel .cp-danger {
+  background: #8a3a2a;
+  border-color: #d06a50;
+}
+.cp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cp-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+.cp-close {
+  min-width: 40px;
+}
+.cp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cp-warn {
+  color: #ffb38a;
+}
+.cp-meter {
+  height: 8px;
+  border-radius: 4px;
+  background: #ffffff1a;
+  overflow: hidden;
+}
+.cp-meter span {
+  display: block;
+  height: 100%;
+  background: #a6c96a;
+}
+.cp-meter.restoring span {
+  background: #6ab8c9;
+}
+
+/* 発掘 */
+.dig-rules {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+.dig-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+}
+.dig-tools {
+  display: flex;
+  gap: 6px;
+}
+.dig-energy b {
+  font-size: 18px;
+}
+.dig-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #3a3324;
+}
+.craft-panel .dig-cell {
+  aspect-ratio: 1;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font-size: 24px;
+  line-height: 1;
+}
+/* 上から表土・灰色の泥岩・砂岩。掘り終わった所は明るい砂 */
+.craft-panel .dig-l3 {
+  background: #6e5a3c;
+}
+.craft-panel .dig-l2 {
+  background: #8a8577;
+}
+.craft-panel .dig-l1 {
+  background: #b59a6a;
+}
+.craft-panel .dig-open {
+  background: #d8c8a0;
+  cursor: default;
+}
+/* 骨の上の土が残り1層: 骨の形がうっすら見える */
+.craft-panel .dig-peek {
+  background:
+    radial-gradient(ellipse 34% 14% at 50% 50%, #f1ead6cc 60%, transparent 62%),
+    #b59a6a;
+}
+.dig-msg {
+  min-height: 1.6em;
+  text-align: center;
+  font-weight: bold;
+}
+.dig-result {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ffffff12;
+}
+
+/* 研究所 */
+.lab-list {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.lab-row {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 1px solid #ffffff22;
+  border-radius: 10px;
+  background: #262b21;
+}
+.lab-row h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 4px;
+}
+.craft-panel .lab-zukan {
+  min-height: 32px;
+  padding: 2px 10px;
+  font-size: 13px;
+  font-weight: normal;
+}
+.lab-note,
+.lab-lead,
+.lab-foot {
+  color: #b9b5a6;
+}
+.lab-foot {
+  font-size: 12px;
+}
+
+/* メニュー */
+.menu-modes {
+  display: grid;
+  gap: 8px;
+}
+.craft-panel .menu-modes button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 8px 12px;
+}
+.menu-modes small {
+  color: #b9b5a6;
+}
+
+/* 知らせ（研究が終わった・復元が終わった・お金が足りない）。画面の上の真ん中に少しの間だけ出す。
+   popover にして一番上の層に出す（発掘や研究所の画面＝showModal の dialog も一番上の層に出るので、ふつうの z-index では隠れるため） */
+#craft-toast {
+  position: fixed;
+  inset: 12px auto auto 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  max-width: min(420px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border: 1px solid #a6c96a;
+  border-radius: 10px;
+  background: #1b1e17ee;
+  color: #ece9df;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* 道具の列のメニューのボタンは小さく */
+#toolbar button.craft-menu {
+  min-width: 40px;
+}
+#toolbar button[hidden] {
+  display: none;
+}
+/* スマホの幅では、道具の列が3段になったので、クレジットのボタンはメニュー（☰）の中に移す */
+@media (max-width: 640px) {
+  #toolbar button.credits-open {
+    display: none;
+  }
+}
+/* スマホの幅では、上に出すと左上の状態と重なるので、道具の列のすぐ上に出す */
+@media (max-width: 640px) {
+  #craft-toast {
+    inset: auto auto 124px 50%;
+  }
+}

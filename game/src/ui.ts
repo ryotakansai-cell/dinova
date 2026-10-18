@@ -23,6 +23,19 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "trex", label: "ティラノサウルス", hint: "区画の中をクリックすると置ける" },
 ];
 
+// 経営モード（craft/craft.ts）が、道具ごとのヒントに値段などを1行足すための関数
+let hintExtra: (tool: Tool) => string = () => "";
+export function setHintExtra(f: (tool: Tool) => string) {
+  hintExtra = f;
+}
+
+const buttons = new Map<Tool, HTMLButtonElement>();
+
+// 出す道具を選ぶ（経営では恐竜を直接置くボタンを隠す。復元してから置くため）
+export function setToolsVisible(ids: Tool[]) {
+  for (const [id, b] of buttons) b.hidden = !ids.includes(id);
+}
+
 export function createToolbar(onChange: (tool: Tool) => void): (tool: Tool) => void {
   const bar = document.getElementById("toolbar")!;
   const hint = document.getElementById("hint")!;
@@ -36,15 +49,15 @@ export function createToolbar(onChange: (tool: Tool) => void): (tool: Tool) => v
   const body = document.createElement("div");
   body.className = "hint-body";
   hint.append(toggle, body);
-  const buttons = new Map<Tool, HTMLButtonElement>();
   const select = (tool: Tool) => {
     for (const [id, b] of buttons) b.setAttribute("aria-pressed", String(id === tool));
-    body.textContent = TOOLS.find((t) => t.id === tool)!.hint;
+    body.textContent = TOOLS.find((t) => t.id === tool)!.hint + hintExtra(tool);
     onChange(tool);
   };
   for (const t of TOOLS) {
     const b = document.createElement("button");
     b.textContent = t.label;
+    b.className = "tool";
     b.onclick = () => select(t.id);
     bar.appendChild(b);
     buttons.set(t.id, b);
