@@ -7,7 +7,10 @@ Blender 5.2（`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`）�
 | --- | --- |
 | `decimate_glb.py` | GLB の面を減らし、絵を縮め、足の裏を高さ 0 にそろえる。面を減らす前に重なった頂点をまとめる（しないと、すき間だらけになる） |
 | `rig_quadruped.py` | 四足の恐竜に骨を入れ、動き（Walk・Idle・Eat）を付けて GLB に書き出す。確認用の横からの連番画像も出せる |
-| `quadruped_motions.py` | 動きの数式（骨ごとの回転）。新しい動きは、ここに関数を足して `MOTIONS` に入れる |
+| `quadruped_motions.py` | 四足の動きの数式（骨ごとの回転）。新しい動きは、ここに関数を足して `MOTIONS` に入れる |
+| `rig_biped.py` | 二足の恐竜（ティラノ）に骨を入れ、動き（Walk・Idle・LieDown・Sleep・GetUp）を付ける |
+| `biped_motions.py` | 二足の動きの数式。足の角度は、骨の長さから左右それぞれ計算する |
+| `rig_common.py` | 四足・二足に共通の手順（読み込み・自動のウェイト・動きの焼き込み・地面のチェック・確認画像・書き出し） |
 
 ## 動かし方（PowerShell）
 

@@ -1,0 +1,177 @@
+"""二足の恐竜（ティラノなどの獣脚類）の動き（歩く・休む・伏せる・眠る・起き上がる）を、骨ごとの回転の数式として書いたもの。
+
+rig_biped.py が作る骨の名前（root, hips, chest, neck, head, tail1〜5, arm_upper.L, arm_lower.L,
+thigh.L, shin.L, foot.L, toe.L と .R）を前提にしている。決まりは quadruped_motions.py と同じ:
+X の回転は前後の振り（下を向く骨では + が後ろ向き、前を向く骨では + が下向き）、Z は左右の振り。
+
+四足と違うところ:
+- 足の骨が4本（太もも・すね・足の甲・指）。鳥と同じく、ひざは前、かかとは後ろに折れる
+- 立ち姿で左右の足が前後にずれている（参考画像が歩きかけの姿のため）。なので、足の角度は configure() で
+  骨の長さを受け取り、左右それぞれ計算する（三角形の辺の長さから角度を出す余弦定理）
+"""
+
+import math
+
+TAIL_BONES = 5
+_geom = {}
+
+
+def deg(d):
+    return math.radians(d)
+
+
+def smooth(q):
+    q = min(1.0, max(0.0, q))
+    return q * q * (3 - 2 * q)
+
+
+def configure(geom):
+    """geom: {"L"/"R": {"hip", "knee", "ankle", "ball", "toe"}: (y, z)}。rig_biped.py から骨の位置を受け取る。"""
+    _geom.clear()
+    _geom.update(geom)
+
+
+def _down_angle(a, b):
+    """a→b の向きが、真下から何度後ろへ傾いているか（後ろが +）。"""
+    return math.atan2(b[0] - a[0], -(b[1] - a[1]))
+
+
+def _length(a, b):
+    return math.hypot(b[0] - a[0], b[1] - a[1])
+
+
+def _neutral(side):
+    """左右の足先が同じ前後の位置に来るよう、太ももを回す角度。立ち姿の前後のずれを打ち消す。"""
+    g = _geom[side]
+    mid = (_geom["L"]["ball"][0] + _geom["R"]["ball"][0]) / 2
+    reach = _length(g["hip"], g["ball"])
+    return math.asin(max(-1.0, min(1.0, (mid - g["ball"][0]) / reach)))
+
+
+def _crouch(side, drop, ankle_back=0.05):
+    """体を drop 下げたとき、足の甲を地面に寝かせて伏せる角度（太もも・すね・足の甲・指）を計算する。
+    獣脚類がしゃがんで休んだ跡の化石は、足の甲と腰が地面についた形（Milner ら 2009）。"""
+    g = _geom[side]
+    hip = (g["hip"][0], g["hip"][1] - drop)
+    ankle = (hip[0] + ankle_back, 0.02)
+    l1, l2 = _length(g["hip"], g["knee"]), _length(g["knee"], g["ankle"])
+    d = min(_length(hip, ankle), l1 + l2 - 1e-4)
+    # 余弦定理: 太ももと「腰→かかと」の線がなす角
+    at_hip = math.acos(max(-1.0, min(1.0, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))))
+    thigh_dir = _down_angle(hip, ankle) - at_hip  # ひざは前（-）へ
+    knee = (hip[0] + l1 * math.sin(thigh_dir), hip[1] - l1 * math.cos(thigh_dir))
+    shin_dir = _down_angle(knee, ankle)
+    foot_dir = -math.pi / 2  # 足の甲は前向きに寝かせる
+    toe_dir = -math.pi / 2 + deg(5)
+    rest = [_down_angle(g["hip"], g["knee"]), _down_angle(g["knee"], g["ankle"]),
+            _down_angle(g["ankle"], g["ball"]), _down_angle(g["ball"], g["toe"])]
+    world = [thigh_dir, shin_dir, foot_dir, toe_dir]
+    # 骨の回転は親からの差なので、世界での角度の変化を順に引き算する
+    local, acc = [], 0.0
+    for r, w in zip(rest, world):
+        change = w - r
+        local.append(change - acc)
+        acc = change
+    return local
+
+
+def _tail(pose, t, base, step, speed=1.0, lag=0.6, offset=0.0):
+    for i in range(TAIL_BONES):
+        pose[f"tail{i + 1}"] = (0, 0, deg(base + step * i) * math.sin(2 * math.pi * speed * t - lag * i) + offset)
+
+
+# --- 歩く（1.4 秒）。左右の足を交互に出す
+WALK_FRAMES = 42
+_DUTY = 0.6
+_SWING = deg(18)
+_LIFT = deg(45)
+
+
+def walk(t):
+    pose = {}
+    for side, ph in (("L", 0.0), ("R", 0.5)):
+        p = (t + ph) % 1.0
+        if p < _DUTY:
+            upper, bend = -_SWING + 2 * _SWING * (p / _DUTY), 0.0
+        else:
+            q = (p - _DUTY) / (1 - _DUTY)
+            upper, bend = _SWING - 2 * _SWING * smooth(q), _LIFT * math.sin(math.pi * q)
+        upper += _neutral(side)
+        # 鳥と同じ折れ方: ひざを曲げると（すねが後ろへ）、足の甲は前へ折れる
+        pose[f"thigh.{side}"] = (upper, 0, 0)
+        pose[f"shin.{side}"] = (bend, 0, 0)
+        pose[f"foot.{side}"] = (-bend * 1.2, 0, 0)
+        # 指は地面と平らに保つ（上の3つの骨の傾きを打ち消す）。上げている間は少し下を向ける
+        pose[f"toe.{side}"] = (-(upper - bend * 0.2) * 0.9 + 0.3 * bend, 0, 0)
+    s = math.sin(2 * math.pi * t)
+    # 体: 体重がかかる足の側へ少し傾き、腰を少しひねる。頭はひねりを打ち消して前を向いたままにする
+    pose["hips"] = (0, deg(3) * s, deg(3) * s)
+    pose["chest"] = (0, -deg(1.5) * s, -deg(1.5) * s)
+    pose["neck"] = (deg(1.5) * math.sin(4 * math.pi * t), 0, -deg(1.5) * s)
+    pose["head"] = (deg(1.5) * math.sin(4 * math.pi * t + 0.5), 0, 0)
+    for side in ("L", "R"):
+        pose[f"arm_upper.{side}"] = (deg(4) * math.sin(4 * math.pi * t), 0, 0)
+    # しっぽは腰のひねりと反対へ揺れて、体のつり合いを取る
+    _tail(pose, t, 2, 0.8, offset=-deg(3) * s)
+    return pose, 0.006 * math.cos(4 * math.pi * t)
+
+
+# --- 休む（立ったまま 4 秒）
+IDLE_FRAMES = 120
+
+
+def idle(t):
+    pose = {}
+    s = math.sin(2 * math.pi * t)
+    for side in ("L", "R"):
+        pose[f"thigh.{side}"] = (_neutral(side), 0, 0)
+        pose[f"toe.{side}"] = (-_neutral(side) * 0.9, 0, 0)
+    look = deg(10) * s
+    pose["neck"] = (deg(1.5) * math.sin(4 * math.pi * t), 0, look * 0.5)
+    pose["head"] = (deg(2) * math.sin(4 * math.pi * t + 1), 0, look * 0.5)
+    pose["chest"] = (deg(0.8) * math.sin(4 * math.pi * t), 0, 0)  # 息
+    _tail(pose, t, 2, 0.6)
+    return pose, 0.0
+
+
+# --- 伏せる・眠る・起き上がる。小型の獣脚類 Mei long は、鳥と同じく足を体の下に折りたたみ、
+# 頭を前足の下に入れた姿の化石がある（Xu & Norell 2004）。獣脚類がしゃがんで休んだ跡の化石もある（Milner ら 2009）
+SLEEP_DROP = 0.15  # 腹（地面から約 0.20）が地面すれすれに来る量。0.17 では 2.2cm 沈んだ
+LIE_FRAMES = 90
+SLEEP_FRAMES = 150
+GETUP_FRAMES = 90
+
+
+def _rest_pose(k, breath=0.0):
+    pose = {}
+    for side in ("L", "R"):
+        names = (f"thigh.{side}", f"shin.{side}", f"foot.{side}", f"toe.{side}")
+        for name, a in zip(names, _crouch(side, SLEEP_DROP)):
+            pose[name] = (a * k, 0, 0)
+    # 頭を下げ、あごを地面の近くに置く。しっぽは地面に沿わせる（後ろを向く骨は - が下向き）
+    pose["neck"] = (deg(12) * k, 0, 0)
+    pose["head"] = (deg(10) * k, 0, 0)
+    pose["chest"] = (deg(0.8) * breath, 0, 0)
+    for i in range(TAIL_BONES):
+        pose[f"tail{i + 1}"] = (deg(-4) * k, 0, 0)
+    for side in ("L", "R"):
+        pose[f"arm_upper.{side}"] = (deg(-20) * k, 0, 0)  # 腕は前へ寄せて、地面に刺さらないように
+    return pose, -SLEEP_DROP * k
+
+
+def lie_down(t):
+    return _rest_pose(smooth(t))
+
+
+def sleep(t):
+    return _rest_pose(1.0, math.sin(2 * math.pi * t))
+
+
+def get_up(t):
+    return _rest_pose(1 - smooth(t))
+
+
+MOTIONS = [
+    ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle),
+    ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
+]
