@@ -244,6 +244,9 @@ function drawBark(ctx: CanvasRenderingContext2D, rnd: () => number) {
 
 const ALPHA_TEST = 0.45;
 
+// 背の高い木を減らして開けた土地にする、真ん中からの距離（m）。terrain.ts の平らにする広さ（70m）とそろえた
+const OPEN_RADIUS = 70;
+
 // 縮小した絵（ミップマップ）を自分で作る。
 // 普通に縮小すると、細い葉と透明な所が平均されて透明度が下がり、アルファテストで消えてしまう（遠くの木がすかすかになった）。
 // そこで、各段で「葉として残る画素の割合」が元の絵と同じになるよう、透明度を何倍かする（alpha coverage を保つ方法）
@@ -552,10 +555,18 @@ function foliageMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
     roughness: 0.9,
   });
   mat.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <normal_fragment_begin>",
-      THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""),
-    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <normal_fragment_begin>",
+        THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""),
+      )
+      .replace(
+        "#include <alphatest_fragment>",
+        // three.js の alpha to coverage は、しきい値ちょうどで塗る割合が 0 になる式なので、遠くの細い葉ほど薄くなり、
+        // ソテツが葉の無い幹だけに見えた。しきい値で 50% になる式にして、アルファテストと同じ広さを保ったまま、ふちだけをなめらかにする
+        `diffuseColor.a = clamp((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 0.0001) + 0.5, 0.0, 1.0);
+        if (diffuseColor.a <= 0.0) discard;`,
+      );
   };
   return mat;
 }
@@ -741,6 +752,9 @@ export class Flora {
     const atlas = createAtlas();
     const leaf = () => foliageMaterial(atlas);
     const stone = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
+    // 本数は 1ha（100m 四方）あたりの数で決め、地図の面積を掛ける（地図を広げても、森やシダの混み具合が変わらないように）。
+    // 160m 四方の地図のときの本数（針葉樹 260・ソテツ 280・岩 140・シダ 2,600）を、その面積 2.56ha で割った値にした
+    const perHectare = (n: number) => Math.round((n * (2 * HALF) ** 2) / 10000);
     const kinds: Kind[] = [
       {
         near: coniferGeometry(11, 5, 6),
@@ -749,7 +763,7 @@ export class Flora {
         key: "leaf",
         lodDistance: 110,
         band: 20,
-        count: 260,
+        count: perHectare(100),
         scale: [12, 24],
         width: [0.8, 1.25],
         reach: 0.25, // いちばん下の枝の先（垂れて柵の高さまで下がる）
@@ -764,7 +778,7 @@ export class Flora {
         key: "leaf",
         lodDistance: 130, // 遠い形は真上から見ると幹の黒い点が目立ったので、パーク全体を見る距離までは近い形にする（280本だけなので軽い）
         band: 20,
-        count: 280,
+        count: perHectare(110),
         scale: [1.6, 3],
         reach: 0.9, // 葉の先まで
         shadow: true,
@@ -777,7 +791,7 @@ export class Flora {
         key: "stone",
         lodDistance: 60,
         band: 12,
-        count: 140,
+        count: perHectare(55),
         scale: [0.6, 2.2],
         reach: 1.2, // こぶの出っ張りまで
         shadow: true,
@@ -790,7 +804,7 @@ export class Flora {
         key: "leaf",
         lodDistance: 55,
         band: 12,
-        count: 2600,
+        count: perHectare(1000),
         scale: [0.8, 1.8],
         reach: 0.6,
         shadow: false,
@@ -815,7 +829,8 @@ export class Flora {
           // 地図の真ん中（パークを作る所）は開けた土地にして、背の高い木はまわりの森に集める。
           // 木が区画のそばにあると、斜め上から見たときにパークが隠れてしまったため。
           // 木は群れて生えるほうが自然なので、森になりやすい所（大きな波が高い所）に多く置く
-          const r = Math.hypot(x, z) / HALF;
+          // 開けた土地は真ん中から OPEN_RADIUS m まで（地図の広さの割合ではなく m で決め、広げた分は森になる）
+          const r = (Math.hypot(x, z) / OPEN_RADIUS) * 0.55;
           if (r < 0.55 && rand() > r * r) continue;
           if (Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05 - 0.5) < 0.05 && rand() < 0.8) continue;
         }

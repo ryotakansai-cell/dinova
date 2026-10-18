@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CELL, GRID, HALF } from "./grid";
+import { CELL, GRID } from "./grid";
 import { carveWater, initWater, wetnessAt } from "./water";
 
 // 地形の高さ（m）。ゆるい波をいくつか重ねて丘を作る。
@@ -13,6 +13,10 @@ const WAVES = [
   [-35, 21, 0.25, 5.3],
 ] as const;
 
+// 真ん中から何 m までを平らにするか。この内側は丘の高さを最大 35% まで下げ、外へ行くほど元の高さに戻す。
+// 前（160m 四方の地図）は地図の半分の幅の 1/1.4 ＝ 約57m だった。最初の区画（真ん中から約40m）のまわりに余裕を持たせて 70m にした
+const FLAT_RADIUS = 70;
+
 // 丘だけの高さ（水場をくぼませる前）
 function hillHeightAt(x: number, z: number): number {
   let h = 0;
@@ -22,9 +26,10 @@ function hillHeightAt(x: number, z: number): number {
     // sin を2つ掛け合わせると、まっすぐな波のうねではなく、こぶ状の丘になる
     h += amp * Math.sin((d / len) * Math.PI * 2 + phase) * Math.cos((d / (len * 1.7)) * Math.PI * 2 - phase);
   }
-  // 地図の真ん中あたり（最初の区画のある所）は少し平らにする。恐竜の体は坂に合わせて傾かないので、急な坂だと足が浮くため
-  const r = Math.hypot(x, z) / HALF;
-  return h * (0.35 + 0.65 * Math.min(1, r * 1.4));
+  // 地図の真ん中あたり（最初の区画のある所）は少し平らにする。恐竜の体は坂に合わせて傾かないので、急な坂だと足が浮くため。
+  // 平らにする広さは地図の広さの割合ではなく m で決める（地図を広げても、パークを作る真ん中の広さの感じを変えず、外側の森だけを丘にする）
+  const r = Math.hypot(x, z) / FLAT_RADIUS;
+  return h * (0.35 + 0.65 * Math.min(1, r));
 }
 
 // 川の谷の高さや水のマスは、丘の高さから計算するので、丘の数式（上の WAVES）が用意できてから1回だけ準備する
