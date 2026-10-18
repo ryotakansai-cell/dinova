@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CELL, GRID, cellKey, cornerPos, type Cell } from "./grid";
+import { heightAt } from "./terrain";
 
 // 柵の1区間（マス目の1辺）。
 // "h" は x の向きに伸びる辺（z = j の線上で、x は i から i+1 まで）。
@@ -21,8 +22,10 @@ export class FenceSystem {
   version = 0;
 
   // 柵の見た目は全部の区間で同じなので、形と色を1つずつ作って使い回す（メモリと読み込みの節約）
-  private postGeo = new THREE.BoxGeometry(0.35, FENCE_HEIGHT, 0.35);
-  private railGeo = new THREE.BoxGeometry(CELL, 0.25, 0.15);
+  // 柱は地面に 0.6m 埋める（坂の低い側で、柱の下にすき間が見えないように）
+  private postGeo = new THREE.BoxGeometry(0.35, FENCE_HEIGHT + 0.6, 0.35);
+  // 横木は長さ 1 で作り、坂に合わせて区間ごとに伸ばす
+  private railGeo = new THREE.BoxGeometry(1, 0.25, 0.15);
   private woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
 
   add(key: EdgeKey) {
@@ -33,17 +36,26 @@ export class FenceSystem {
     const j = Number(sj);
     const seg = new THREE.Group();
     const a = cornerPos(i, j);
+    const b = dir === "h" ? cornerPos(i + 1, j) : cornerPos(i, j + 1);
+    // 柱の根元の高さ。地形に合わせるので、両端で高さが違う
+    const ya = heightAt(a.x, a.z);
+    const yb = heightAt(b.x, b.z);
     seg.position.set(a.x, 0, a.z);
     // "v" は z の向きに伸びるので、x の向きに作った横木を 90 度回す
     if (dir === "v") seg.rotation.y = -Math.PI / 2;
-    for (const x of [0, CELL]) {
+    for (const [x, y] of [[0, ya], [CELL, yb]]) {
       const post = new THREE.Mesh(this.postGeo, this.woodMat);
-      post.position.set(x, FENCE_HEIGHT / 2, 0);
+      post.position.set(x, y + FENCE_HEIGHT / 2 - 0.3, 0);
       seg.add(post);
     }
-    for (const y of [1.2, 2.4, 3.3]) {
+    // 横木は、両端の柱の同じ高さどうしを斜めにつなぐ（坂に沿わせる）
+    const tilt = Math.atan2(yb - ya, CELL);
+    const length = Math.hypot(CELL, yb - ya);
+    for (const off of [1.2, 2.4, 3.3]) {
       const rail = new THREE.Mesh(this.railGeo, this.woodMat);
-      rail.position.set(CELL / 2, y, 0);
+      rail.position.set(CELL / 2, (ya + yb) / 2 + off, 0);
+      rail.rotation.z = tilt;
+      rail.scale.x = length;
       seg.add(rail);
     }
     seg.traverse((o) => (o.castShadow = o.receiveShadow = true));

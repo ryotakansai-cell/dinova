@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { FenceSystem } from "./fences";
 import { cellAt, cellCenter, cellKey, type Cell } from "./grid";
+import { heightAt } from "./terrain";
 
 export type SpeciesId = "triceratops" | "trex";
 
@@ -52,7 +53,10 @@ export class Dino {
     this.object.traverse((o) => (o.castShadow = o.receiveShadow = true));
     const p = cellCenter(cell);
     this.object.position.set(p.x, 0, p.z);
+    // 向き（y）を先に、坂の傾き（x）をあとにかける順番にする。逆だと、坂の上で横を向いたときに体が横に倒れる
+    this.object.rotation.order = "YXZ";
     this.object.rotation.y = Math.random() * Math.PI * 2;
+    this.followGround();
     this.mixer = new THREE.AnimationMixer(this.object);
     this.clips = gltf.animations;
     this.rest();
@@ -178,5 +182,19 @@ export class Dino {
     }
     pos.x = nx;
     pos.z = nz;
+    this.followGround();
+  }
+
+  // 足元の高さに合わせ、体を坂の向きに少し傾ける（前足と後ろ足のあたりの高さの差から）
+  private followGround() {
+    const pos = this.object.position;
+    const half = SPECIES[this.species].length * 0.3;
+    const sx = Math.sin(this.object.rotation.y) * half;
+    const sz = Math.cos(this.object.rotation.y) * half;
+    const front = heightAt(pos.x + sx, pos.z + sz);
+    const back = heightAt(pos.x - sx, pos.z - sz);
+    pos.y = (front + back) / 2;
+    // 前が高い（上り坂）ときは頭を上げる。傾けすぎると不自然なので 0.25 ラジアン（約14度）まで
+    this.object.rotation.x = Math.max(-0.25, Math.min(0.25, -Math.atan2(front - back, half * 2)));
   }
 }

@@ -3,7 +3,9 @@ import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { Dino, SPECIES, type SpeciesId } from "./dinos";
 import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
-import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
+import { createFlora } from "./flora";
+import { CELL, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
+import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, setStatus, type Tool } from "./ui";
 
 // --- 描画の準備
@@ -37,18 +39,9 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -HALF, right: HALF, top: HALF, bottom: -HALF, near: 1, far: 300 });
 scene.add(sun);
 
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(GRID * CELL, GRID * CELL),
-  new THREE.MeshStandardMaterial({ color: 0x5e7a3a, roughness: 1 }),
-);
-ground.rotation.x = -Math.PI / 2;
-ground.receiveShadow = true;
+// 丘のある地形。マス目の線は普段は出さず、柵を置く・壊すときだけマウスの周りに出す（下の cursorGrid）
+const ground = createTerrain();
 scene.add(ground);
-const grid = new THREE.GridHelper(GRID * CELL, GRID, 0x000000, 0x000000);
-(grid.material as THREE.Material).transparent = true;
-(grid.material as THREE.Material).opacity = 0.12;
-grid.position.y = 0.02; // 地面とぴったり重なるとちらつくので、少し浮かせる
-scene.add(grid);
 
 // --- 柵と恐竜
 const fences = new FenceSystem();
@@ -88,17 +81,64 @@ function refreshStatus() {
 addRect(10, 14, 17, 21);
 addRect(21, 13, 29, 23);
 fences.updateRegions();
+scene.add(
+  createFlora((x, z) => {
+    // 区画の中か、そのまわり1マス以内（柵のそば）なら置かない
+    for (let di = -1; di <= 1; di++) {
+      for (let dj = -1; dj <= 1; dj++) {
+        const c = cellAt(x + di * CELL, z + dj * CELL);
+        if (c && fences.regionOf.has(cellKey(c))) return true;
+      }
+    }
+    return false;
+  }),
+);
 spawn("triceratops", 13, 17);
 spawn("triceratops", 15, 19);
 spawn("trex", 25, 18);
 
 // --- 操作
 const raycaster = new THREE.Raycaster();
-const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function groundPoint(e: PointerEvent): THREE.Vector3 | null {
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  return raycaster.ray.intersectPlane(groundPlane, new THREE.Vector3());
+  // 丘があるので、平らな面ではなく地形の形そのものにマウスの光線を当てる
+  return raycaster.intersectObject(ground, false)[0]?.point ?? null;
+}
+
+// 柵を置く・壊すときだけ、マウスのまわりに地形に沿ったマス目を出す（普段はマス目を見せず、自然な地面に見せるため）
+const GRID_R = 4; // マウスのまわり ±4 マス
+const cursorGrid = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }),
+);
+cursorGrid.visible = false;
+scene.add(cursorGrid);
+function updateCursorGrid(p: THREE.Vector3) {
+  const c = nearestCorner(p.x, p.z);
+  const pts: THREE.Vector3[] = [];
+  const at = (i: number, j: number) => {
+    const q = cornerPos(i, j);
+    return new THREE.Vector3(q.x, heightAt(q.x, q.z) + 0.15, q.z);
+  };
+  // 1マスの辺を4つに分けて高さを取る（丘の上で線が地面に埋もれないように）
+  const line = (i0: number, j0: number, i1: number, j1: number) => {
+    for (let k = 0; k < 4; k++) {
+      const a = at(i0 + ((i1 - i0) * k) / 4, j0 + ((j1 - j0) * k) / 4);
+      const b = at(i0 + ((i1 - i0) * (k + 1)) / 4, j0 + ((j1 - j0) * (k + 1)) / 4);
+      pts.push(a, b);
+    }
+  };
+  for (let di = -GRID_R; di <= GRID_R; di++) {
+    for (let dj = -GRID_R; dj <= GRID_R; dj++) {
+      const i = c.i + di;
+      const j = c.j + dj;
+      if (di < GRID_R) line(i, j, i + 1, j);
+      if (dj < GRID_R) line(i, j, i, j + 1);
+    }
+  }
+  cursorGrid.geometry.setFromPoints(pts);
+  cursorGrid.visible = true;
 }
 
 // 置く前の見本（半透明）: 柵の線、選んでいるマス、壊す柵の印
@@ -126,7 +166,7 @@ createToolbar((t) => {
   tool = t;
   // 「見る」以外では、左ドラッグを柵や恐竜を置く操作に使うので、カメラの移動は右ドラッグ・キーに任せる
   controls.mouseButtons.LEFT = t === "view" ? THREE.MOUSE.PAN : null;
-  previewLine.visible = cellMarker.visible = eraseMarker.visible = false;
+  previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
 })("view");
 
 // 地面の点に一番近い柵の辺（マス目の線）。線から 0.3 マス以内なら返す
@@ -169,11 +209,16 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
 renderer.domElement.addEventListener("pointermove", (e) => {
   const p = groundPoint(e);
   if (!p) return;
+  if (tool === "fence" || tool === "erase") updateCursorGrid(p);
   if (tool === "fence" && dragStart) {
-    const a = cornerPos(dragStart.i, dragStart.j);
     const end = dragEnd(p);
-    const b = cornerPos(end.i, end.j);
-    previewLine.geometry.setFromPoints([new THREE.Vector3(a.x, 0.2, a.z), new THREE.Vector3(b.x, 0.2, b.z)]);
+    const n = Math.max(Math.abs(end.i - dragStart.i), Math.abs(end.j - dragStart.j)) * 4 + 1;
+    const pts: THREE.Vector3[] = [];
+    for (let k = 0; k <= n; k++) {
+      const q = cornerPos(dragStart.i + ((end.i - dragStart.i) * k) / n, dragStart.j + ((end.j - dragStart.j) * k) / n);
+      pts.push(new THREE.Vector3(q.x, heightAt(q.x, q.z) + 0.3, q.z));
+    }
+    previewLine.geometry.setFromPoints(pts);
     previewLine.visible = true;
   } else if (tool === "erase") {
     const key = nearestEdge(p);
@@ -181,7 +226,9 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     if (key && eraseMarker.visible) {
       const [dir, i, j] = key.split(":");
       const a = cornerPos(Number(i), Number(j));
-      eraseMarker.position.set(a.x + (dir === "h" ? CELL / 2 : 0), 2, a.z + (dir === "v" ? CELL / 2 : 0));
+      const mx = a.x + (dir === "h" ? CELL / 2 : 0);
+      const mz = a.z + (dir === "v" ? CELL / 2 : 0);
+      eraseMarker.position.set(mx, heightAt(mx, mz) + 2, mz);
       eraseMarker.rotation.y = dir === "v" ? Math.PI / 2 : 0;
     }
   } else if (tool === "triceratops" || tool === "trex") {
@@ -189,8 +236,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     cellMarker.visible = !!cell;
     if (cell) {
       const c = cellCenter(cell);
-      cellMarker.position.x = c.x;
-      cellMarker.position.z = c.z;
+      cellMarker.position.set(c.x, heightAt(c.x, c.z) + 0.3, c.z);
       // 区画の中なら緑、外なら赤（置けない）
       (cellMarker.material as THREE.MeshBasicMaterial).color.set(fences.regionOf.has(cellKey(cell)) ? 0x66ff66 : 0xff4444);
     }
