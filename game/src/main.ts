@@ -7,6 +7,7 @@ import { createFlora } from "./flora";
 import { CELL, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
 import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, setStatus, type Tool } from "./ui";
+import { createWater, isWaterAt, isWaterCell } from "./water";
 
 // --- 描画の準備
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -42,6 +43,9 @@ scene.add(sun);
 // 丘のある地形。マス目の線は普段は出さず、柵を置く・壊すときだけマウスの周りに出す（下の cursorGrid）
 const ground = createTerrain();
 scene.add(ground);
+// 川と池の水面（地形のくぼみは terrain.ts の heightAt に入っている）
+const water = createWater();
+scene.add(water.mesh);
 
 // --- 柵と恐竜
 const fences = new FenceSystem();
@@ -70,10 +74,15 @@ async function spawn(species: SpeciesId, i: number, j: number) {
 function refreshStatus() {
   const count = (s: SpeciesId) => dinos.filter((d) => d.species === s).length;
   const escaped = dinos.filter((d) => d.isEscaped(fences)).length;
+  // 水場が無い区画。あとで「環境が合わないと元気が無くなる」につなげる
+  const dry = fences.regionHasWater.filter((w) => !w).length;
+  const parched = dinos.filter((d) => d.parched).length;
   setStatus(
     `区画: ${fences.regions.length}\n` +
       `${SPECIES.triceratops.name}: ${count("triceratops")} / ${SPECIES.trex.name}: ${count("trex")}` +
-      (escaped ? `\n⚠ 脱走中: ${escaped}` : ""),
+      (escaped ? `\n⚠ 脱走中: ${escaped}` : "") +
+      (dry ? `\n⚠ 水場が無い区画: ${dry}` : "") +
+      (parched ? `\n⚠ のどが渇いている: ${parched}` : ""),
   );
 }
 
@@ -83,6 +92,8 @@ addRect(21, 13, 29, 23);
 fences.updateRegions();
 scene.add(
   createFlora((x, z) => {
+    // 水の中には置かない（シダは flora.ts の中でこの関数を呼ばないので、docs/water.md に書いた）
+    if (isWaterAt(x, z)) return true;
     // 区画の中か、そのまわり1マス以内（柵のそば）なら置かない
     for (let di = -1; di <= 1; di++) {
       for (let dj = -1; dj <= 1; dj++) {
@@ -202,7 +213,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     }
   } else {
     const cell = cellAt(p.x, p.z);
-    if (cell && fences.regionOf.has(cellKey(cell))) spawn(tool, cell.i, cell.j);
+    if (cell && fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell)) spawn(tool, cell.i, cell.j);
   }
 });
 
@@ -237,8 +248,9 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     if (cell) {
       const c = cellCenter(cell);
       cellMarker.position.set(c.x, heightAt(c.x, c.z) + 0.3, c.z);
-      // 区画の中なら緑、外なら赤（置けない）
-      (cellMarker.material as THREE.MeshBasicMaterial).color.set(fences.regionOf.has(cellKey(cell)) ? 0x66ff66 : 0xff4444);
+      // 区画の中の陸なら緑、外か水の中なら赤（置けない）
+      const ok = fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell);
+      (cellMarker.material as THREE.MeshBasicMaterial).color.set(ok ? 0x66ff66 : 0xff4444);
     }
   }
 });
@@ -296,6 +308,7 @@ renderer.setAnimationLoop(() => {
   keyboardMove(dt);
   controls.update();
   for (const d of dinos) d.update(dt, fences);
+  water.update(clock.elapsedTime);
   statusTimer -= dt;
   if (statusTimer <= 0) {
     refreshStatus();
@@ -305,4 +318,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, camera, controls } });
+Object.assign(window, { __dinova: { fences, dinos, camera, controls, isWaterCell } });

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CELL, GRID, HALF } from "./grid";
+import { carveWater, initWater, wetnessAt } from "./water";
 
 // 地形の高さ（m）。ゆるい波をいくつか重ねて丘を作る。
 // 外部の部品（ノイズの道具）を使わず数式にしたのは、柵の柱や恐竜の足元の高さを、どこでもすぐ計算できるようにするため
@@ -12,7 +13,8 @@ const WAVES = [
   [-35, 21, 0.25, 5.3],
 ] as const;
 
-export function heightAt(x: number, z: number): number {
+// 丘だけの高さ（水場をくぼませる前）
+function hillHeightAt(x: number, z: number): number {
   let h = 0;
   for (const [deg, len, amp, phase] of WAVES) {
     const a = (deg * Math.PI) / 180;
@@ -25,11 +27,22 @@ export function heightAt(x: number, z: number): number {
   return h * (0.35 + 0.65 * Math.min(1, r * 1.4));
 }
 
+// 川の谷の高さや水のマスは、丘の高さから計算するので、丘の数式（上の WAVES）が用意できてから1回だけ準備する
+initWater(hillHeightAt);
+
+// 地形の高さ（m）。丘に、川と池のくぼみを足したもの。柵・恐竜・植物の足元は全部これで決まる
+export function heightAt(x: number, z: number): number {
+  return carveWater(x, z, hillHeightAt(x, z));
+}
+
 // 地面の色。白亜紀には芝生のような草原は無かったので、コケやシダの深い緑に、土の色を混ぜる
 const MOSS = new THREE.Color(0x4f6a2e);
 const FERN = new THREE.Color(0x3d5a24);
 const SOIL = new THREE.Color(0x6e5a3c);
 const DRY = new THREE.Color(0x7d7445);
+// 水辺の泥と、水の底。水際が緑のままだと、水が地面の上に置いた板に見えるため
+const MUD = new THREE.Color(0x4b3f2c);
+const BED = new THREE.Color(0x3a3324);
 
 export function createTerrain(): THREE.Mesh {
   const size = GRID * CELL;
@@ -50,6 +63,9 @@ export function createTerrain(): THREE.Mesh {
     c.copy(MOSS).lerp(FERN, 0.5 + 0.5 * n1);
     if (n2 > 0.45) c.lerp(SOIL, (n2 - 0.45) * 1.2);
     if (y > 2.2) c.lerp(DRY, Math.min(0.5, (y - 2.2) * 0.4)); // 丘の上は少し乾いた色
+    const wet = wetnessAt(x, z);
+    if (wet > 0) c.lerp(MUD, wet * 0.85);
+    if (wet >= 1) c.lerp(BED, 0.6);
     c.toArray(colors, k * 3);
   }
   geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));

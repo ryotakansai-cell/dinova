@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CELL, GRID, cellKey, cornerPos, type Cell } from "./grid";
 import { heightAt } from "./terrain";
+import { isWaterCell } from "./water";
 
 // 柵の1区間（マス目の1辺）。
 // "h" は x の向きに伸びる辺（z = j の線上で、x は i から i+1 まで）。
@@ -17,6 +18,8 @@ export class FenceSystem {
   // どのマスがどの区画に入っているか（区画の番号）。柵で囲まれていないマスは入っていない
   regionOf = new Map<string, number>();
   regions: Cell[][] = [];
+  // 区画ごとに、水のマスがあるか（恐竜が水を飲めるか）
+  regionHasWater: boolean[] = [];
   // 柵が変わるたびに1つ増える番号。恐竜は、道を決めたときの番号と違えば道を計算し直す
   // （古い道のままだと、あとから置いた柵をすり抜けてしまった）
   version = 0;
@@ -80,6 +83,7 @@ export class FenceSystem {
     return !this.edges.has(edgeKey("h", c.i, c.j));
   }
 
+  // 柵だけを見たとなりのマス。区画の判定に使う（水のマスも区画に含めないと、区画の中の池が別の区画に数えられてしまう）
   neighbors(c: Cell): Cell[] {
     const out: Cell[] = [];
     for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -88,6 +92,11 @@ export class FenceSystem {
       if (this.open(c, di, dj)) out.push(n);
     }
     return out;
+  }
+
+  // 恐竜が歩いて入れるとなりのマス（柵が無く、水でもない）。道のりや、まっすぐ歩けるかの判定に使う
+  walkNeighbors(c: Cell): Cell[] {
+    return this.neighbors(c).filter((n) => !isWaterCell(n));
   }
 
   // 区画を数え直す。地図のふちから柵を越えずに行けるマスを「外」として塗り、
@@ -140,16 +149,17 @@ export class FenceSystem {
         this.regions.push(cells);
       }
     }
+    this.regionHasWater = this.regions.map((cells) => cells.some(isWaterCell));
   }
 
-  // 同じ区画の中で、from から to までマスをたどる道（幅優先探索。区画の形がへこんでいても柵をすり抜けない）
+  // 同じ区画の中で、from から to までマスをたどる道（幅優先探索。区画の形がへこんでいても柵をすり抜けない。水のマスは通らない）
   path(from: Cell, to: Cell): Cell[] {
     const prev = new Map<string, Cell | null>([[cellKey(from), null]]);
     const queue: Cell[] = [from];
     while (queue.length) {
       const c = queue.shift()!;
       if (c.i === to.i && c.j === to.j) break;
-      for (const n of this.neighbors(c)) {
+      for (const n of this.walkNeighbors(c)) {
         if (!prev.has(cellKey(n))) {
           prev.set(cellKey(n), c);
           queue.push(n);
@@ -160,5 +170,24 @@ export class FenceSystem {
     const out: Cell[] = [];
     for (let c: Cell | null = to; c; c = prev.get(cellKey(c)) ?? null) out.unshift(c);
     return out;
+  }
+
+  // from から歩いて行ける、いちばん近い水辺のマス（柵をはさまずに水のマスととなり合う陸のマス）と、その水のマス。
+  // 幅優先探索なので、最初に見つかったものが一番近い。見つからなければ null（区画に水が無い・水まで行けない）
+  nearestShore(from: Cell): { shore: Cell; water: Cell } | null {
+    const seen = new Set<string>([cellKey(from)]);
+    const queue: Cell[] = [from];
+    while (queue.length) {
+      const c = queue.shift()!;
+      const water = this.neighbors(c).find(isWaterCell);
+      if (water) return { shore: c, water };
+      for (const n of this.walkNeighbors(c)) {
+        if (!seen.has(cellKey(n))) {
+          seen.add(cellKey(n));
+          queue.push(n);
+        }
+      }
+    }
+    return null;
   }
 }

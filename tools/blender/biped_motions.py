@@ -171,7 +171,37 @@ def get_up(t):
     return _rest_pose(1 - smooth(t))
 
 
+# --- 水を飲む（5 秒）。立ったまま胸・首・頭を前へ下げ、口先を水面の近くまで下ろして、小さく3回すくい、また上げる。
+# ティラノがどう水を飲んだかは化石では分かっていない。近い仲間の鳥の多くは、くちばしで水をすくって頭を上げて飲み込む。
+# 足は曲げない: 足の骨は腰につながっているので、胸から前だけを傾ければ足が地面に沈んだり浮いたりしない（四足の Eat と同じ考え方）。
+# 角度は、骨の位置から口先の高さを計算して決めた: 胸15°・首25°・頭22°で、口先が地面から約 0.035（体長12mで約0.4m）、
+# 体の中心から約 0.33（約4m）前。ゲームでは水辺のマスの中心（水のマスとの境目から2m）に立つので、口が水の上に届く
+DRINK_FRAMES = 150
+_DRINK = {"chest": deg(15), "neck": deg(25), "head": deg(22)}
+
+
+def drink(t):
+    pose = {}
+    # 0〜0.25 で下げる、0.25〜0.8 で飲む、0.8〜1.0 で上げる（重い頭なので、下げるのは食べる動きよりゆっくり）
+    down = smooth(t / 0.25) * (1 - smooth((t - 0.8) / 0.2))
+    sip_t = min(1.0, max(0.0, (t - 0.3) / 0.45))
+    # すくう: 頭だけを少し上げ下げする（首まで動かすと口先が大きく動きすぎる）
+    sip = max(0.0, math.sin(math.pi * 3 * sip_t)) if 0.3 <= t <= 0.75 else 0.0
+    for side in ("L", "R"):
+        pose[f"thigh.{side}"] = (_neutral(side), 0, 0)
+        pose[f"toe.{side}"] = (-_neutral(side) * 0.9, 0, 0)
+    pose["chest"] = (_DRINK["chest"] * down, 0, 0)
+    pose["neck"] = (_DRINK["neck"] * down, 0, 0)
+    pose["head"] = (_DRINK["head"] * down - deg(6) * sip * down, 0, 0)
+    # 前が重くなる分、しっぽを少し上げてつり合いを取る（後ろを向く骨は + が上向き）。左右にもゆっくり揺らす
+    for i in range(TAIL_BONES):
+        pose[f"tail{i + 1}"] = (deg(2) * down, 0, deg(1.5 + 0.6 * i) * math.sin(2 * math.pi * t - 0.6 * i))
+    for side in ("L", "R"):
+        pose[f"arm_upper.{side}"] = (deg(-15) * down, 0, 0)  # 胸が前へ傾く分、腕を体に寄せる
+    return pose, 0.0
+
+
 MOTIONS = [
-    ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle),
+    ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Drink", DRINK_FRAMES, drink),
     ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
 ]

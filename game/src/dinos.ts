@@ -4,6 +4,7 @@ import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import type { FenceSystem } from "./fences";
 import { cellAt, cellCenter, cellKey, type Cell } from "./grid";
 import { heightAt } from "./terrain";
+import { isWaterCell } from "./water";
 
 export type SpeciesId = "triceratops" | "trex";
 
@@ -18,12 +19,23 @@ type Species = {
   //   ティラノ: 足の長さ 0.28 × 振り幅 ±18° → 1歩で 0.17、地面についている 0.84秒 → 0.21/秒 × 体長 12m ＝ 2.5m/秒
   speed: number;
   restClips: string[]; // 着いたあとに、どれかをしばらく再生する
+  // 水を飲むときの動き。トリケラトプスは食べる動き（頭を地面の近くまで下げる）を使い回す。
+  // ティラノは食べる動きが無いので、biped_motions.py に Drink を足した
+  drinkClip: string;
 };
 
 export const SPECIES: Record<SpeciesId, Species> = {
-  triceratops: { name: "トリケラトプス", url: "/models/triceratops.glb", length: 8, speed: 1.1, restClips: ["Idle", "Eat", "Eat"] },
-  trex: { name: "ティラノサウルス", url: "/models/trex.glb", length: 12, speed: 2.5, restClips: ["Idle"] },
+  triceratops: {
+    name: "トリケラトプス", url: "/models/triceratops.glb", length: 8, speed: 1.1, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Eat",
+  },
+  trex: { name: "ティラノサウルス", url: "/models/trex.glb", length: 12, speed: 2.5, restClips: ["Idle"], drinkClip: "Drink" },
 };
+
+// のどの渇き（0〜1）が1秒に増える量。2分で 1 になる。本物の動物よりずっと速いが、
+// 遊んでいる間に水を飲みに行く様子が見えるようにするため（ゲームの時間の流れ方を決めたら直す）
+const THIRST_PER_SEC = 1 / 120;
+// これより渇いたら、休み終わったときに水を飲みに行く
+const THIRSTY = 0.6;
 
 const loader = new GLTFLoader();
 const cache = new Map<SpeciesId, Promise<GLTF>>();
@@ -44,6 +56,12 @@ export class Dino {
   // 道を決めたときの柵の番号（FenceSystem.version）。柵が変わったら道を計算し直すために覚えておく
   private planVersion = -1;
   private wait = 0;
+  // のどの渇き。1 になったまま飲めない恐竜は「のどが渇いている」と画面に出す（あとで元気が減る仕組みにつなげる）
+  thirst = Math.random() * 0.5;
+  // 飲みに行く水のマス。水辺のマスに着いたら、このマスの方を向いてから飲む
+  private drinkAt: Cell | null = null;
+  private facingWater = false;
+  private drinking = false;
 
   constructor(species: SpeciesId, gltf: GLTF, cell: Cell) {
     this.species = species;
@@ -76,12 +94,22 @@ export class Dino {
     return !c || !fences.regionOf.has(cellKey(c));
   }
 
-  // 動きを切り替える。急に切り替えると姿勢が飛ぶので、0.4秒かけて混ぜる
-  private play(name: string) {
+  // 飲めないまま、のどが渇ききっているか
+  get parched(): boolean {
+    return this.thirst >= 1;
+  }
+
+  // 動きを切り替える。急に切り替えると姿勢が飛ぶので、0.4秒かけて混ぜる。
+  // restart: 同じ動きを再生中でも最初からやり直す（飲む動きを途中から始めないように）
+  private play(name: string, restart = false) {
     const clip = this.clips.find((c) => c.name === name);
     if (!clip) return;
     const next = this.mixer.clipAction(clip);
-    if (next === this.current) return;
+    if (next === this.current && !restart) return;
+    if (next === this.current) {
+      next.reset();
+      return;
+    }
     next.reset().fadeIn(0.4).play();
     this.current?.fadeOut(0.4);
     this.current = next;
@@ -96,14 +124,26 @@ export class Dino {
   private pickTarget(fences: FenceSystem) {
     const here = this.cell;
     if (!here) return;
+    // 渇いていたら、歩いて行けるいちばん近い水辺へ行く。行ける水辺が無ければ、ふだんどおり歩き回る
+    if (this.thirst >= THIRSTY) {
+      const shore = fences.nearestShore(here);
+      if (shore) {
+        this.target = shore.shore;
+        this.drinkAt = shore.water;
+        this.planPath(fences);
+        return;
+      }
+    }
+    this.drinkAt = null;
     const region = fences.regionOf.get(cellKey(here));
     let target: Cell;
     if (region === undefined) {
       // 区画の外: 近くのマスへふらふら歩く（脱走している状態）
       target = { i: here.i + Math.round((Math.random() - 0.5) * 8), j: here.j + Math.round((Math.random() - 0.5) * 8) };
     } else {
-      const cells = fences.regions[region];
-      target = cells[Math.floor(Math.random() * cells.length)];
+      // 行き先は陸のマスから選ぶ（水のマスは歩いて入れない）
+      const cells = fences.regions[region].filter((c) => !isWaterCell(c));
+      target = cells.length ? cells[Math.floor(Math.random() * cells.length)] : here;
     }
     this.target = target;
     this.planPath(fences);
@@ -115,7 +155,20 @@ export class Dino {
     this.planVersion = fences.version;
     this.path = here && this.target ? fences.path(here, this.target).slice(1) : [];
     if (this.path.length) this.play("Walk");
-    else this.rest();
+    else this.arrive();
+  }
+
+  // 道の終わりに着いたとき。水を飲みに来ていて、本当に水辺のマスにいれば、水の方を向き始める
+  private arrive() {
+    const here = this.cell;
+    const t = this.target;
+    if (this.drinkAt && here && t && here.i === t.i && here.j === t.j) {
+      this.facingWater = true;
+      this.play("Walk"); // その場で向きを変える間は足を動かす（止まったままくるっと回ると、すべって見えるため）
+    } else {
+      this.drinkAt = null;
+      this.rest();
+    }
   }
 
   // 今の位置から a まで、柵をまたがずにまっすぐ歩けるか（0.5m ごとに、通るマスがとなり合っているかを見る）
@@ -129,7 +182,7 @@ export class Dino {
       const c = cellAt(from.x + ((t.x - from.x) * s) / dist, from.z + ((t.z - from.z) * s) / dist);
       if (!c) return false;
       if (c.i === prev.i && c.j === prev.j) continue;
-      if (!fences.neighbors(prev).some((n) => n.i === c.i && n.j === c.j)) return false;
+      if (!fences.walkNeighbors(prev).some((n) => n.i === c.i && n.j === c.j)) return false;
       prev = c;
     }
     return true;
@@ -137,9 +190,23 @@ export class Dino {
 
   update(dt: number, fences: FenceSystem) {
     this.mixer.update(dt);
+    if (!this.drinking) this.thirst = Math.min(1, this.thirst + dt * THIRST_PER_SEC);
+    if (this.facingWater) {
+      this.faceWater(dt);
+      return;
+    }
     if (this.path.length === 0) {
       this.wait -= dt;
-      if (this.wait <= 0) this.pickTarget(fences);
+      if (this.wait > 0) return;
+      if (this.drinking) {
+        // 飲み終わった
+        this.drinking = false;
+        this.drinkAt = null;
+        this.thirst = 0;
+        this.rest();
+      } else {
+        this.pickTarget(fences);
+      }
       return;
     }
     // 歩いている途中で柵が置かれた・壊されたら、今の柵で道を計算し直す
@@ -156,14 +223,10 @@ export class Dino {
     const dist = Math.hypot(dx, dz);
     if (dist < 0.3) {
       this.path.shift();
-      if (this.path.length === 0) this.rest();
+      if (this.path.length === 0) this.arrive();
       return;
     }
-    // 向きを少しずつ変える（その場でくるっと回ると不自然なため）。モデルは +Z が正面
-    const heading = Math.atan2(dx, dz);
-    let diff = heading - this.object.rotation.y;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    this.object.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), dt * 1.5);
+    const diff = this.turnToward(goal.x, goal.z, dt);
     // 向きが大きくずれている間は、ゆっくり進む（横歩きや、目標の周りをぐるぐる回るのを防ぐ）
     const speed = SPECIES[this.species].speed * Math.max(0, Math.cos(diff));
     const step = Math.min(dist, speed * dt);
@@ -174,8 +237,9 @@ export class Dino {
     const from = this.cell;
     const to = cellAt(nx, nz);
     if (from && (!to || to.i !== from.i || to.j !== from.j)) {
-      if (!to || !fences.neighbors(from).some((n) => n.i === to.i && n.j === to.j)) {
+      if (!to || !fences.walkNeighbors(from).some((n) => n.i === to.i && n.j === to.j)) {
         this.path = [];
+        this.drinkAt = null;
         this.rest();
         return;
       }
@@ -183,6 +247,29 @@ export class Dino {
     pos.x = nx;
     pos.z = nz;
     this.followGround();
+  }
+
+  // (x, z) の方へ少しずつ向きを変える（その場でくるっと回ると不自然なため）。モデルは +Z が正面。
+  // 戻り値は、向きを変える前の、行きたい向きとのずれ（ラジアン）
+  private turnToward(x: number, z: number, dt: number): number {
+    const pos = this.object.position;
+    let diff = Math.atan2(x - pos.x, z - pos.z) - this.object.rotation.y;
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+    this.object.rotation.y += Math.sign(diff) * Math.min(Math.abs(diff), dt * 1.5);
+    return diff;
+  }
+
+  // 水辺のマスで、水のマスの方を向く。向き終わったら飲む動きを1回再生する
+  private faceWater(dt: number) {
+    const w = cellCenter(this.drinkAt!);
+    const diff = this.turnToward(w.x, w.z, dt);
+    this.followGround();
+    if (Math.abs(diff) > 0.05) return;
+    this.facingWater = false;
+    this.drinking = true;
+    const clip = SPECIES[this.species].drinkClip;
+    this.play(clip, true);
+    this.wait = this.clips.find((c) => c.name === clip)?.duration ?? 4;
   }
 
   // 足元の高さに合わせ、体を坂の向きに少し傾ける（前足と後ろ足のあたりの高さの差から）

@@ -152,13 +152,20 @@ def ground_check(arm, mesh_obj, motions):
     for name, frames, _ in motions:
         use_action(arm, bpy.data.actions[name])
         lows = []
+        # 頭の骨の先（口先のあたり）のいちばん低い位置。飲む・食べる動きで、口が地面や水面に届くかを数字で見るため
+        head_low = None
         for f in range(0, frames + 1, max(1, frames // 10)):
             scene.frame_set(f)
             ev = mesh_obj.evaluated_get(depsgraph)
             me = ev.to_mesh()
             lows.append(min((ev.matrix_world @ v.co).z for v in me.vertices))
             ev.to_mesh_clear()
-        print(f"[rig] ground {name}: lowest z min={min(lows):+.4f} max={max(lows):+.4f}")
+            if "head" in arm.pose.bones:
+                tip = arm.matrix_world @ arm.pose.bones["head"].tail
+                if head_low is None or tip.z < head_low.z:
+                    head_low = tip
+        extra = f" head tip lowest z={head_low.z:+.4f} y={head_low.y:+.4f}" if head_low else ""
+        print(f"[rig] ground {name}: lowest z min={min(lows):+.4f} max={max(lows):+.4f}{extra}")
 
 
 def render_previews(arm, motions, preview_dir, cam_z=0.2):
