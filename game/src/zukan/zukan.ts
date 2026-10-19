@@ -3,10 +3,10 @@
 // パークの main.ts からは createZukan() と open(id) だけを使う。
 
 import "./zukan.css";
-import { HABITATS, PLANT_LABEL, WATER_LABEL } from "../data/habitats";
+import { HABITATS, PLANT_LABEL, WATER_LABEL, type Habitat } from "../data/habitats";
 import { ICS_SOURCE, PERIODS, epochLabel, periodOf } from "../data/periods";
 import { SOURCES, type SourceId } from "../data/sources";
-import { ABOUT_RESTORATION, DIET_LABEL, SPECIES_INFO, findSpecies, type Range, type SpeciesInfo } from "../data/species";
+import { ABOUT_RESTORATION, DIET_LABEL, GROUP_LABEL, SPECIES_INFO, findSpecies, type Range, type SpeciesInfo } from "../data/species";
 import { companionsOf, encounterFacts, notTogetherText } from "../data/together";
 import { era, esc, factList, sourceLinks } from "./html";
 import { timelineHtml } from "./timeline";
@@ -23,6 +23,22 @@ function range(r: Range, unit: string): string {
   return r.min === r.max ? `約${r.min}${unit}` : `約${r.min}〜${r.max}${unit}`;
 }
 
+// 体重。プテラノドン（約 20〜35kg）を「約0.02〜0.035トン」と書くと分かりにくいので、1トンより軽ければ kg で書く
+function weight(r: Range): string {
+  return r.max < 1 ? range({ min: r.min * 1000, max: r.max * 1000, sources: r.sources }, "kg") : range(r, "トン");
+}
+
+// 大きさのタグ。空を飛ぶ生き物は翼幅、ほかは体長
+function sizeTag(s: SpeciesInfo): string {
+  if (s.wingspanM) return `翼幅 ${range(s.wingspanM, "m")}`;
+  return s.lengthM ? range(s.lengthM, "m") : "";
+}
+
+// 恐竜でない生き物（翼竜）だけ、「恐竜ではない」のタグを出す
+function groupTag(s: SpeciesInfo): string {
+  return s.group && s.group !== "dinosaur" ? `<span class="zk-tag zk-not-dino">${esc(GROUP_LABEL[s.group])}</span>` : "";
+}
+
 // 解説で使った出典を、出てきた順に重ならないように集める
 function usedSources(s: SpeciesInfo): SourceId[] {
   const h = HABITATS[s.habitat];
@@ -30,7 +46,8 @@ function usedSources(s: SpeciesInfo): SourceId[] {
     ...s.name.meaning.sources,
     ...s.eraMa.sources,
     ICS_SOURCE,
-    ...s.lengthM.sources,
+    ...(s.lengthM?.sources ?? []),
+    ...(s.wingspanM?.sources ?? []),
     ...s.weightT.sources,
     ...h.facts.flatMap((f) => f.sources),
     ...companionsOf(s.id).flatMap((c) => encounterFacts(s.id, c.id)).flatMap((f) => f.sources),
@@ -57,7 +74,7 @@ function card(s: SpeciesInfo): string {
       <span class="zk-card-text">
         <b>${esc(s.name.ja)}</b>
         <small>${esc(s.name.en)}</small>
-        <span class="zk-tags"><span class="zk-tag zk-${s.diet}">${DIET_LABEL[s.diet]}</span><span class="zk-tag">${range(s.lengthM, "m")}</span></span>
+        <span class="zk-tags">${groupTag(s)}<span class="zk-tag zk-${s.diet}">${DIET_LABEL[s.diet]}</span><span class="zk-tag">${sizeTag(s)}</span></span>
       </span>
     </button></li>`;
 }
@@ -89,14 +106,14 @@ function companionsHtml(s: SpeciesInfo): string {
   return `
     <section class="zk-sec zk-mates">
       <h3>同じ時代・同じ場所の仲間</h3>
-      <p class="zk-note">${esc(h.name)}（${esc(epochLabel(h.eraMa))}、${esc(era(h.eraMa))}）から化石が見つかる恐竜。
+      <p class="zk-note">${esc(h.name)}（${esc(epochLabel(h.eraMa))}、${esc(era(h.eraMa))}）から化石が見つかる生き物。
         図鑑では、同じ地層の恐竜を「一緒に暮らしていた仲間」としている。${sourceLinks(h.eraMa.sources)}</p>
       ${
         mates.length
           ? `<ul class="zk-mate-list">${mates
               .map((m) => `<li><button type="button" class="zk-mate" data-id="${esc(m.id)}">${isLocked(m.id) ? "？？？" : esc(m.name.ja)} →</button></li>`)
               .join("")}</ul>`
-          : `<p class="zk-empty">図鑑にはまだ、同じ地層の恐竜がいない。</p>`
+          : `<p class="zk-empty">図鑑にはまだ、同じ地層の生き物がいない。</p>`
       }
       ${mates
         .map((m) => {
@@ -134,7 +151,7 @@ export function createZukan(): Zukan {
     viewer.stop();
     back.hidden = true;
     body.innerHTML = `
-      <p class="zk-lead">化石の研究をもとに、DINOVA がよみがえらせた恐竜たち。えらぶと、くわしい解説が読めるよ。</p>
+      <p class="zk-lead">化石の研究をもとに、DINOVA がよみがえらせた恐竜たち（と、恐竜に近い仲間）。えらぶと、くわしい解説が読めるよ。</p>
       ${periodSections()}
       ${timelineHtml()}
       <section class="zk-sec">
@@ -167,14 +184,15 @@ export function createZukan(): Zukan {
     const s = findSpecies(id);
     if (!s) return showList();
     if (isLocked(s.id)) return showLocked();
-    const h = HABITATS[s.habitat];
+    // 地層ごとに書いてある項目が違う（海の地層には気温が無い）ので、共通の形（Habitat）として読む
+    const h: Habitat = HABITATS[s.habitat];
     const c = h.conditions;
     back.hidden = false;
     body.innerHTML = `
       <div class="zk-title">
         <h1>${esc(s.name.ja)}</h1>
         <p class="zk-names">${esc(s.name.en)} ・ <i>${esc(s.name.scientific)}</i></p>
-        <p class="zk-summary"><span class="zk-tag zk-${s.diet}">${DIET_LABEL[s.diet]}</span>${esc(s.summary)}</p>
+        <p class="zk-summary">${groupTag(s)}<span class="zk-tag zk-${s.diet}">${DIET_LABEL[s.diet]}</span>${esc(s.summary)}</p>
       </div>
       ${s.model ? `<div class="zk-view"><p class="zk-view-hint">ドラッグで回せる・ホイールやピンチで近づける</p></div>` : ""}
       <section class="zk-sec">
@@ -183,14 +201,15 @@ export function createZukan(): Zukan {
           <dt>名前の意味</dt><dd>${esc(s.name.meaning.text)}${sourceLinks(s.name.meaning.sources)}</dd>
           <dt>時代</dt><dd>${era(s.eraMa)}（${esc(epochLabel(s.eraMa))}）${sourceLinks([...s.eraMa.sources, ICS_SOURCE])}</dd>
           <dt>すんでいた所</dt><dd>${esc(h.place)}</dd>
-          <dt>体長</dt><dd>${range(s.lengthM, "m")}${sourceLinks(s.lengthM.sources)}</dd>
-          <dt>体重</dt><dd>${range(s.weightT, "トン")}（推定）${sourceLinks(s.weightT.sources)}</dd>
+          ${s.lengthM ? `<dt>体長</dt><dd>${range(s.lengthM, "m")}${sourceLinks(s.lengthM.sources)}</dd>` : ""}
+          ${s.wingspanM ? `<dt>翼幅</dt><dd>${range(s.wingspanM, "m")}${sourceLinks(s.wingspanM.sources)}</dd>` : ""}
+          <dt>体重</dt><dd>${weight(s.weightT)}（推定）${sourceLinks(s.weightT.sources)}</dd>
         </dl>
       </section>
       <section class="zk-sec">
         <h3>すんでいた環境（${esc(h.name)}）</h3>
         <ul class="zk-chips">
-          <li>年の平均気温 ${c.annualMeanTempC.min}〜${c.annualMeanTempC.max}℃</li>
+          ${c.annualMeanTempC ? `<li>年の平均気温 ${c.annualMeanTempC.min}〜${c.annualMeanTempC.max}℃</li>` : ""}
           ${c.plants.map((p) => `<li>${PLANT_LABEL[p]}</li>`).join("")}
           ${c.water.map((w) => `<li>${WATER_LABEL[w]}</li>`).join("")}
         </ul>

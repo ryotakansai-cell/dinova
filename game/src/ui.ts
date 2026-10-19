@@ -1,9 +1,10 @@
 // 画面下の道具の列（ボタン）と、左上の状態・右上の操作のヒント
 
 import type { SpeciesId } from "./dinos";
+import type { FlyerSpeciesId } from "./flyers";
 
-// 恐竜を置く道具は、種の id（dinos.ts の SpeciesId）をそのまま道具の名前にする
-export type Tool = "view" | "fence" | "erase" | SpeciesId;
+// 恐竜を置く道具は、種の id（dinos.ts の SpeciesId）をそのまま道具の名前にする。空に放す翼竜（flyers.ts）も同じ
+export type Tool = "view" | "fence" | "erase" | SpeciesId | FlyerSpeciesId;
 
 // 指で操作する画面（スマホ・タブレット）か。MapControls は、1本指で移動、2本指で回転とズームになる
 const TOUCH = matchMedia("(pointer: coarse)").matches;
@@ -25,11 +26,19 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "triceratops", label: "トリケラトプス", hint: "区画の中をクリックすると置ける" },
   { id: "edmontosaurus", label: "エドモントサウルス", hint: "区画の中をクリックすると置ける" },
   { id: "trex", label: "ティラノサウルス", hint: "区画の中をクリックすると置ける" },
+  // 翼竜は空を飛ぶので、柵の区画は要らない（柵では閉じこめられない。囲うには鳥かごのような囲いが要る）
+  { id: "pteranodon", label: "プテラノドン", hint: "地図のどこかをクリックすると、その上の空に放す。\n区画は要らない（空を飛ぶため）" },
 ];
 
 // 恐竜を置く道具か（「見る」「柵を置く」「柵を壊す」以外）
+// 空に放す翼竜（プテラノドン）は区画に置く恐竜ではないので外す。外さないと、経営の値段や区画の判定で恐竜として扱われてしまう
 export function isDinoTool(tool: Tool): tool is SpeciesId {
-  return tool !== "view" && tool !== "fence" && tool !== "erase";
+  return tool !== "view" && tool !== "fence" && tool !== "erase" && !isFlyerTool(tool);
+}
+
+// 空に放す翼竜の道具か
+export function isFlyerTool(tool: Tool): tool is FlyerSpeciesId {
+  return tool === "pteranodon";
 }
 
 // 経営モード（craft/craft.ts）が、道具ごとのヒントに値段などを1行足すための関数

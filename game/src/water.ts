@@ -179,6 +179,12 @@ function surfaceAt(x: number, z: number): number | null {
   return null;
 }
 
+// 池の中心・半径・水面の高さ（m）。空を飛ぶ翼竜（flyers.ts）が、水の上を低く飛ぶ行き先に使う。
+// 川は細く曲がっていて、低く飛ぶと岸の木に近づきすぎるので、広い池だけを渡す
+export function pondSpots(): { x: number; z: number; r: number; surface: number }[] {
+  return PONDS.map((p) => ({ x: p.x, z: p.z, r: p.r, surface: p.level - LIP }));
+}
+
 // 水か陸か。植物や恐竜を置くときに、水の中を避けるために使う
 export function isWaterAt(x: number, z: number): boolean {
   const s = surfaceAt(x, z);

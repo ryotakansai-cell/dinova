@@ -38,10 +38,9 @@ export function companionsOf(id: string): SpeciesInfo[] {
 export function encounterFacts(aId: string, bId: string): Fact[] {
   const s = findSpecies(aId);
   if (!s) return [];
-  // 型を Habitat の形に広げておく。HABITATS は `satisfies` で中身どおりの細かい型になっていて、
-  // 出会いの記録が2つ以上あると、記録ごとに型が違う（出典の id がちがう）ので flatMap できないため
-  const list: Habitat["encounters"] = HABITATS[s.habitat].encounters ?? [];
-  if (!list) return [];
+  // 地層ごとに書いてあるかが違う（海の地層には encounters が無い）ので、共通の形（Habitat）として読む
+  const h: Habitat = HABITATS[s.habitat];
+  const list = h.encounters ?? [];
   return list.filter((e) => e.species.includes(aId) && e.species.includes(bId)).flatMap((e) => e.facts);
 }
 

@@ -216,6 +216,57 @@ export const SOURCES = {
     url: "https://www.app.pan.pl/archive/published/app67/app009212021.html",
   },
 
+  // --- プテラノドン（翼竜）。論文は 2026-10-19 に Crossref で題名・著者・年を確かめた。
+  // Bennett 1994 は本文（カンザス大学自然史博物館の紀要の PDF）を読んだ
+  amnhPteranodon: {
+    label: "アメリカ自然史博物館 2024",
+    title: "It's a bird! It's a plane! It's… a dinosaur? Nope to all of the above（2024年3月1日）",
+    where: "American Museum of Natural History",
+    url: "https://tumblr.amnh.org/post/743784061262315520/its-a-bird-its-a-plane-its-a-dinosaur-nope",
+  },
+  kuStateFossils2014: {
+    label: "カンザス大学 2014",
+    title: "Kansas designates two official state fossils（2014年4月9日）",
+    where: "KU News, University of Kansas",
+    url: "https://news.ku.edu/2014/04/09/kansas-designates-two-official-state-fossils",
+  },
+  bennett1994: {
+    label: "Bennett 1994",
+    title: "Taxonomy and systematics of the Late Cretaceous pterosaur Pteranodon (Pterosauria, Pterodactyloidea)",
+    where: "Occasional Papers of the Natural History Museum, The University of Kansas 169",
+    url: "https://archive.org/details/biostor-227",
+  },
+  bennett1992: {
+    label: "Bennett 1992",
+    title: "Sexual dimorphism of Pteranodon and other pterosaurs, with comments on cranial crests",
+    where: "Journal of Vertebrate Paleontology",
+    url: "https://doi.org/10.1080/02724634.1992.10011472",
+  },
+  bennett1997: {
+    label: "Bennett 1997",
+    title: "Terrestrial locomotion of pterosaurs: a reconstruction based on Pteraichnus trackways",
+    where: "Journal of Vertebrate Paleontology",
+    url: "https://doi.org/10.1080/02724634.1997.10010957",
+  },
+  wittonHabib2010: {
+    label: "Witton & Habib 2010",
+    title: "On the size and flight diversity of giant pterosaurs, the use of birds as pterosaur analogues and comments on pterosaur flightlessness",
+    where: "PLoS ONE",
+    url: "https://doi.org/10.1371/journal.pone.0013982",
+  },
+  jensen2024: {
+    label: "Jensen ら 2024",
+    title: "Universal wing- and fin-beat frequency scaling",
+    where: "PLOS ONE",
+    url: "https://doi.org/10.1371/journal.pone.0303834",
+  },
+  yang2019: {
+    label: "Yang ら 2019",
+    title: "Pterosaur integumentary structures with complex feather-like branching",
+    where: "Nature Ecology & Evolution",
+    url: "https://doi.org/10.1038/s41559-018-0728-7",
+  },
+
   // --- 時代
   icsChart: {
     label: "国際層序委員会 v2026/06",

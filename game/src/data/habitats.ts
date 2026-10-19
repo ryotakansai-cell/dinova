@@ -10,7 +10,7 @@ export type Fact = { text: string; sources: SourceId[] };
 export type Range = { min: number; max: number; sources: SourceId[] };
 
 export type PlantKind = "flowering" | "conifer" | "ginkgo" | "fern" | "cycad";
-export type WaterKind = "river" | "swamp" | "pond" | "seaCoast";
+export type WaterKind = "river" | "swamp" | "pond" | "seaCoast" | "openSea";
 
 export const PLANT_LABEL: Record<PlantKind, string> = {
   flowering: "花の咲く植物",
@@ -24,6 +24,7 @@ export const WATER_LABEL: Record<WaterKind, string> = {
   swamp: "沼",
   pond: "池",
   seaCoast: "海の近く",
+  openSea: "陸から離れた海",
 };
 
 // 地層は「同じ時代・同じ場所」の単位。同じ地層から出る種どうしを「一緒に暮らしていた仲間」とする（together.ts）。
@@ -38,8 +39,8 @@ export type Habitat = {
   encounters?: { species: string[]; facts: Fact[] }[];
   // ゲームで使う条件。研究の推定には幅があるので、1つの値ではなく範囲で持つ
   conditions: {
-    // 年の平均気温（℃）の推定の範囲。推定の方法と時期でちがう
-    annualMeanTempC: { min: number; max: number };
+    // 年の平均気温（℃）の推定の範囲。推定の方法と時期でちがう。調べていない地層（海の地層など）では省く
+    annualMeanTempC?: { min: number; max: number };
     plants: PlantKind[];
     water: WaterKind[];
     sources: SourceId[];
@@ -116,6 +117,31 @@ export const HABITATS = {
         ],
       },
     ],
+  },
+  // プテラノドン（翼竜）の化石が多く出る地層。陸の地層ではなく、海の底にたまったチョーク（白い石灰の泥）。
+  // ヘル・クリーク層とは、時代も場所の様子もちがう
+  smokyHill: {
+    name: "ニオブララ層（スモーキー・ヒル・チョーク部層）",
+    place: "北アメリカのまん中にあった浅い海（西部内陸海路）。化石は今のアメリカ・カンザス州の西部から多く見つかる",
+    // 「コニアシアン後期〜カンパニアン前期」（Bennett 1994）を、国際年代層序表 v2026/06 の年代に直した（コニアシアンは
+    // 8,980万〜8,570万年前、カンパニアンは 8,360万〜7,220万年前）。「後期」「前期」の境目は表に無いので、期を3つに分けた
+    // おおよその値（コニアシアン後期の始まり 約8,700万年前、カンパニアン前期の終わり 約8,000万年前）にした
+    eraMa: { min: 80, max: 87, sources: ["bennett1994", "icsChart"] },
+    facts: [
+      {
+        text: "厚さ約200m のチョーク（白っぽい石灰の泥がかたまった石）の地層。北アメリカのまん中にあった浅い海の、東側の浅い所の底にたまった。海の水がいちばん高くまで広がった時期のもの。",
+        sources: ["bennett1994"],
+      },
+      {
+        text: "同じころのカンザスの海には、プテラノドンのほか、大きな海のトカゲの仲間ティロサウルス（モササウルスの仲間）もいた。どちらも恐竜ではない。",
+        sources: ["kuStateFossils2014"],
+      },
+    ],
+    conditions: {
+      plants: [],
+      water: ["openSea"],
+      sources: ["bennett1994"],
+    },
   },
 } satisfies Record<string, Habitat>;
 

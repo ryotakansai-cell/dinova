@@ -12,7 +12,9 @@ Blender 5.2（`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`）�
 | `quadruped_motions.py` | 四足の動きの数式（骨ごとの回転）。新しい動きは、ここに関数を足して `MOTIONS` に入れる |
 | `rig_biped.py` | 二足の恐竜（ティラノ）に骨を入れ、動き（Walk・Idle・Drink・LieDown・Sleep・GetUp）を付ける |
 | `biped_motions.py` | 二足の動きの数式。足の角度は、骨の長さから左右それぞれ計算する |
-| `rig_common.py` | 四足・二足に共通の手順（読み込み・自動のウェイト・動きの焼き込み・地面のチェック・確認画像・書き出し） |
+| `rig_pterosaur.py` | 翼竜（プテラノドン）に骨を入れ、飛ぶ動き（Glide・Flap・TurnL・TurnR）を付ける。ぶら下がった形を起こして、首・頭・翼を直した姿勢を休みの姿勢に焼き込む。膜の辺の伸び縮みを数字で出す。記録は `docs/pteranodon.md` |
+| `pterosaur_motions.py` | 翼竜の飛ぶ動きの数式。翼の骨は X の + で「翼の先が上がる」（左右同じ） |
+| `rig_common.py` | 四足・二足・翼竜に共通の手順（読み込み・自動のウェイト・動きの焼き込み・地面のチェック・確認画像・書き出し）。`render_views` で横・上・前など何方向からも撮れる |
 
 ## 動かし方（PowerShell）
 
@@ -23,6 +25,13 @@ $B = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
 & $B -b -P tools\blender\decimate_glb.py -- models\trellis2\triceratops-trellis2-raw.glb models\trellis2\light\triceratops-trellis2-f20k-t1024.glb 20000 1024 0
 # 骨入れと歩く動き。3つ目は確認用の画像のフォルダ（省略可）
 & $B -b -P tools\blender\rig_quadruped.py -- triceratops models\trellis2\light\triceratops-trellis2-f20k-t1024.glb models\trellis2\rigged\triceratops-trellis2-anim.glb models\trellis2\rigged\preview
+```
+
+翼竜（3つ目のフォルダに `<動き>_<向き>_<フレーム>.png` が出る）と、確認の GIF（横・上・前を並べる。Pillow が要るので Anaconda の Python）:
+
+```powershell
+& $B -b -P tools\blender\rig_pterosaur.py -- models\trellis2\pteranodon\pteranodon-trellis2-f20k-t1024.glb models\trellis2\pteranodon\rigged\pteranodon-trellis2-anim.glb models\trellis2\pteranodon\preview
+py -3.13 tools\frames_to_gif.py models\trellis2\pteranodon\preview flap 1.0 models\trellis2\pteranodon\rigged\flap-side-top-front.gif side top front
 ```
 
 ブラウザで見るときは、`tools/viewer/index.html` を手元のサーバー（`.claude/launch.json` の dinova-static。
