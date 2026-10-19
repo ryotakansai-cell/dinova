@@ -3,8 +3,8 @@
   box-sizing: border-box;
   /* PC は右の端に出し、左の空いた所にアバターを映す（walk.ts がカメラをずらす） */
   margin: auto 16px auto auto;
-  /* 肌の色（8色＋自分で選ぶ）が1行に入る幅 */
-  width: min(410px, calc(100vw - 32px));
+  /* 肌の色（8色＋自分で選ぶ）が1行に入る幅（中が長いと右にスクロールバーが出るので、その幅も見込む） */
+  width: min(430px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid #ffffff33;
