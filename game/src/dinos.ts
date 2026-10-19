@@ -31,9 +31,11 @@ export const SPECIES: Record<SpeciesId, Species> = {
   trex: { name: "ティラノサウルス", url: "/models/trex.glb", length: 12, speed: 2.5, restClips: ["Idle"], drinkClip: "Drink" },
 };
 
-// のどの渇き（0〜1）が1秒に増える量。2分で 1 になる。本物の動物よりずっと速いが、
-// 遊んでいる間に水を飲みに行く様子が見えるようにするため（ゲームの時間の流れ方を決めたら直す）
-const THIRST_PER_SEC = 1 / 120;
+// のどの渇き（0〜1）が、ゲームの時計（clock.ts）の1時間に増える量。ゲームの中の半日（12時間）で 1 になる。
+// 本物の秒ではなくゲームの時間で数えるのは、時計を止めている間は渇きも止め、昼と夜の流れと恐竜の暮らしをそろえるため。
+// 半日にしたのは、大きな動物が1日に1〜2回水場へ行くくらいの見え方にするため（1日 12分なので、本物の6分。
+// 0.6 で水を飲みに行くので、1頭が約4分に1回飲み、3頭いれば1分あまりに1回は水辺へ歩く様子が見える）
+const THIRST_PER_GAME_HOUR = 1 / 12;
 // これより渇いたら、休み終わったときに水を飲みに行く
 const THIRSTY = 0.6;
 
@@ -188,9 +190,11 @@ export class Dino {
     return true;
   }
 
-  update(dt: number, fences: FenceSystem) {
+  // dt は本物の秒（歩く速さと動きの再生に使う。ゲームの時間で動かすと足がすべって見える）。
+  // gameHours はこのフレームで過ぎたゲームの時間（時。時計を止めている間は 0）で、のどの渇きに使う
+  update(dt: number, fences: FenceSystem, gameHours: number) {
     this.mixer.update(dt);
-    if (!this.drinking) this.thirst = Math.min(1, this.thirst + dt * THIRST_PER_SEC);
+    if (!this.drinking) this.thirst = Math.min(1, this.thirst + gameHours * THIRST_PER_GAME_HOUR);
     if (this.facingWater) {
       this.faceWater(dt);
       return;

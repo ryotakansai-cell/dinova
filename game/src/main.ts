@@ -13,6 +13,7 @@ import { createCredits } from "./credits";
 import { fitShadowToMap } from "./shadow";
 import { createDaytime } from "./daytime";
 import { createCraft, type Craft } from "./craft/craft";
+import { createClock } from "./clock";
 
 // --- 描画の準備
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -225,9 +226,12 @@ const selectTool = createToolbar((t) => {
 });
 selectTool("view");
 
-// 時間帯（朝・昼・夕・夜）の切り替えボタン。道具の列のすぐあとに置く
-// 時間帯で太陽の向きが変わると、太陽から見た地図の形も変わるので、影の範囲をそのたびに合わせ直す（8つの角を測るだけなので軽い）
-const daytime = createDaytime({ scene, sun, hemi, water: water.material, onSunMove: () => fitShadowToMap(sun, HALF, -6, 32) });
+// ゲームの時計（clock.ts）と、時刻で変わる光と空（daytime.ts）。時間帯のボタンと、時間を止めるボタンは道具の列のすぐあとに置く
+// 太陽の向きが変わると、太陽から見た地図の形も変わるので、影の範囲をそのたびに合わせ直す（8つの角を測るだけなので軽い。docs/daytime.md に実測）
+const gameClock = createClock();
+const daytime = createDaytime({
+  scene, sun, hemi, water: water.material, clock: gameClock, onSunMove: () => fitShadowToMap(sun, HALF, -6, 32),
+});
 
 // 図鑑。道具の列のあとに作る（「図鑑」のボタンを列の最後に足すため）
 const zukan = createZukan();
@@ -408,10 +412,12 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   keyboardMove(dt);
   controls.update();
-  for (const d of dinos) d.update(dt, fences);
+  // ゲームの時計を進める。恐竜の歩き・動きは本物の秒（dt）、のどの渇きはゲームの時間（gameHours）で進める
+  const gameHours = gameClock.update(dt);
+  for (const d of dinos) d.update(dt, fences, gameHours);
   flora.update(camera);
   water.update(clock.elapsedTime);
-  daytime.update(dt);
+  daytime.update();
   craft!.update(dt);
   statusTimer -= dt;
   if (statusTimer <= 0) {
@@ -422,4 +428,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft } });
+Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock } });
