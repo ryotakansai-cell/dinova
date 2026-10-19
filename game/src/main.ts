@@ -144,7 +144,7 @@ function buildFreeLayout() {
   spawn("triceratops", mid - 7, mid - 3);
   spawn("triceratops", mid - 5, mid - 1);
   // エドモントサウルスは、トリケラトプスと同じ区画に入れる（同じ時代・同じ場所にすんでいた草食の恐竜どうし）
-  spawn("edmontosaurus", mid - 8, mid - 1);
+  spawn("edmontosaurus", mid - 9, mid - 4);
   spawn("trex", mid + 5, mid - 2);
 }
 // 柵と恐竜を全部片づける

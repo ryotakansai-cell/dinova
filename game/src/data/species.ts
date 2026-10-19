@@ -242,7 +242,10 @@ export const SPECIES_INFO: SpeciesInfo[] = [
       },
     ],
     unknown: [
-      { text: "体の色。ミイラの化石にも、色は残っていなかった。", sources: [] },
+      {
+        text: "体の色。ミイラの化石も、皮膚の形が薄い粘土の膜になって残ったもので、色は分かっていない。",
+        sources: ["sereno2025"],
+      },
       { text: "群れが一度に死んだ理由。", sources: [] },
       { text: "どうやって寝ていたか。オスとメスの見分け方。", sources: [] },
     ],
