@@ -5,7 +5,7 @@
 // 地層もそれだけで百万年以上の幅がある（ヘル・クリーク層は約170万年）。同じ地層でも、
 // 厳密には同じ年に生きていたとは限らないが、ゲームと図鑑ではこの単位で「仲間」とする。
 
-import { HABITATS, type Fact, type HabitatId } from "./habitats";
+import { HABITATS, type Fact, type Habitat, type HabitatId } from "./habitats";
 import { epochLabel, formatMyr } from "./periods";
 import { SPECIES_INFO, findSpecies, type SpeciesInfo } from "./species";
 
@@ -38,7 +38,10 @@ export function companionsOf(id: string): SpeciesInfo[] {
 export function encounterFacts(aId: string, bId: string): Fact[] {
   const s = findSpecies(aId);
   if (!s) return [];
-  const list = HABITATS[s.habitat].encounters ?? [];
+  // 型を Habitat の形に広げておく。HABITATS は `satisfies` で中身どおりの細かい型になっていて、
+  // 出会いの記録が2つ以上あると、記録ごとに型が違う（出典の id がちがう）ので flatMap できないため
+  const list: Habitat["encounters"] = HABITATS[s.habitat].encounters ?? [];
+  if (!list) return [];
   return list.filter((e) => e.species.includes(aId) && e.species.includes(bId)).flatMap((e) => e.facts);
 }
 

@@ -36,8 +36,10 @@ const FOG = { near: 40, far: 190 };
 // 線分の端 ＋ 太さ ＝ 体の端（体長の半分 0.5）になるようにした
 //   トリケラトプス: 体長 8.0m・幅 2.24m（±1.12）→ 太さ 1.12m ＝ 0.14、線分は ±(4.0 − 1.12) ＝ ±0.36
 //   ティラノ: 体長 12.0m・幅 3.1m（足を開いた所。胴はもっと細い）→ 太さ 1.2m ＝ 0.1、線分は ±0.4
+//   エドモントサウルス: 体長 11.0m・幅 2.6m（後ろ足の外側。胴は 1.5〜2.2m）→ 太さ 1.1m ＝ 0.1、線分は ±0.4
 const BODY: Record<SpeciesId, { front: number; back: number; radius: number }> = {
   triceratops: { front: 0.36, back: 0.36, radius: 0.14 },
+  edmontosaurus: { front: 0.4, back: 0.4, radius: 0.1 },
   trex: { front: 0.4, back: 0.4, radius: 0.1 },
 };
 

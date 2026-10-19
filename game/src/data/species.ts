@@ -126,7 +126,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
         sources: ["ericksonOlson1996"],
       },
       {
-        text: "カモノハシ竜（エドモントサウルス）のしっぽの骨に、ティラノの歯がささったまま治った跡がある。生きた恐竜をおそい、にげられたこともあった。",
+        text: "カモノハシ竜（たぶんエドモントサウルス）のしっぽの骨に、ティラノの歯がささったまま治った跡がある。生きた恐竜をおそい、にげられたこともあった。",
         sources: ["depalma2013"],
       },
     ],
@@ -189,6 +189,81 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     // 化石で分かっている獲物（歯の跡・治った傷）
     needs: { food: { prey: ["triceratops", "edmontosaurus"] } },
     model: { url: "/models/trex.glb", clip: "Idle" },
+  },
+  {
+    id: "edmontosaurus",
+    name: {
+      ja: "エドモントサウルス",
+      en: "Edmontosaurus",
+      scientific: "Edmontosaurus annectens",
+      meaning: { text: "「エドモントンのトカゲ」という意味。エドモントンはカナダの町。", sources: ["nhmEdmontosaurus"] },
+    },
+    summary: "平たいくちばしを持つ、草食のカモノハシ竜。群れで暮らしていたと考えられている。",
+    diet: "herbivore",
+    // ヘル・クリーク層（約6,800万〜6,600万年前）の、白亜紀の最後の時代（マーストリヒチアン）の地層から見つかる
+    eraMa: { min: 66, max: 68, sources: ["ullmann2017", "wosikEvans2022", "tholt2025"] },
+    habitat: "hellCreek",
+    // 大人は約 9.8〜10.7m。大きなものは 11〜12m と推定された。ロンドン自然史博物館は、仲間全体（属）で 13m としている
+    lengthM: { min: 10, max: 12, sources: ["wosikEvans2022"] },
+    // 大人の平均は約5.6トン。大きな骨格では約6.6〜6.9トン
+    weightT: { min: 5.6, max: 6.9, sources: ["wosikEvans2022"] },
+    food: [{ text: "植物を食べた。", sources: ["nhmEdmontosaurus"] }],
+    known: [
+      {
+        text: "ミイラのような化石が2体見つかった（アメリカのワイオミング州。若いものと、大人になったばかりのもの）。皮膚・トゲ・ひづめの形が、1mm より薄い粘土の膜になって残っていた。体そのものが残ったのではない。",
+        sources: ["sereno2025", "uchicagoMummies2025"],
+      },
+      {
+        text: "首から背中に、骨ではない肉のとさかがあった（若いものでは高いとさか）。腰の上からしっぽにかけては、トゲが1列に並んでいた。トゲは背骨1つに1本ずつ。",
+        sources: ["sereno2025", "uchicagoMummies2025", "serenoLab2025"],
+      },
+      {
+        text: "後ろ足の3本の指の先は、くさびの形のひづめでおおわれていた。ひづめの後ろには、かかとの肉のふくらみもあった。前足は、ひづめだけで地面についた。",
+        sources: ["sereno2025", "uchicagoMummies2025"],
+      },
+      { text: "体のほとんどは、1〜4mm の小さな丸い鱗でおおわれていた。", sources: ["uchicagoMummies2025"] },
+      {
+        text: "ヘル・クリーク層には、エドモントサウルスの骨だけがたくさん集まった場所（ボーンベッド）が2か所ある。若いものから大人までの群れが、一度に死んだと考えられている。群れで暮らしていた証拠とされる。",
+        sources: ["ullmann2017", "wosikEvans2022"],
+      },
+      {
+        text: "骨の年輪から、9歳ごろに大人の大きさの95%になった。いちばん年をとった骨は、18歳より上だった。",
+        sources: ["wosikEvans2022"],
+      },
+    ],
+    debated: [
+      {
+        text: "高い木の葉を食べたか、地面に近い植物を食べたか。歯の細かいすり傷を調べた研究は、地面に近い植物を食べることが多かった（草をはむような食べ方）と考えている。",
+        sources: ["williams2009"],
+      },
+      {
+        text: "子どもの暮らし方。ボーンベッドの1つには、1〜2歳の子どもがほとんどいなかった。子どもは別に集まって暮らし、2〜3歳で大人の群れに加わった、という考えがある。",
+        sources: ["wosikEvans2022"],
+      },
+    ],
+    unknown: [
+      {
+        text: "体の色。ミイラの化石も、皮膚の形が薄い粘土の膜になって残ったもので、色は分かっていない。",
+        sources: ["sereno2025"],
+      },
+      { text: "群れが一度に死んだ理由。", sources: [] },
+      { text: "どうやって寝ていたか。オスとメスの見分け方。", sources: [] },
+    ],
+    dinova: [
+      { text: "体の色は想像。背中は濃い緑にまだら模様、おなかは白っぽくした。", sources: [] },
+      {
+        text: "首から背中の肉のとさかと、腰からしっぽのトゲの列を付けた（2025年のミイラの研究に合わせた）。ただし、今のモデルのとさかは低い。",
+        sources: ["sereno2025", "serenoLab2025"],
+      },
+      { text: "ふだんは4本の足で歩く形にした。前足もひづめで地面についていたことが、ミイラから分かっている。", sources: ["uchicagoMummies2025"] },
+      {
+        text: "寝るときは、足を体の下に折りたたんでしゃがむ。寝方は分からないので、近い仲間の鳥やワニに合わせた。",
+        sources: [],
+      },
+    ],
+    // 何を食べたかは分かっていないので、すんでいた所に多かった植物と、低い所の植物を目安にした
+    needs: { food: { plants: ["flowering", "fern", "conifer"] } },
+    model: { url: "/models/edmontosaurus.glb", clip: "Idle" },
   },
 ];
 

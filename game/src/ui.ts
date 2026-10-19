@@ -1,6 +1,9 @@
 // 画面下の道具の列（ボタン）と、左上の状態・右上の操作のヒント
 
-export type Tool = "view" | "fence" | "erase" | "triceratops" | "trex";
+import type { SpeciesId } from "./dinos";
+
+// 恐竜を置く道具は、種の id（dinos.ts の SpeciesId）をそのまま道具の名前にする
+export type Tool = "view" | "fence" | "erase" | SpeciesId;
 
 // 指で操作する画面（スマホ・タブレット）か。MapControls は、1本指で移動、2本指で回転とズームになる
 const TOUCH = matchMedia("(pointer: coarse)").matches;
@@ -20,8 +23,14 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   },
   { id: "erase", label: "柵を壊す", hint: "柵をクリックすると壊せる。\n区画が開くと恐竜が脱走する" },
   { id: "triceratops", label: "トリケラトプス", hint: "区画の中をクリックすると置ける" },
+  { id: "edmontosaurus", label: "エドモントサウルス", hint: "区画の中をクリックすると置ける" },
   { id: "trex", label: "ティラノサウルス", hint: "区画の中をクリックすると置ける" },
 ];
+
+// 恐竜を置く道具か（「見る」「柵を置く」「柵を壊す」以外）
+export function isDinoTool(tool: Tool): tool is SpeciesId {
+  return tool !== "view" && tool !== "fence" && tool !== "erase";
+}
 
 // 経営モード（craft/craft.ts）が、道具ごとのヒントに値段などを1行足すための関数
 let hintExtra: (tool: Tool) => string = () => "";

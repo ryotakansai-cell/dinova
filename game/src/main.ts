@@ -1,12 +1,12 @@
 import "./style.css";
 import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
-import { Dino, SPECIES, type SpeciesId } from "./dinos";
+import { Dino, SPECIES, SPECIES_IDS, type SpeciesId } from "./dinos";
 import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
 import { createFlora } from "./flora";
 import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
 import { createTerrain, heightAt } from "./terrain";
-import { createToolbar, setStatus, type Tool } from "./ui";
+import { createToolbar, isDinoTool, setStatus, type Tool } from "./ui";
 import { createWater, isWaterCell } from "./water";
 import { createZukan } from "./zukan/zukan";
 import { createCredits } from "./credits";
@@ -103,7 +103,7 @@ function refreshStatus() {
   setStatus(
     (craft?.statusText() ?? "") +
     `区画: ${fences.regions.length}\n` +
-      `${SPECIES.triceratops.name}: ${count("triceratops")} / ${SPECIES.trex.name}: ${count("trex")}` +
+      SPECIES_IDS.map((s) => `${SPECIES[s].name}: ${count(s)}`).join(" / ") +
       (escaped ? `\n⚠ 脱走中: ${escaped}` : "") +
       (dry ? `\n⚠ 水場が無い区画: ${dry}` : "") +
       (parched ? `\n⚠ のどが渇いている: ${parched}` : ""),
@@ -143,6 +143,8 @@ function buildFreeLayout() {
   fences.updateRegions();
   spawn("triceratops", mid - 7, mid - 3);
   spawn("triceratops", mid - 5, mid - 1);
+  // エドモントサウルスは、トリケラトプスと同じ区画に入れる（同じ時代・同じ場所にすんでいた草食の恐竜どうし）
+  spawn("edmontosaurus", mid - 9, mid - 4);
   spawn("trex", mid + 5, mid - 2);
 }
 // 柵と恐竜を全部片づける
@@ -348,7 +350,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
       eraseMarker.position.set(mx, heightAt(mx, mz) + 2, mz);
       eraseMarker.rotation.y = dir === "v" ? Math.PI / 2 : 0;
     }
-  } else if (tool === "triceratops" || tool === "trex") {
+  } else if (isDinoTool(tool)) {
     const cell = cellAt(p.x, p.z);
     cellMarker.visible = !!cell;
     if (cell) {

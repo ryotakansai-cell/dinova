@@ -2,13 +2,14 @@
 // 保存した文字が壊れていたり、古い形だったり、プライベートブラウズで読めなかったりしても、
 // 最初から遊べるようにする（読めない値は1つずつ初めの値に戻す）
 
-import type { SpeciesId } from "../dinos";
+import { SPECIES_IDS, type SpeciesId } from "../dinos";
 import { START_MONEY } from "../data/economy";
 import { GRID } from "../grid";
 
 export type Mode = "manage" | "free";
 
-export const SPECIES_IDS: SpeciesId[] = ["triceratops", "trex"];
+// 種の一覧は dinos.ts に1つだけ持つ（種を足したときに、ここを直し忘れないように）。dig.ts などは今までどおりここから読む
+export { SPECIES_IDS };
 
 export type ManageState = {
   money: number;

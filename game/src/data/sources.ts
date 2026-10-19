@@ -27,6 +27,13 @@ export const SOURCES = {
     where: "Natural History Museum, London",
     url: "https://www.nhm.ac.uk/discover/dino-directory/tyrannosaurus.html",
   },
+  nhmEdmontosaurus: {
+    // ほかの博物館のページと同じ文に並ぶので、名前で見分けられるようにする
+    label: "ロンドン自然史博物館（エドモントサウルス）",
+    title: "Edmontosaurus（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/edmontosaurus.html",
+  },
   fieldSue: {
     label: "フィールド自然史博物館",
     title: "How well do you know SUE?",
@@ -146,6 +153,43 @@ export const SOURCES = {
     title: "Physical evidence of predatory behavior in Tyrannosaurus rex",
     where: "PNAS",
     url: "https://doi.org/10.1073/pnas.1216534110",
+  },
+  // --- エドモントサウルス（2026-10-19 に Crossref で題名・著者・年、要旨か大学の発表で中身を確かめた）
+  sereno2025: {
+    label: "Sereno ら 2025",
+    title: "Duck-billed dinosaur fleshy midline and hooves reveal terrestrial clay-template “mummification”",
+    where: "Science（2025年10月にオンラインで発表）",
+    url: "https://doi.org/10.1126/science.adw3536",
+  },
+  uchicagoMummies2025: {
+    label: "シカゴ大学 2025",
+    title: "UChicago paleontologists unveil duck-billed dinosaur ‘mummies’（2025年10月24日）",
+    where: "University of Chicago News",
+    url: "https://news.uchicago.edu/story/uchicago-paleontologists-unveil-duck-billed-dinosaur-mummies",
+  },
+  serenoLab2025: {
+    label: "Sereno の研究室 2025",
+    title: "Duck-billed dinosaur ‘mummies’",
+    where: "Paul Sereno（University of Chicago）",
+    url: "https://paulsereno.uchicago.edu/news/duck_billed_dinosaur_mummies/",
+  },
+  ullmann2017: {
+    label: "Ullmann ら 2017",
+    title: "Taphonomy of the Standing Rock Hadrosaur Site, Corson County, South Dakota",
+    where: "Palaios",
+    url: "https://doi.org/10.2110/palo.2017.060",
+  },
+  wosikEvans2022: {
+    label: "Wosik & Evans 2022",
+    title: "Osteohistological and taphonomic life-history assessment of Edmontosaurus annectens (Ornithischia: Hadrosauridae) from the Late Cretaceous (Maastrichtian) Ruth Mason dinosaur quarry, South Dakota, United States, with implication for ontogenetic segregation between juvenile and adult hadrosaurids",
+    where: "Journal of Anatomy",
+    url: "https://doi.org/10.1111/joa.13679",
+  },
+  williams2009: {
+    label: "Williams ら 2009",
+    title: "Quantitative analysis of dental microwear in hadrosaurid dinosaurs, and the implications for hypotheses of jaw mechanics and feeding",
+    where: "PNAS",
+    url: "https://doi.org/10.1073/pnas.0812631106",
   },
   hutchinsonGarcia2002: {
     label: "Hutchinson & Garcia 2002",

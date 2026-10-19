@@ -8,7 +8,7 @@ import { FENCE_COST, FENCE_REFUND, INCOME, SPECIES_ECONOMY } from "../data/econo
 import { SPECIES, type Dino, type SpeciesId } from "../dinos";
 import type { FenceSystem } from "../fences";
 import type { Flora } from "../flora";
-import { setHintExtra, setToolsVisible, type Tool } from "../ui";
+import { isDinoTool, setHintExtra, setToolsVisible, type Tool } from "../ui";
 import type { Zukan } from "../zukan/zukan";
 import { createDigPanel, type DigResult } from "./dig";
 import { DIG_SITE, createDigSite } from "./digsite";
@@ -297,7 +297,7 @@ export function createCraft(world: World) {
     for (const b of [digButton, labButton]) b.hidden = mode !== "manage";
     site.visible = mode === "manage";
     // 経営では、恐竜は研究所で復元してから置くので、恐竜を直接置くボタンは出さない
-    setToolsVisible(mode === "manage" ? ["view", "fence", "erase"] : ["view", "fence", "erase", "triceratops", "trex"]);
+    setToolsVisible(mode === "manage" ? ["view", "fence", "erase"] : ["view", "fence", "erase", ...SPECIES_IDS]);
     world.zukan.setLocked(mode === "manage" ? (id) => !researched(id as SpeciesId) : () => false);
     document.body.dataset.mode = mode;
     world.selectTool("view");
@@ -367,7 +367,7 @@ export function createCraft(world: World) {
     if (mode !== "manage") return "";
     if (tool === "fence") return `\n柵1区間 ${yen(FENCE_COST)}`;
     if (tool === "erase") return `\n壊すと ${yen(FENCE_REFUND)} 戻る`;
-    if (tool === "triceratops" || tool === "trex") return `\n復元した${SPECIES[tool].name}: あと${state.ready[tool]}頭`;
+    if (isDinoTool(tool)) return `\n復元した${SPECIES[tool].name}: あと${state.ready[tool]}頭`;
     return "";
   });
 
