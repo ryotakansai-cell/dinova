@@ -7,6 +7,8 @@ import type { Flora } from "./flora";
 import { CELL, HALF, cellAt, cellKey, cornerPos } from "./grid";
 import { heightAt } from "./terrain";
 import { waterDepthAt } from "./water";
+import { createAvatar, loadLook, stepLength } from "./avatar";
+import { createAvatarPanel } from "./avatar-panel";
 
 // 歩くモード: 人の目の高さでフィールドに立ち、歩いて見て回る。見下ろすカメラ（main.ts の MapControls）と同じカメラを使い、
 // 入るときに見下ろしの位置を覚えておいて、出るときに戻す（カメラを2つにすると、植物の LOD や恐竜のクリックの判定が
@@ -16,15 +18,25 @@ import { waterDepthAt } from "./water";
 // 決めたこと（区画に入れない・浅い水だけ歩ける など）と数字の理由は docs/walk.md
 
 const EYE = 1.6; // 目の高さ（m）。大人の目の高さ
-const WALK = 1.4; // 歩く速さ（m/秒）。人のふつうの歩く速さ
-const RUN = 3.5; // 走る速さ（m/秒）。ゆっくり走る（ジョギング）くらい。速すぎると画面が流れて酔いやすい
+// ふだんは走る（2026-10-19。オーナーが遊んで「歩くのが遅い。基本は走ってほしい」）。
+// 4.5m/秒は人のジョギング〜小走り（1km を 3分40秒）。256m 四方の地図の真ん中から端まで約 28秒。
+// これより速いと、一人称で画面が流れて酔いやすく、恐竜（トリケラトプス 1.1m/秒・ティラノ 2.5m/秒）との速さの差も大きくなりすぎる
+const RUN = 4.5;
+const WALK = 1.4; // Shift（スマホはスティックを少しだけ倒す）でゆっくり歩く速さ。人のふつうの歩く速さ
+// どちらの視点で始めるか。"third" はうしろから自分の姿を見る、"first" は自分の目で見る（2026-10-19。オーナーと決めて三人称から）
+const START_VIEW: View = "third";
+// うしろから見るカメラ。注視点は足元から 1.9m（頭の少し上。真ん中の狙いの点が頭に重ならないように）、そこから 4.2m うしろ。
+// 上下の角度は、見下ろしすぎて人が真上から見えるのと、地面にもぐって見上げすぎるのを防ぐ範囲にした
+const TP = { height: 1.9, dist: 4.2, minDist: 0.7, pitchMin: -1.05, pitchMax: 0.45, pitchStart: -0.22 };
 const RADIUS = 0.3; // 人の体の半径（m）。肩幅の半分くらい
 const FENCE_HALF = 0.2; // 柵の厚みの半分（柱 0.35m 角の半分に少し足す）
 const MAX_WADE = 0.5; // 歩いて入れる水の深さ（m）。ひざくらいまで
 const WATER_SLOW = 0.6; // 水の中は歩きにくいので、速さをこの割合にする
 const EDGE = 1; // 地図の端から何 m 内側までしか行けないか
-const STEP_LEN = 0.75; // 1歩の長さ（m）。上下の揺れの周期に使う
-const BOB = { walk: 0.022, run: 0.04 }; // 1歩ごとの上下の揺れ（m）。酔わないよう、実際の頭の揺れ（約 4〜5cm）より小さめにした
+// 一人称の1歩ごとの上下の揺れ（m）。酔わないよう、実際の頭の揺れ（歩いて約 4〜5cm、走ると約 8cm）より小さめにした。
+// 走るのがふだんになったので、走るときの揺れを前の 4cm から 3cm に減らした（1秒に約 3 回揺れるので、大きいと酔いやすい）。
+// 1歩の長さはアバターの足の動きと同じ式（avatar.ts の stepLength）にして、揺れと足音の拍子をそろえる
+const BOB = { walk: 0.022, run: 0.03 };
 const LOOK_MOUSE = 0.0022; // マウス 1px で回る角度（ラジアン）
 const LOOK_TOUCH = 0.006; // 指 1px で回る角度。スマホの画面は狭いので、少し大きくする
 const PITCH_MAX = 1.45; // 上下を見る角度の限界（約 83 度）。真上・真下まで回すと左右の向きが分からなくなるため
@@ -36,17 +48,20 @@ const FOG = { near: 40, far: 190 };
 // 線分の端 ＋ 太さ ＝ 体の端（体長の半分 0.5）になるようにした
 //   トリケラトプス: 体長 8.0m・幅 2.24m（±1.12）→ 太さ 1.12m ＝ 0.14、線分は ±(4.0 − 1.12) ＝ ±0.36
 //   ティラノ: 体長 12.0m・幅 3.1m（足を開いた所。胴はもっと細い）→ 太さ 1.2m ＝ 0.1、線分は ±0.4
-const BODY: Record<SpeciesId, { front: number; back: number; radius: number }> = {
-  triceratops: { front: 0.36, back: 0.36, radius: 0.14 },
-  trex: { front: 0.4, back: 0.4, radius: 0.1 },
+// height は体の高さ（体長に対する割合。トリケラトプス 3.41m ÷ 8m、ティラノ 5.17m ÷ 12m）。うしろから見るカメラが、恐竜の上は越えられるように
+const BODY: Record<SpeciesId, { front: number; back: number; radius: number; height: number }> = {
+  triceratops: { front: 0.36, back: 0.36, radius: 0.14, height: 0.43 },
+  trex: { front: 0.4, back: 0.4, radius: 0.1, height: 0.43 },
 };
+
+type View = "third" | "first";
 
 const TOUCH = matchMedia("(pointer: coarse)").matches;
 const REDUCED_MOTION = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const HINT = TOUCH
-  ? "左下のスティック: 歩く（端まで倒すと走る）\n画面をドラッグ: 見回す\n恐竜をタップ: 図鑑の解説\n🚶 のボタン: 見下ろす画面に戻る"
-  : "WASD・矢印の↑↓: 歩く / Shift: 走る\nクリック: マウスで見回す（Esc で解除）\n矢印の←→: 向きを変える\n真ん中の点で恐竜を狙ってクリック: 図鑑の解説\nもう一度 Esc・🚶 のボタン: 見下ろす画面に戻る";
+  ? "左下のスティック: 走る（少しだけ倒すと歩く）\n画面をドラッグ: 見回す\n恐竜をタップ: 図鑑の解説\n🎥: 視点を変える / 👤: 自分のすがた\n🚶 のボタン: 見下ろす画面に戻る"
+  : "WASD・矢印の↑↓: 走る / Shift を押しながら: 歩く\nクリック: マウスで見回す（Esc で解除）\n矢印の←→: 向きを変える\nV: 視点を変える（うしろから・自分の目）\n真ん中の点で恐竜を狙ってクリック: 図鑑の解説\nもう一度 Esc・🚶 のボタン: 見下ろす画面に戻る";
 
 export type WalkDeps = {
   camera: THREE.PerspectiveCamera;
@@ -66,8 +81,11 @@ export type Walk = {
   debug: {
     pos(): { x: number; z: number; y: number; depth: number };
     teleport(x: number, z: number, yaw?: number, pitch?: number): void;
-    // 向き (dx, dz) へ、速さ speed で seconds 秒歩かせる（1/60 秒ずつ）。止まった位置を返す
+    // 向き (dx, dz) へ、速さ speed（初めは走る速さ）で seconds 秒進ませる（1/60 秒ずつ）。止まった位置を返す
     walk(dx: number, dz: number, seconds: number, speed?: number): { x: number; z: number };
+    // 視点を変える・今の視点とカメラの位置
+    view(v?: View): View;
+    cam(): { x: number; y: number; z: number; dist: number; avatarVisible: boolean };
   };
 };
 
@@ -141,10 +159,43 @@ export function createWalk(deps: WalkDeps): Walk {
   button.title = "人の目の高さでフィールドを歩く";
   button.setAttribute("aria-pressed", "false");
   button.onclick = () => toggle();
-  document.getElementById("toolbar")!.appendChild(button);
+  // 視点のボタンと、自分のすがたのボタン。歩いている間だけ出す（walk.css の .walk-only）
+  const viewButton = document.createElement("button");
+  viewButton.type = "button";
+  viewButton.className = "walk-only walk-view";
+  viewButton.onclick = () => setView(view === "third" ? "first" : "third");
+  const lookButton = document.createElement("button");
+  lookButton.type = "button";
+  lookButton.className = "walk-only walk-look";
+  lookButton.textContent = "👤 すがた";
+  lookButton.title = "自分のすがた（肌・服・帽子の色など）を選ぶ";
+  lookButton.onclick = () => panel.open();
+  document.getElementById("toolbar")!.append(button, viewButton, lookButton);
+
+  // --- 自分の姿（avatar.ts）と、それを選ぶ画面（avatar-panel.ts）
+  const myLook = loadLook();
+  const avatar = createAvatar(myLook);
+  avatar.object.visible = false;
+  scene.add(avatar.object);
+  let previewSpin = 0; // 姿を選んでいる間、カメラがアバターのまわりを回る角度
+  const panel = createAvatarPanel({
+    look: myLook,
+    onChange: (l) => avatar.setLook(l),
+    onToggle(open) {
+      if (open) {
+        if (document.pointerLockElement) document.exitPointerLock();
+        previewSpin = 0.5; // 斜め前から見始める（顔とリュックの両方が少し見える）
+      } else {
+        camera.clearViewOffset();
+      }
+    },
+  });
 
   // --- 状態
   let active = false;
+  let view: View = START_VIEW;
+  let heading = 0; // アバターの体の向き。0 で +Z を向く（恐竜のモデルと同じ）
+  let camDist: number = TP.dist; // うしろから見るカメラの今の距離。物に当たると縮み、離れるとゆっくり戻る
   const pos = new THREE.Vector2(); // 立っている所（x, z）
   let yaw = 0; // 左右の向き。0 で -Z（地図の奥）を見る
   let pitch = 0;
@@ -345,10 +396,122 @@ export function createWalk(deps: WalkDeps): Walk {
     return Number.isFinite(v) ? Math.min(90, Math.max(60, v)) : 60;
   }
 
-  function applyCamera() {
-    camera.position.set(pos.x, groundY + EYE + bobAmp * Math.sin(bobPhase), pos.y);
-    camera.rotation.set(pitch, yaw, 0, "YXZ");
+  // うしろから見るカメラが入り込んではいけない所か（柵・幹と岩・恐竜の体）。p は空中の点
+  function cameraBlocked(p: THREE.Vector3): boolean {
+    const ground = heightAt(p.x, p.z);
+    const q = new THREE.Vector2(p.x, p.z);
+    // 柵は高さ 3.5m ＋ 柱の頭。横木のすき間も通さない（カメラが柵の中に挟まって見えないように）
+    if (p.y < ground + 4 && resolveFences(q.clone(), 0.15)) return true;
+    for (const o of flora.obstaclesNear(p.x, p.z, 0.25)) {
+      if (p.y < ground + o.top + 0.2 && Math.hypot(p.x - o.x, p.z - o.z) < o.r + 0.25) return true;
+    }
+    for (const d of dinos) {
+      const c = dinoCapsule(d);
+      const k = closestOnSegment(p.x, p.z, c.ax, c.az, c.bx, c.bz);
+      const top = d.object.position.y + BODY[d.species].height * SPECIES[d.species].length;
+      if (p.y < top + 0.3 && Math.hypot(p.x - k.x, p.z - k.z) < c.r + 0.3) return true;
+    }
+    return false;
   }
+
+  // 注視点 target から、向き back（カメラが下がる向き）へ、want m までのうち、物に当たらずに下がれる距離。
+  // 0.2m ずつ調べる（細い幹は半径 0.3m ほどあるので、飛び越えない）。当たったら、その少し手前まで
+  const probe = new THREE.Vector3();
+  function freeDistance(target: THREE.Vector3, back: THREE.Vector3, want: number): number {
+    for (let d = 0.3; d < want + 0.2; d += 0.2) {
+      const k = Math.min(d, want);
+      probe.copy(target).addScaledVector(back, k);
+      if (cameraBlocked(probe)) return Math.max(TP.minDist, k - 0.3);
+    }
+    return want;
+  }
+
+  // 地面と水面より下にもぐらないようにする（見上げたとき・坂の下にいるとき）
+  function keepAboveGround(p: THREE.Vector3) {
+    const floor = heightAt(p.x, p.z) + Math.max(0, waterDepthAt(p.x, p.z)) + 0.35;
+    if (p.y < floor) p.y = floor;
+  }
+
+  const target = new THREE.Vector3();
+  const back = new THREE.Vector3();
+  function applyCamera(dt = 0) {
+    const panelOpen = panel.isOpen;
+    avatar.object.visible = active && (view === "third" || panelOpen);
+    if (panelOpen) {
+      // 姿を選んでいる間: カメラをアバターの前へ回し、ゆっくり回って全体を見せる。
+      // 画面の残りの所（PC は左、スマホは上）の真ん中にアバターが来るよう、映す範囲をずらす
+      previewSpin += dt * 0.35;
+      const rect = panel.element.getBoundingClientRect();
+      const W = innerWidth;
+      const H = innerHeight;
+      const side = rect.top > H * 0.3; // 下に出ている（スマホの幅）
+      const freeW = side ? W : Math.max(120, rect.left);
+      const freeH = side ? Math.max(120, rect.top) : H;
+      camera.setViewOffset(W, H, side ? 0 : (W - freeW) / 2, side ? (H - freeH) / 2 : 0, W, H);
+      // アバター（帽子まで約 1.8m）が、残りの所の高さの 8割に収まる距離
+      const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const fit = (1.9 / 0.8) * (H / 2) / (freeH * tanHalf);
+      // 横が狭いときは横に合わせる
+      const fitW = (0.9 / 0.8) * (W / 2) / (freeW * tanHalf * camera.aspect);
+      const dist = Math.max(1.6, fit, fitW);
+      const ground = heightAt(pos.x, pos.y);
+      target.set(pos.x, ground + 0.95, pos.y);
+      const a = heading + previewSpin;
+      back.set(Math.sin(a), 0.12, Math.cos(a)).normalize();
+      camera.position.copy(target).addScaledVector(back, freeDistance(target, back, dist));
+      keepAboveGround(camera.position);
+      camera.lookAt(target);
+      return;
+    }
+    if (view === "first") {
+      camera.position.set(pos.x, groundY + EYE + bobAmp * Math.sin(bobPhase), pos.y);
+      camera.rotation.set(pitch, yaw, 0, "YXZ");
+      return;
+    }
+    // うしろから: 頭の少し上を見る点にして、見ている向きの反対へ下がる。物に当たれば手前に寄る。
+    // 寄るときはすぐ、離れるときは 1秒に 4m ほどでゆっくり戻す（木の間を抜けるたびにカメラが跳ねないように）
+    target.set(pos.x, groundY + TP.height, pos.y);
+    back.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    const free = freeDistance(target, back, TP.dist);
+    camDist = free < camDist ? free : Math.min(free, camDist + dt * 4);
+    camera.position.copy(target).addScaledVector(back, camDist);
+    keepAboveGround(camera.position);
+    camera.lookAt(target);
+    // カメラが頭に近すぎるときは、アバターを消す（顔の内側が画面いっぱいに映らないように）
+    if (camDist < 1.0) avatar.object.visible = false;
+  }
+
+  // アバターを、立っている所に置く。足は地形の高さそのもの（groundY はカメラ用になめらかにした値なので、足が浮く）
+  function placeAvatar() {
+    avatar.object.position.set(pos.x, heightAt(pos.x, pos.y), pos.y);
+    avatar.object.rotation.y = heading;
+  }
+
+  function setView(v: View) {
+    if (v === view) return;
+    if (v === "first") {
+      // うしろから見ていた向きのまま、自分の目に切り替える（見ていた物が、そのまま正面に来る）
+      pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch + 0.2));
+    } else {
+      // 自分の目から、うしろから見るカメラへ。体は今向いている方へ向け、カメラはその真うしろから
+      heading = yaw + Math.PI;
+      pitch = Math.max(TP.pitchMin, Math.min(TP.pitchMax, pitch - 0.2));
+      camDist = TP.dist;
+      placeAvatar();
+    }
+    view = v;
+    updateViewButton();
+    if (active) applyCamera();
+  }
+
+  function updateViewButton() {
+    // 今の視点を見せる（押すと、もう一方に変わる）
+    viewButton.textContent = view === "third" ? "🎥 うしろから" : "👀 自分の目";
+    const next = view === "third" ? "自分の目で見る" : "うしろから自分のすがたを見る";
+    viewButton.title = `視点を変える（V）。押すと${next}`;
+    viewButton.setAttribute("aria-label", viewButton.title);
+  }
+  updateViewButton();
 
   function enter() {
     const fog = scene.fog as THREE.Fog;
@@ -363,8 +526,12 @@ export function createWalk(deps: WalkDeps): Walk {
     const look = new THREE.Vector2(t.x - pos.x, t.z - pos.y);
     if (look.length() < 3) look.set(t.x - camera.position.x, t.z - camera.position.z);
     yaw = Math.atan2(-look.x, -look.y);
-    pitch = 0.05; // 少しだけ上を向く（恐竜を見上げやすいように）
+    // 自分の目なら少しだけ上を向く（恐竜を見上げやすいように）。うしろからなら少し見下ろす（自分の姿と前の景色の両方が入るように）
+    pitch = view === "first" ? 0.05 : TP.pitchStart;
+    heading = yaw + Math.PI;
+    camDist = TP.dist;
     groundY = heightAt(pos.x, pos.y);
+    placeAvatar();
     vel.set(0, 0);
     bobAmp = 0;
     camera.near = 0.1; // 柵や恐竜の足のすぐそばに立つと、0.5m より近い所が切れて見えたため
@@ -384,6 +551,9 @@ export function createWalk(deps: WalkDeps): Walk {
 
   function exit() {
     if (!saved) return;
+    panel.close();
+    camera.clearViewOffset(); // 画面を閉じた知らせ（close）は少しあとに届くので、ここでも戻す
+    avatar.object.visible = false;
     if (document.pointerLockElement) document.exitPointerLock();
     const fog = scene.fog as THREE.Fog;
     camera.position.copy(saved.pos);
@@ -450,7 +620,12 @@ export function createWalk(deps: WalkDeps): Walk {
   let unlockedAt = -Infinity;
   addEventListener("keydown", (e) => {
     if (!active) return;
+    // すがたを選んでいる間は、キーを歩くことに使わない（Esc は画面を閉じるだけにする。閉じるのはブラウザがする）
+    if (panel.isOpen) return;
     keys.add(e.key.toLowerCase());
+    if ((e.key === "v" || e.key === "V") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      setView(view === "third" ? "first" : "third");
+    }
     if (e.key === "Escape") {
       // 図鑑が開いていれば、Esc は図鑑を閉じるだけ（zukan.ts）。マウスを捕まえている間の Esc は、ブラウザが捕まえるのをやめるだけ。
       // ブラウザによっては、捕まえるのをやめた直後に Esc のキーが届くので、0.2秒の間は無視する
@@ -525,7 +700,9 @@ export function createWalk(deps: WalkDeps): Walk {
 
   function look(dYaw: number, dPitch: number) {
     yaw -= dYaw;
-    pitch = Math.max(-PITCH_MAX, Math.min(PITCH_MAX, pitch - dPitch));
+    // マウスを上へ動かすと上を見る。うしろから見るときは、カメラが下がって見上げる形になる
+    const [lo, hi] = view === "first" ? [-PITCH_MAX, PITCH_MAX] : [TP.pitchMin, TP.pitchMax];
+    pitch = Math.max(lo, Math.min(hi, pitch - dPitch));
   }
 
   // --- 入力: スマホのスティック
@@ -576,54 +753,69 @@ export function createWalk(deps: WalkDeps): Walk {
   // --- 毎フレーム
   function update(dt: number) {
     if (!active) return;
-    const reading = document.body.classList.contains("zukan-open");
-    // 入力 → 行きたい向き（自分から見て前・右）
+    // 図鑑を読んでいる間・すがたを選んでいる間は歩かない
+    const reading = document.body.classList.contains("zukan-open") || panel.isOpen;
+    // 入力 → 行きたい向き（カメラから見て前・右）と速さ
     let fwd = 0;
     let side = 0;
-    let running = false;
+    let speed = RUN; // ふだんは走る
     if (!reading) {
       if (keys.has("w") || keys.has("arrowup")) fwd += 1;
       if (keys.has("s") || keys.has("arrowdown")) fwd -= 1;
       if (keys.has("d")) side += 1;
       if (keys.has("a")) side -= 1;
-      running = keys.has("shift");
+      if (keys.has("shift")) speed = WALK;
       const turn = (keys.has("arrowleft") ? 1 : 0) - (keys.has("arrowright") ? 1 : 0);
       if (turn) yaw += turn * dt * 1.8;
-      if (stickVec.lengthSq() > 0.0025) {
-        fwd += stickVec.y;
-        side += stickVec.x;
-        running = stickVec.length() > 0.92; // 端まで倒すと走る
+      const a = stickVec.length();
+      if (a > 0.05) {
+        fwd += stickVec.y / a;
+        side += stickVec.x / a;
+        // 少しだけ倒すとゆっくり歩き（倒した分だけ速く）、半分を越えると走り出す。間はなめらかにつなぐ（急に速さが跳ねないように）
+        speed = a < 0.55 ? WALK * Math.max(0.35, a / 0.55) : THREE.MathUtils.lerp(WALK, RUN, Math.min(1, (a - 0.55) / 0.25));
       }
     }
     const len = Math.hypot(fwd, side);
-    // スティックを少しだけ倒したときは、ゆっくり歩く（キーは 1 か 0 なので、いつもふつうの速さ）
-    const amount = Math.min(1, len);
     const depth = waterDepthAt(pos.x, pos.y);
-    const speed = (running ? RUN : WALK) * (depth > 0.05 ? WATER_SLOW : 1);
+    if (depth > 0.05) speed *= WATER_SLOW;
     const want = new THREE.Vector2();
     if (len > 0) {
       const f = fwd / len;
       const s = side / len;
       // カメラは -Z を見ているので、前は (-sin yaw, -cos yaw)、右は (cos yaw, -sin yaw)
-      want.set(-Math.sin(yaw) * f + Math.cos(yaw) * s, -Math.cos(yaw) * f - Math.sin(yaw) * s).multiplyScalar(speed * amount);
+      want.set(-Math.sin(yaw) * f + Math.cos(yaw) * s, -Math.cos(yaw) * f - Math.sin(yaw) * s).multiplyScalar(speed);
     }
     // 目標の速さへ、0.1 秒ほどで近づける（止まるときも同じ）
     vel.lerp(want, Math.min(1, dt * 10));
+    const before = pos.clone();
     if (vel.lengthSq() > 1e-4) {
-      const before = pos.clone();
       const r = moveBy(vel.x * dt, vel.y * dt);
       if (r.fence && len > 0) showNotice("柵の向こうは区画（恐竜の飼育場）。中には入れない");
       else if (r.deep && len > 0) showNotice("ここから先は深くて入れない");
       else if (r.edge && len > 0) showNotice("ここがパークの土地の端");
-      // 揺れは、実際に進んだ距離で進める（壁に向かって足踏みしているときは揺らさない）
-      bobPhase += (pos.distanceTo(before) / STEP_LEN) * Math.PI;
     }
     settle();
-    const moving = vel.length() > 0.2;
-    const targetAmp = REDUCED_MOTION || !moving ? 0 : running ? BOB.run : BOB.walk;
+    // 実際に進んだ距離（柵に当たって止まったら 0）。揺れとアバターの足は、これで進める（壁に向かって足踏みしているときは揺らさない）
+    const moved = pos.distanceTo(before);
+    const v = dt > 0 ? moved / dt : 0;
+    bobPhase += (moved / stepLength(v)) * Math.PI;
+    const targetAmp = REDUCED_MOTION || v < 0.2 ? 0 : THREE.MathUtils.lerp(BOB.walk, BOB.run, Math.min(1, Math.max(0, (v - WALK) / (RUN - WALK))));
     bobAmp += (targetAmp - bobAmp) * Math.min(1, dt * 6);
     groundY += (heightAt(pos.x, pos.y) - groundY) * Math.min(1, dt * 12);
-    applyCamera();
+    // アバターの体の向き: うしろから見ているときは進む向きへ回る（うしろへ歩くと、こちらを向いて走ってくる）。
+    // 自分の目のときは見ている向き（切り替えたときに、見ていた方を向いているように）
+    if (view === "first") heading = yaw + Math.PI;
+    else if (moved > 0.2 * dt && want.lengthSq() > 0) {
+      const goal = Math.atan2(vel.x, vel.y);
+      const diff = Math.atan2(Math.sin(goal - heading), Math.cos(goal - heading)); // −π〜π の、近い回り方
+      heading += diff * Math.min(1, dt * 12);
+    }
+    placeAvatar();
+    // 体の向きに沿った地面の傾き（前後 0.5m ずつの高さの差）。足を坂に合わせて置くため
+    const fx = Math.sin(heading) * 0.5;
+    const fz = Math.cos(heading) * 0.5;
+    avatar.update(dt, moved, heightAt(pos.x + fx, pos.y + fz) - heightAt(pos.x - fx, pos.y - fz));
+    applyCamera(dt);
     if (noticeTimer > 0) {
       noticeTimer -= dt;
       if (noticeTimer <= 0) notice.classList.remove("show");
@@ -642,19 +834,30 @@ export function createWalk(deps: WalkDeps): Walk {
         pos.set(x, z);
         yaw = y;
         pitch = p;
+        if (view === "third") heading = yaw + Math.PI;
         groundY = heightAt(x, z);
+        camDist = TP.dist;
+        placeAvatar();
         applyCamera();
       },
-      walk(dx, dz, seconds, speed = WALK) {
+      walk(dx, dz, seconds, speed = RUN) {
         const d = Math.hypot(dx, dz) || 1;
         for (let t = 0; t < seconds; t += 1 / 60) {
           moveBy((dx / d) * speed / 60, (dz / d) * speed / 60);
           settle();
         }
         groundY = heightAt(pos.x, pos.y);
+        placeAvatar();
         applyCamera();
         return { x: pos.x, z: pos.y };
       },
+      view(v) {
+        if (v) setView(v);
+        return view;
+      },
+      cam: () => ({
+        x: camera.position.x, y: camera.position.y, z: camera.position.z, dist: camDist, avatarVisible: avatar.object.visible,
+      }),
     },
   };
   return walk;

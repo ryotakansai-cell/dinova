@@ -84,6 +84,14 @@
 
 /* 歩いている間は、柵を置く・恐竜を置くなどの道具は使えないので隠す（スマホでは道具の列が低くなり、スティックの場所も空く）。
    残すのは、歩く・視点・すがた・時間帯・図鑑・クレジットのボタン */
-body.walking #toolbar > button:not(.walk-toggle):not(.daytime):not(.zk-open):not(.credits-open) {
+body.walking #toolbar > button:not(.walk-toggle):not(.walk-only):not(.daytime):not(.zk-open):not(.credits-open) {
   display: none;
+}
+
+/* 視点とすがたのボタンは、歩いている間だけ出す */
+#toolbar > button.walk-only {
+  display: none;
+}
+body.walking #toolbar > button.walk-only {
+  display: inline-block;
 }

@@ -12,6 +12,12 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "C:\\dev\\dinova\\game", "run", "dev", "--", "--port", "5173", "--strictPort"],
       "port": 5173
+    },
+    {
+      "name": "dinova-avatar",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:\\dev\\dinova\\.claude\\worktrees\\avatar-2c9b36\\game", "run", "dev", "--", "--port", "5184", "--strictPort"],
+      "port": 5184
     }
   ]
 }
