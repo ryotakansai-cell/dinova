@@ -1,6 +1,6 @@
 // 画面下の道具の列（ボタン）と、左上の状態・右上の操作のヒント
 
-export type Tool = "view" | "fence" | "erase" | "triceratops" | "trex";
+export type Tool = "view" | "fence" | "erase" | "triceratops" | "trex" | "pteranodon";
 
 // 指で操作する画面（スマホ・タブレット）か。MapControls は、1本指で移動、2本指で回転とズームになる
 const TOUCH = matchMedia("(pointer: coarse)").matches;
@@ -21,6 +21,8 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "erase", label: "柵を壊す", hint: "柵をクリックすると壊せる。\n区画が開くと恐竜が脱走する" },
   { id: "triceratops", label: "トリケラトプス", hint: "区画の中をクリックすると置ける" },
   { id: "trex", label: "ティラノサウルス", hint: "区画の中をクリックすると置ける" },
+  // 翼竜は空を飛ぶので、柵の区画は要らない（柵では閉じこめられない。囲うには鳥かごのような囲いが要る）
+  { id: "pteranodon", label: "プテラノドン", hint: "地図のどこかをクリックすると、その上の空に放す。\n区画は要らない（空を飛ぶため）" },
 ];
 
 // 経営モード（craft/craft.ts）が、道具ごとのヒントに値段などを1行足すための関数

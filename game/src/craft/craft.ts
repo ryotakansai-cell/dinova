@@ -296,8 +296,9 @@ export function createCraft(world: World) {
   function applyMode() {
     for (const b of [digButton, labButton]) b.hidden = mode !== "manage";
     site.visible = mode === "manage";
-    // 経営では、恐竜は研究所で復元してから置くので、恐竜を直接置くボタンは出さない
-    setToolsVisible(mode === "manage" ? ["view", "fence", "erase"] : ["view", "fence", "erase", "triceratops", "trex"]);
+    // 経営では、恐竜は研究所で復元してから置くので、恐竜を直接置くボタンは出さない。
+    // 翼竜（プテラノドン）はまだ経営（発掘・研究・復元）に入れていないので、自由に作るときだけ置ける（docs/pteranodon.md）
+    setToolsVisible(mode === "manage" ? ["view", "fence", "erase"] : ["view", "fence", "erase", "triceratops", "trex", "pteranodon"]);
     world.zukan.setLocked(mode === "manage" ? (id) => !researched(id as SpeciesId) : () => false);
     document.body.dataset.mode = mode;
     world.selectTool("view");

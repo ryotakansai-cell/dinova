@@ -902,6 +902,26 @@ export class Flora {
     return out;
   }
 
+  // (x, z) から range（m）以内に枝や葉がかかる木・ソテツ・岩の、いちばん高いてっぺん（m）。無ければ -Infinity。
+  // 空を飛ぶ翼竜（flyers.ts）が、木に突っ込まないための高さに使う。シダは低いので数えない
+  topNear(x: number, z: number, range: number): number {
+    let top = -Infinity;
+    for (const layer of this.layers) {
+      if (!layer.kind.avoidFences) continue; // シダ（柵のそばにも生やす低い草）だけが false
+      const geo = layer.kind.near;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const h = geo.boundingBox!.max.y;
+      for (let k = 0; k < layer.n; k++) {
+        const dx = layer.x[k] - x;
+        const dz = layer.z[k] - z;
+        if (dx * dx + dz * dz > (range + layer.reach[k]) ** 2) continue;
+        // 置くときの行列は、Y 軸まわりの回転と拡大だけ。並びの 5 番目が高さの倍率
+        top = Math.max(top, layer.y[k] + h * layer.matrices[k * 16 + 5]);
+      }
+    }
+    return top;
+  }
+
   // 今の数（記録・確認用）
   stats() {
     return this.layers.map((l) => ({ total: l.n, near: l.near.count, far: l.far.count }));

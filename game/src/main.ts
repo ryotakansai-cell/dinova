@@ -2,6 +2,7 @@ import "./style.css";
 import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
 import { Dino, SPECIES, type SpeciesId } from "./dinos";
+import { FLYER_SPECIES, Flyer, type FlyerSpeciesId } from "./flyers";
 import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
 import { createFlora } from "./flora";
 import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
@@ -67,6 +68,8 @@ scene.add(water.mesh);
 const fences = new FenceSystem();
 scene.add(fences.group);
 const dinos: Dino[] = [];
+// 空を飛ぶ翼竜。柵の区画とは関係なく、パークの空を飛ぶ（flyers.ts）
+const flyers: Flyer[] = [];
 
 function addRect(i0: number, j0: number, i1: number, j1: number) {
   // マス (i0, j0)〜(i1, j1) を囲む四角の柵
@@ -91,6 +94,15 @@ async function spawn(species: SpeciesId, i: number, j: number) {
   refreshStatus();
 }
 
+async function spawnFlyer(species: FlyerSpeciesId, x: number, z: number) {
+  const gen = worldGen;
+  const f = await Flyer.create(species, x, z, { flora, version: fences.version });
+  if (gen !== worldGen) return;
+  scene.add(f.object);
+  flyers.push(f);
+  refreshStatus();
+}
+
 // 経営モード（craft/）。下で作る。作る前に refreshStatus が呼ばれることがあるので undefined も許す
 let craft: Craft | undefined;
 
@@ -104,6 +116,7 @@ function refreshStatus() {
     (craft?.statusText() ?? "") +
     `区画: ${fences.regions.length}\n` +
       `${SPECIES.triceratops.name}: ${count("triceratops")} / ${SPECIES.trex.name}: ${count("trex")}` +
+      (flyers.length ? `\n${FLYER_SPECIES.pteranodon.name}: ${flyers.length}（空）` : "") +
       (escaped ? `\n⚠ 脱走中: ${escaped}` : "") +
       (dry ? `\n⚠ 水場が無い区画: ${dry}` : "") +
       (parched ? `\n⚠ のどが渇いている: ${parched}` : ""),
@@ -144,6 +157,8 @@ function buildFreeLayout() {
   spawn("triceratops", mid - 7, mid - 3);
   spawn("triceratops", mid - 5, mid - 1);
   spawn("trex", mid + 5, mid - 2);
+  // 空を飛ぶプテラノドンも1頭。空にも生き物がいると分かるように（ボタンで何頭でも足せる）
+  spawnFlyer("pteranodon", 0, 10);
 }
 // 柵と恐竜を全部片づける
 function clearWorld() {
@@ -152,6 +167,8 @@ function clearWorld() {
   fences.updateRegions();
   for (const d of dinos) scene.remove(d.object);
   dinos.length = 0;
+  for (const f of flyers) scene.remove(f.object);
+  flyers.length = 0;
 }
 
 // --- 操作
@@ -268,9 +285,9 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   if (craft!.click(raycaster)) return; // 発掘場をクリックしたら、発掘の画面を開く
-  const hit = raycaster.intersectObjects(dinos.map((d) => d.object), true)[0];
+  const hit = raycaster.intersectObjects([...dinos, ...flyers].map((d) => d.object), true)[0];
   // 当たったのは恐竜の中の部品（メッシュ）なので、どの恐竜の部品かを探す
-  const dino = hit && dinos.find((d) => d.object.getObjectById(hit.object.id));
+  const dino = hit && [...dinos, ...flyers].find((d) => d.object.getObjectById(hit.object.id));
   if (dino) zukan.open(dino.species);
 });
 
@@ -314,6 +331,9 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
       craft!.changed();
       refreshStatus();
     }
+  } else if (tool === "pteranodon") {
+    // 空を飛ぶので、区画の外でも水の上でも放せる
+    spawnFlyer(tool, p.x, p.z);
   } else {
     const cell = cellAt(p.x, p.z);
     if (cell && fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell) && craft!.canPlace(tool)) craft!.place(tool, cell.i, cell.j);
@@ -424,6 +444,8 @@ renderer.setAnimationLoop(() => {
   // ゲームの時計を進める。恐竜の歩き・動きは本物の秒（dt）、のどの渇きはゲームの時間（gameHours）で進める
   const gameHours = gameClock.update(dt);
   for (const d of dinos) d.update(dt, fences, gameHours);
+  const sky = { flora, version: fences.version };
+  for (const f of flyers) f.update(dt, sky);
   flora.update(camera);
   water.update(clock.elapsedTime);
   daytime.update();
@@ -437,4 +459,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk } });
+Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk } });
