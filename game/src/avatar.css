@@ -1,0 +1,152 @@
+/* 自分の姿（アバター）を選ぶ画面（avatar-panel.ts）。色は図鑑・経営の画面にそろえる */
+.av-panel {
+  box-sizing: border-box;
+  /* PC は右の端に出し、左の空いた所にアバターを映す（walk.ts がカメラをずらす） */
+  margin: auto 16px auto auto;
+  /* 肌の色（8色＋自分で選ぶ）が1行に入る幅（中が長いと右にスクロールバーが出るので、その幅も見込む） */
+  width: min(430px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid #ffffff33;
+  border-radius: 12px;
+  background: #1b1e17f2;
+  color: #ece9df;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+.av-panel[open] {
+  display: flex;
+  flex-direction: column;
+}
+/* すがたを選んでいる間は、左上の状態と右上のヒントを隠す（スマホでは、映したアバターの頭がちょうどその裏に来た） */
+body.avatar-open #status,
+body.avatar-open #hint {
+  visibility: hidden;
+}
+/* 後ろを暗くしない（選んだ姿を、フィールドのアバターで見るため） */
+.av-panel::backdrop {
+  background: transparent;
+}
+.av-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 6px 16px;
+}
+.av-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+  outline: none;
+}
+.av-body {
+  overflow-y: auto;
+  padding: 0 16px;
+}
+.av-row {
+  margin: 8px 0 10px;
+}
+.av-row[hidden] {
+  display: none;
+}
+.av-label {
+  font-size: 13px;
+  color: #c9c4b3;
+  margin-bottom: 4px;
+}
+.av-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.av-panel button,
+.av-custom {
+  font: inherit;
+  color: #ece9df;
+  cursor: pointer;
+}
+/* 色の丸いボタン。指で押しやすい大きさ（36px）にし、選んでいる色は白い輪で囲む */
+.av-swatch {
+  position: relative;
+  box-sizing: border-box;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 2px solid #ffffff40;
+  border-radius: 50%;
+  background: var(--c);
+}
+.av-swatch[aria-pressed="true"],
+.av-custom.on {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px #a6c96a;
+}
+/* 「自分で選ぶ」: 虹色の丸。押すとブラウザの色選びが開く。候補に無い色を選んでいるときは、その色で塗る */
+.av-custom {
+  display: inline-block;
+  background: conic-gradient(#e74c3c, #f1c40f, #2ecc71, #3498db, #9b59b6, #e74c3c);
+}
+.av-custom.on {
+  background: var(--c);
+}
+.av-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+.av-choice,
+.av-actions button,
+.av-close {
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+}
+.av-choice[aria-pressed="true"] {
+  background: #6b8f3a;
+  border-color: #a6c96a;
+}
+.av-close {
+  min-width: 40px;
+}
+.av-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid #ffffff1a;
+}
+.av-actions .av-done {
+  margin-left: auto;
+  background: #6b8f3a;
+  border-color: #a6c96a;
+  font-weight: bold;
+}
+
+/* スマホの幅: 画面の下半分に出し、上の空いた所にアバターを映す。色の丸を少し小さくして、1行に多く並べる */
+@media (max-width: 640px) {
+  .av-panel {
+    margin: auto 8px 8px;
+    width: calc(100vw - 16px);
+    max-width: none;
+    max-height: 54dvh;
+  }
+  .av-row {
+    margin: 4px 0 8px;
+  }
+  /* 375px の幅で、肌の色（8色＋自分で選ぶ）が1行に入る大きさ */
+  .av-list {
+    gap: 5px;
+  }
+  .av-swatch {
+    width: 31px;
+    height: 31px;
+  }
+}

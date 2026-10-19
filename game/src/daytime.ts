@@ -212,7 +212,9 @@ export function createDaytime(parts: Parts) {
     water.opacity = THREE.MathUtils.lerp(from.waterOpacity, to.waterOpacity, s);
   }
 
-  // 道具の列に、時間帯のボタンと、時間を止める／流すボタンを足す
+  // 道具の列に、時間帯のボタンを足す。
+  // 時間を止める ⏸ のボタンは外した（2026-10-19。オーナーが遊んで「いらないかも」。ゲームらしさを優先）。
+  // 止める仕組みは clock.ts に残してあり、試すときは JS から __dinova.clock.paused = true で止められる
   const bar = document.getElementById("toolbar")!;
   const button = document.createElement("button");
   button.type = "button";
@@ -223,10 +225,6 @@ export function createDaytime(parts: Parts) {
   time.className = "daytime-time";
   button.append(icon, time);
   bar.appendChild(button);
-  const pause = document.createElement("button");
-  pause.type = "button";
-  pause.className = "daytime-pause";
-  bar.appendChild(pause);
 
   let shown = "";
   function updateButtons() {
@@ -235,19 +233,13 @@ export function createDaytime(parts: Parts) {
     // 時刻は10分きざみで出す（1分きざみだと、0.5秒ごとに数字が変わって落ち着かないため）
     const total = Math.floor(h * 6) * 10;
     const text = `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-    const key = text + clock.paused;
-    if (key === shown) return;
-    shown = key;
+    if (text === shown) return;
+    shown = text;
     icon.textContent = LOOKS[phase].label;
     time.textContent = ` ${text}`;
     const title = `今は${NAMES[phase]}の ${text}。押すと${NAMES[NEXT[phase]]}へ進む（朝 → 昼 → 夕 → 夜）`;
     button.title = title;
     button.setAttribute("aria-label", title);
-    pause.textContent = clock.paused ? "▶" : "⏸";
-    const label = clock.paused ? "時間を流す" : "時間を止める（撮影するとき）";
-    pause.title = label;
-    pause.setAttribute("aria-label", label);
-    pause.setAttribute("aria-pressed", String(clock.paused));
   }
 
   // 次の時間帯の目印の時刻へ、早回しで進む。止めていたら、着いた所で止まったまま
@@ -256,10 +248,6 @@ export function createDaytime(parts: Parts) {
     else clock.jumpTo(LOOKS[next].hour);
   }
   button.onclick = () => set(NEXT[phaseAt(clock.hours)]);
-  pause.onclick = () => {
-    clock.paused = !clock.paused;
-    updateButtons();
-  };
 
   apply(clock.hours);
   updateButtons();

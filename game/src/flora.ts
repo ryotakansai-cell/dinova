@@ -581,6 +581,10 @@ const lodCamera = { value: new THREE.Vector3() };
 
 function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod: number, band: number, key: string): M {
   const before = mat.onBeforeCompile.bind(mat);
+  // 葉は、カメラから 0.4〜1.3m の所を点の模様で少しずつ透かし、0.4m より近い所は描かない。
+  // 歩くモードで、シダやソテツの葉が目の前に来たときや、うしろから見るカメラが木の枝の中に入ったときに、
+  // 画面が大きな葉1枚でふさがったため（walk.ts）。影を描く材質（depth）には入れないので、影は消えない
+  const fadeNearCamera = key === "leaf";
   mat.onBeforeCompile = (shader, renderer) => {
     before(shader, renderer);
     shader.uniforms.uLodStart = { value: lod - band / 2 };
@@ -589,20 +593,23 @@ function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nuniform float uLodStart;\nuniform float uLodBand;\nuniform vec3 uLodCamera;\nvarying float vLodFade;",
+        "#include <common>\nuniform float uLodStart;\nuniform float uLodBand;\nuniform vec3 uLodCamera;\nvarying float vLodFade;\nvarying float vCamDist;",
       )
       .replace(
         "#include <begin_vertex>",
         // 1本ずつの根元の位置（インスタンスの行列の4列目）とカメラの距離。0 = 近い形だけ、1 = 遠い形だけ
         `#include <begin_vertex>
         vec3 lodOrigin = (modelMatrix * instanceMatrix[3]).xyz;
-        vLodFade = clamp((distance(lodOrigin, uLodCamera) - uLodStart) / uLodBand, 0.0, 1.0);`,
+        vLodFade = clamp((distance(lodOrigin, uLodCamera) - uLodStart) / uLodBand, 0.0, 1.0);
+        // この頂点とカメラの距離（葉をカメラのすぐ前で透かすため。下の fadeNearCamera）
+        vCamDist = distance((modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz, uLodCamera);`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
         varying float vLodFade;
+        varying float vCamDist;
         float lodDither(vec2 p) {
           // 4×4 のバイエル行列（となり合う点の値が離れるように並べた表）。画面の画素ごとに 0〜1 のしきい値を返す
           const float m[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
@@ -613,7 +620,8 @@ function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod
       .replace(
         "#include <clipping_planes_fragment>",
         `#include <clipping_planes_fragment>
-        ${role === "near" ? "if (vLodFade > lodDither(gl_FragCoord.xy)) discard;" : "if (vLodFade <= lodDither(gl_FragCoord.xy)) discard;"}`,
+        ${role === "near" ? "if (vLodFade > lodDither(gl_FragCoord.xy)) discard;" : "if (vLodFade <= lodDither(gl_FragCoord.xy)) discard;"}
+        ${fadeNearCamera ? "if (vCamDist < 0.4 + 0.9 * lodDither(gl_FragCoord.xy)) discard;" : ""}`,
       );
   };
   // three.js は、材質の作り方が同じなら同じシェーダーを使い回す。近い形と遠い形でシェーダーの中身が違うので、別の名前を付ける
@@ -637,6 +645,8 @@ type Kind = {
   forest?: boolean; // まわりの森に集める（背の高い木）
   // 歩くモード（walk.ts）で人が通り抜けられない太さ（横幅に対する倍率）。無ければ通り抜けられる（シダは葉だけなので）
   solid?: number;
+  // 通り抜けられない部分の高さ（大きさに対する倍率）。うしろから見るカメラが、低い岩の上は越えられるように（walk.ts）
+  solidTop?: number;
 };
 
 // 1種類の植物。近い形と遠い形の2つのインスタンス描画を持ち、1本ずつの位置と行列は自分で覚えておく
@@ -773,6 +783,7 @@ export class Flora {
         avoidFences: true,
         forest: true,
         solid: 0.03, // 幹の根元の太さ 0.024 に、皮のでこぼこの分を少し足す
+        solidTop: 0.95, // 幹のてっぺん
       },
       {
         near: cycadGeometry(14, 2, 7),
@@ -787,6 +798,7 @@ export class Flora {
         shadow: true,
         avoidFences: true,
         solid: 0.15, // 幹の根元の太さ（葉は通り抜けられる）
+        solidTop: 0.6, // 幹のてっぺん（その上の葉は通り抜けられる）
       },
       {
         near: rockGeometry(1),
@@ -801,6 +813,7 @@ export class Flora {
         shadow: true,
         avoidFences: true,
         solid: 0.85, // 横 1.0・奥行き 0.8 の楕円の岩を円で近似する（こぶの出っ張りで ±16% 揺れる）
+        solidTop: 0.6, // 高さは横幅の 0.55 倍（こぶで最大 0.68 倍）で、根元を 0.1m 埋めている
       },
       {
         near: fernGeometry(8, 3),
@@ -886,8 +899,9 @@ export class Flora {
 
   // (x, z) から range（m）以内にある、通り抜けられない幹と岩（歩くモードの当たり判定に使う）。
   // 全部で千数百本なので、毎フレーム全部を調べても軽い（場所ごとの表は作らない）
-  obstaclesNear(x: number, z: number, range: number): { x: number; z: number; r: number }[] {
-    const out: { x: number; z: number; r: number }[] = [];
+  // top は、通り抜けられない部分の地面からの高さ（m）
+  obstaclesNear(x: number, z: number, range: number): { x: number; z: number; r: number; top: number }[] {
+    const out: { x: number; z: number; r: number; top: number }[] = [];
     for (const layer of this.layers) {
       const solid = layer.kind.solid;
       if (!solid) continue;
@@ -896,7 +910,11 @@ export class Flora {
         const r = (layer.reach[k] / layer.kind.reach) * solid;
         const dx = layer.x[k] - x;
         const dz = layer.z[k] - z;
-        if (dx * dx + dz * dz < (range + r) ** 2) out.push({ x: layer.x[k], z: layer.z[k], r });
+        if (dx * dx + dz * dz >= (range + r) ** 2) continue;
+        // 大きさ（高さ）は、行列の2列目（y の向き）の長さ
+        const m = layer.matrices;
+        const size = Math.hypot(m[k * 16 + 4], m[k * 16 + 5], m[k * 16 + 6]);
+        out.push({ x: layer.x[k], z: layer.z[k], r, top: size * (layer.kind.solidTop ?? 1) });
       }
     }
     return out;
