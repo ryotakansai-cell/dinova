@@ -299,7 +299,8 @@ export function createCraft(world: World) {
     // 経営では、恐竜は研究所で復元してから置くので、恐竜を直接置くボタンは出さない。
     // 翼竜（プテラノドン）はまだ経営（発掘・研究・復元）に入れていないので、自由に作るときだけ置ける（docs/pteranodon.md）
     setToolsVisible(mode === "manage" ? ["view", "fence", "erase"] : ["view", "fence", "erase", "triceratops", "trex", "pteranodon"]);
-    world.zukan.setLocked(mode === "manage" ? (id) => !researched(id as SpeciesId) : () => false);
+    // 経営で研究する種だけを「？」にする。翼竜（プテラノドン）は、まだ発掘・研究に入れていないので、いつでも読める
+    world.zukan.setLocked(mode === "manage" ? (id) => (SPECIES_IDS as readonly string[]).includes(id) && !researched(id as SpeciesId) : () => false);
     document.body.dataset.mode = mode;
     world.selectTool("view");
   }

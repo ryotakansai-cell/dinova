@@ -116,6 +116,7 @@
 
 .zk-tags {
   display: flex;
+  flex-wrap: wrap; /* 翼竜はタグが3つになり、スマホの幅で1行に入らないため */
   gap: 6px;
   margin-top: 4px;
 }
@@ -133,6 +134,13 @@
 }
 .zk-carnivore {
   background: #8a3a2a;
+}
+.zk-piscivore {
+  background: #2a5a8a;
+}
+/* 恐竜ではない生き物（翼竜）。「プテラノドンは恐竜」と思われやすいので、目立つ色にする */
+.zk-not-dino {
+  background: #8a6a1a;
 }
 
 /* 解説 */

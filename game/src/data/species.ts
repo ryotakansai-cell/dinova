@@ -5,8 +5,13 @@
 
 import type { Fact, HabitatId, PlantKind, Range } from "./habitats";
 
-export type Diet = "herbivore" | "carnivore";
-export const DIET_LABEL: Record<Diet, string> = { herbivore: "草食", carnivore: "肉食" };
+export type Diet = "herbivore" | "carnivore" | "piscivore";
+export const DIET_LABEL: Record<Diet, string> = { herbivore: "草食", carnivore: "肉食", piscivore: "魚食" };
+
+// 生き物のなかま。図鑑には恐竜でない生き物（空を飛ぶ翼竜など）も載せるので、恐竜かどうかをデータで持つ。
+// 「プテラノドンは恐竜」と思っている子どもは多いので、一覧と解説の両方で「恐竜ではない」と分かるようにする
+export type Group = "dinosaur" | "pterosaur";
+export const GROUP_LABEL: Record<Group, string> = { dinosaur: "恐竜", pterosaur: "翼竜（恐竜ではない）" };
 
 // Range は habitats.ts（地層の年代にも使う）で決めて、ここからも使えるようにする
 export type { Range };
@@ -21,10 +26,12 @@ export type SpeciesInfo = {
     meaning: Fact; // 名前の意味
   };
   summary: string; // ひとことで
+  group?: Group; // 省くと恐竜
   diet: Diet;
   eraMa: Range; // 何百万年前か（Ma は「100万年前」の単位）
   habitat: HabitatId;
-  lengthM: Range;
+  lengthM?: Range; // 体長。翼竜は体長の測り方が決まっておらず、ふつう翼幅で大きさを言うので、省いて wingspanM を書く
+  wingspanM?: Range; // 翼幅（空を飛ぶ生き物）
   weightT: Range;
   food: Fact[];
   known: Fact[]; // 研究で分かっていること
@@ -33,7 +40,8 @@ export type SpeciesInfo = {
   dinova: Fact[]; // DINOVA の復元で選んだこと（出典は、その選び方の根拠）
   // ゲームの「生態に合わないと育たない」に使う条件（まだゲームでは使っていない）。
   // 何を食べたかは研究で分からない所が多いので、これはゲームの目安。図鑑の文と分けて持つ
-  needs: { food: { plants: PlantKind[] } | { prey: string[] } };
+  // fish: 魚を食べる（魚は図鑑にいないので、種の id ではなく「魚」として持つ）
+  needs: { food: { plants: PlantKind[] } | { prey: string[] } | { fish: true } };
   model?: {
     url: string; // public/ の下の GLB
     clip: string; // 図鑑で再生する動き
@@ -189,6 +197,92 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     // 化石で分かっている獲物（歯の跡・治った傷）
     needs: { food: { prey: ["triceratops", "edmontosaurus"] } },
     model: { url: "/models/trex.glb", clip: "Idle" },
+  },
+  {
+    id: "pteranodon",
+    name: {
+      ja: "プテラノドン",
+      en: "Pteranodon",
+      scientific: "Pteranodon longiceps",
+      meaning: {
+        text: "「翼があって、歯が無い」という意味。種の名前 longiceps は「長い頭」。",
+        sources: ["amnhPteranodon"],
+      },
+    },
+    summary: "大きなとさかと、歯の無い長いくちばしを持つ、空を飛ぶ翼竜。恐竜ではない。",
+    group: "pterosaur",
+    diet: "piscivore",
+    // 「サントニアン後期〜カンパニアン前期」（Bennett 1994）を、国際年代層序表 v2026/06 の年代に直した。
+    // サントニアンは 8,570万〜8,360万年前、カンパニアンは 8,360万〜7,220万年前。「後期」「前期」の境目は表に無いので、
+    // 期を2つ・3つに分けたおおよその値（約8,500万〜8,000万年前）。アメリカ自然史博物館は「約8,500万年前」
+    eraMa: { min: 80, max: 85, sources: ["bennett1994", "amnhPteranodon"] },
+    habitat: "smokyHill",
+    // 大人のオス。博物館は「6m より大きい」、大きいものは約 7.25m（Witton & Habib 2010）
+    wingspanM: { min: 6, max: 7.25, sources: ["amnhPteranodon", "wittonHabib2010"] },
+    // 重く見積もっても 20〜35kg（Witton & Habib 2010）。93kg という推定もあるが、重すぎると考えられている
+    weightT: { min: 0.02, max: 0.035, sources: ["wittonHabib2010"] },
+    food: [
+      { text: "魚など、海の生き物を食べた。", sources: ["kuStateFossils2014"] },
+    ],
+    known: [
+      {
+        text: "恐竜ではなく「翼竜」。恐竜に近い仲間だが、爬虫類の家系図の別の枝に分かれた生き物。恐竜と同じ時代に生きていた。",
+        sources: ["amnhPteranodon", "kuStateFossils2014"],
+      },
+      { text: "歯が無く、長くとがったくちばしを持つ。", sources: ["bennett1994", "amnhPteranodon"] },
+      {
+        text: "1,100 体をこえる化石を調べると、大きいものと小さいものの2つに分かれた。大きい方は大きなとさかを持ち、小さい方は腰の骨の産道が広い。大きい方がオス、小さい方がメスと考えられている。",
+        sources: ["bennett1992", "bennett1994"],
+      },
+      {
+        text: "とさかが後ろへ長くのびるのがロンギケプス。少し古い地層からは、とさかが上を向く別の種（ステルンベルギ）が見つかる。",
+        sources: ["bennett1994"],
+      },
+      {
+        text: "翼の長さの約3分の2は、長くのびた1本の指の骨。そこに皮の膜を張って飛んだ。",
+        sources: ["wittonHabib2010"],
+      },
+      {
+        text: "地上では、長い指を折りたたみ、手と足をついて4本足で歩いたと考えられている。翼竜の足跡の化石（プテライクヌス）から。",
+        sources: ["bennett1997"],
+      },
+    ],
+    debated: [
+      {
+        text: "どう飛んだか。海の上で長く滑空したという考えが多い。羽ばたきも十分にできたという研究がある。",
+        sources: ["wittonHabib2010"],
+      },
+      {
+        text: "大きなとさかを何に使ったか。オスが自分を見せるため（ディスプレー）だったという考えがある。",
+        sources: ["bennett1992"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。色の粒が残った化石が見つかっていない。", sources: [] },
+      {
+        text: "体に細かい毛（ピクノファイバー）があったか。中国の小さな翼竜の化石では見つかっているが、プテラノドンでは見つかっていない。",
+        sources: ["yang2019"],
+      },
+      { text: "1秒に何回羽ばたいたか。", sources: [] },
+    ],
+    dinova: [
+      { text: "体の色は想像。背中と翼の上は紺色、おなかは白、とさかはオレンジにした。", sources: [] },
+      {
+        text: "体の細かい毛は付けていない。ほかの翼竜には毛があったので、プテラノドンにもあったかもしれない（推測）。",
+        sources: ["yang2019"],
+      },
+      {
+        text: "羽ばたきは1秒に1回にした。鳥・コウモリ・虫などに共通の式（羽ばたく速さは、体重の平方根を翼の面積で割った値に比例する）に、体重20〜35kg と、このモデルの翼の面積を入れると、1秒に約0.8〜1.1回になったため。",
+        sources: ["jensen2024", "wittonHabib2010"],
+      },
+      {
+        text: "パークでは空を自由に飛んでいる。柵では閉じこめられないので、本当に飼うなら、鳥かごのような大きな囲いが要る。",
+        sources: [],
+      },
+      { text: "地上を歩く姿は、まだ作っていない。3D モデルの翼をたたむと、膜が大きくくずれるため。", sources: [] },
+    ],
+    needs: { food: { fish: true } },
+    model: { url: "/models/pteranodon.glb", clip: "Glide" },
   },
 ];
 
