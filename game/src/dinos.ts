@@ -6,7 +6,7 @@ import { cellAt, cellCenter, cellKey, type Cell } from "./grid";
 import { heightAt } from "./terrain";
 import { isWaterCell } from "./water";
 
-export type SpeciesId = "triceratops" | "trex";
+export type SpeciesId = "triceratops" | "edmontosaurus" | "trex";
 
 type Species = {
   name: string;
@@ -17,10 +17,12 @@ type Species = {
   // ずれると足が地面をすべって見える
   //   トリケラトプス: 後ろ足の長さ 0.2 × 振り幅 ±16° → 1歩で 0.11、地面についている 0.78秒 → 0.14/秒 × 体長 8m ＝ 1.1m/秒
   //   ティラノ: 足の長さ 0.28 × 振り幅 ±18° → 1歩で 0.17、地面についている 0.84秒 → 0.21/秒 × 体長 12m ＝ 2.5m/秒
+  //   エドモントサウルス: 足先を地面についている 1.66秒で 0.14 動かす（hadrosaur_motions.py。足先の位置から関節の角度を
+  //   計算するので、この速さなら足はすべらない）→ 0.084/秒 × 体長 11m ＝ 0.92m/秒
   speed: number;
   restClips: string[]; // 着いたあとに、どれかをしばらく再生する
   // 水を飲むときの動き。トリケラトプスは食べる動き（頭を地面の近くまで下げる）を使い回す。
-  // ティラノは食べる動きが無いので、biped_motions.py に Drink を足した
+  // ティラノは食べる動きが無いので、biped_motions.py に Drink を足した。エドモントサウルスは専用の Drink がある
   drinkClip: string;
 };
 
@@ -28,8 +30,15 @@ export const SPECIES: Record<SpeciesId, Species> = {
   triceratops: {
     name: "トリケラトプス", url: "/models/triceratops.glb", length: 8, speed: 1.1, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Eat",
   },
+  // 体長 11m: 大人は約 9.8〜10.7m、大きいものは 11〜12m（Wosik & Evans 2022。docs/edmontosaurus.md）の真ん中
+  edmontosaurus: {
+    name: "エドモントサウルス", url: "/models/edmontosaurus.glb", length: 11, speed: 0.92, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Drink",
+  },
   trex: { name: "ティラノサウルス", url: "/models/trex.glb", length: 12, speed: 2.5, restClips: ["Idle"], drinkClip: "Drink" },
 };
+
+// 種の一覧（並べる順番）。ボタンや保存など、全部の種をくり返す所はこれを使う
+export const SPECIES_IDS = Object.keys(SPECIES) as SpeciesId[];
 
 // のどの渇き（0〜1）が、ゲームの時計（clock.ts）の1時間に増える量。ゲームの中の半日（12時間）で 1 になる。
 // 本物の秒ではなくゲームの時間で数えるのは、時計を止めている間は渇きも止め、昼と夜の流れと恐竜の暮らしをそろえるため。

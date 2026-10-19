@@ -102,6 +102,19 @@ export const HABITATS = {
           },
         ],
       },
+      {
+        species: ["trex", "edmontosaurus"],
+        facts: [
+          {
+            text: "サウスダコタ州のヘル・クリーク層で見つかった、カモノハシ竜（たぶんエドモントサウルス）のしっぽの骨に、ティラノの歯の先がささったまま、まわりの骨が治っていた。",
+            sources: ["depalma2013"],
+          },
+          {
+            text: "骨が治っていたので、このカモノハシ竜はおそわれたあとににげて、何か月か、もしかすると何年も生きた。ティラノが生きた恐竜をおそっていた、はっきりした証拠と考えられている。",
+            sources: ["depalma2013"],
+          },
+        ],
+      },
     ],
   },
 } satisfies Record<string, Habitat>;

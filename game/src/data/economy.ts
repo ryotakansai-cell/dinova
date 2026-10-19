@@ -27,8 +27,8 @@ export const DIG = {
 } as const;
 
 type SpeciesEconomy = {
-  // 発掘で出る割合（全部の種で足して 1 にする）。ヘル・クリーク層ではトリケラトプスがいちばん多く見つかる大型の恐竜なので、
-  // ティラノより出やすくした（割合は仮。本当の比率は docs/craft.md の「これから」）
+  // 発掘で出る割合（全部の種で足して 1 にする）。ヘル・クリーク層で見つかった骨格の数の調べ（Horner ら 2011、モンタナ州。
+  // 地層全体でトリケラトプス 72体・ティラノ 44体・エドモントサウルス 36体）を、この3種の中の割合にした（2026-10-19）
   digWeight: number;
   // 研究が終わるのに要る化石（骨のかけら）の数。研究が終わると図鑑が読めて、復元できる
   research: number;
@@ -40,8 +40,10 @@ type SpeciesEconomy = {
 };
 
 export const SPECIES_ECONOMY: Record<SpeciesId, SpeciesEconomy> = {
-  triceratops: { digWeight: 0.7, research: 6, restoreCost: 1000, restoreSec: 30, income: 30 },
-  trex: { digWeight: 0.3, research: 8, restoreCost: 2500, restoreSec: 45, income: 60 },
+  triceratops: { digWeight: 0.47, research: 6, restoreCost: 1000, restoreSec: 30, income: 30 },
+  // 体の大きさはティラノと同じくらいだが、草食なので柵の心配が少なく、値段と収入はトリケラトプスとティラノの間にした（仮）
+  edmontosaurus: { digWeight: 0.24, research: 7, restoreCost: 1500, restoreSec: 35, income: 40 },
+  trex: { digWeight: 0.29, research: 8, restoreCost: 2500, restoreSec: 45, income: 60 },
 };
 
 // 仮の収入。来場者とお金（「進める順番」の3）を作ったら、来場者が払う入場料に置き換える
