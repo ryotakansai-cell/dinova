@@ -6,7 +6,9 @@ Blender 5.2（`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`）�
 | スクリプト | 何をするか |
 | --- | --- |
 | `decimate_glb.py` | GLB の面を減らし、絵を縮め、足の裏を高さ 0 にそろえる。面を減らす前に重なった頂点をまとめる（しないと、すき間だらけになる） |
-| `rig_quadruped.py` | 四足の恐竜に骨を入れ、動き（Walk・Idle・Eat）を付けて GLB に書き出す。確認用の横からの連番画像も出せる |
+| `rig_quadruped.py` | 四足の恐竜に骨を入れ、動きを付けて GLB に書き出す。最初の引数で種を選ぶ（`species/<種>.py` に骨の位置と動き）。確認用の横からの連番画像も出せる |
+| `species/triceratops.py`・`species/edmontosaurus.py` | 種ごとの骨の位置（輪切りで測った数字）。別の恐竜の数字で上書きしないよう分けた |
+| `hadrosaur_motions.py` | カモノハシ竜の動き（Walk・Idle・Eat・Drink・LieDown・Sleep・GetUp）。足先の位置から関節の角度を計算するので、足がすべらない。記録は `docs/edmontosaurus.md` |
 | `quadruped_motions.py` | 四足の動きの数式（骨ごとの回転）。新しい動きは、ここに関数を足して `MOTIONS` に入れる |
 | `rig_biped.py` | 二足の恐竜（ティラノ）に骨を入れ、動き（Walk・Idle・Drink・LieDown・Sleep・GetUp）を付ける |
 | `biped_motions.py` | 二足の動きの数式。足の角度は、骨の長さから左右それぞれ計算する |
@@ -20,7 +22,7 @@ $B = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
 # 2万面・絵 1024px に軽くする（最後の 1 にすると Draco 圧縮）
 & $B -b -P tools\blender\decimate_glb.py -- models\trellis2\triceratops-trellis2-raw.glb models\trellis2\light\triceratops-trellis2-f20k-t1024.glb 20000 1024 0
 # 骨入れと歩く動き。3つ目は確認用の画像のフォルダ（省略可）
-& $B -b -P tools\blender\rig_quadruped.py -- models\trellis2\light\triceratops-trellis2-f20k-t1024.glb models\trellis2\rigged\triceratops-trellis2-anim.glb models\trellis2\rigged\preview
+& $B -b -P tools\blender\rig_quadruped.py -- triceratops models\trellis2\light\triceratops-trellis2-f20k-t1024.glb models\trellis2\rigged\triceratops-trellis2-anim.glb models\trellis2\rigged\preview
 ```
 
 ブラウザで見るときは、`tools/viewer/index.html` を手元のサーバー（`.claude/launch.json` の dinova-static。
@@ -28,5 +30,5 @@ $B = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
 
 ## 別の恐竜に使うとき
 
-`rig_quadruped.py` の `BODY` と `TAIL`（体の中心線の高さ）は、このトリケラトプスを輪切りにして測った値。
-足の位置だけはメッシュから自動で探す。別の恐竜では、輪切りで測り直してから使う。
+`species/` に種のファイルを足す（`bones(verts)` と `MOTIONS` を持つ）。骨の位置は輪切りで測り直す。
+色の絵が暗いときは `tools/glb/texture_brightness.py`（Anaconda の Python。Pillow）で参考画像と比べて明るくする。
