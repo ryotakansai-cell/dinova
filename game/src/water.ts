@@ -185,6 +185,13 @@ export function isWaterAt(x: number, z: number): boolean {
   return s !== null && carveWater(x, z, base(x, z)) < s - WET;
 }
 
+// その点の水の深さ（m）。水の外は 0。歩くモード（walk.ts）で、人が浅い所だけ歩けるようにするために使う
+// （マス単位の isWaterCell だと、見えている水際と止まる所が最大 2m ずれるため）
+export function waterDepthAt(x: number, z: number): number {
+  const s = surfaceAt(x, z);
+  return s === null ? 0 : Math.max(0, s - carveWater(x, z, base(x, z)));
+}
+
 export function isWaterCell(c: Cell): boolean {
   return waterCells.has(cellKey(c));
 }

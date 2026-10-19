@@ -1,0 +1,89 @@
+/* 歩くモード（walk.ts）の画面の部品 */
+
+/* 画面全体の透明な板。歩いている間のマウスと指の入力を、見下ろしの操作より先に受け取る */
+#walk-layer {
+  position: fixed;
+  inset: 0;
+  /* ブラウザの「指でスクロール・拡大」を止め、ドラッグを見回すことに使う */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+#walk-layer[hidden] {
+  display: none;
+}
+#walk-layer.locked {
+  cursor: none;
+}
+
+/* 真ん中の狙いの点。マウスを捕まえている間だけ、恐竜を狙う印として出す */
+.walk-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #0009;
+  opacity: 0;
+  pointer-events: none;
+}
+#walk-layer.locked .walk-dot {
+  opacity: 0.9;
+}
+
+/* スマホのスティック。左下で、道具の列の上（bottom は walk.ts が道具の列の高さを測って決める） */
+.walk-stick {
+  position: absolute;
+  left: 20px;
+  bottom: 96px;
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  background: #0005;
+  border: 2px solid #ffffff55;
+  box-sizing: border-box;
+  touch-action: none;
+}
+.walk-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 52px;
+  height: 52px;
+  margin: -26px 0 0 -26px;
+  border-radius: 50%;
+  background: #ffffffaa;
+  box-shadow: 0 1px 4px #0008;
+  pointer-events: none;
+}
+
+/* 柵や深い水にぶつかったときの短いお知らせ（画面の上の真ん中） */
+.walk-notice {
+  position: absolute;
+  left: 50%;
+  top: 22%;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 48px);
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #000a;
+  color: #eee;
+  font-size: 14px;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+.walk-notice.show {
+  opacity: 1;
+}
+
+/* 歩いている間は、柵を置く・恐竜を置くなどの道具は使えないので隠す（スマホでは道具の列が低くなり、スティックの場所も空く）。
+   残すのは、歩く・時間帯・時間を止める・図鑑・クレジットのボタン（歩きながら写真を撮るときに、時間を止められるように） */
+body.walking #toolbar > button:not(.walk-toggle):not(.daytime):not(.daytime-pause):not(.zk-open):not(.credits-open) {
+  display: none;
+}
