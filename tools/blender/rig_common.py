@@ -48,17 +48,19 @@ def load_mesh(src):
 
 
 def build_armature(bones):
-    """bones: (名前, 根元, 先, 親, 親とつなぐか, 形を動かすか) の並び。親は先に書いておく。"""
+    """bones: (名前, 根元, 先, 親, 親とつなぐか, 形を動かすか[, ローカルの Z を向ける向き]) の並び。親は先に書いておく。
+    7つ目を省くと、上の決まり（ローカルの X ＝ 体の左右）になる。翼竜の翼の骨のように、骨そのものが左右へ伸びて
+    この決まりが使えない骨だけ、向き（例: 真上 (0, 0, 1)）を渡す。"""
     arm_data = bpy.data.armatures.new("Rig")
     arm = bpy.data.objects.new("Rig", arm_data)
     bpy.context.scene.collection.objects.link(arm)
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
     eb = arm_data.edit_bones
-    for name, head, tail, parent, connect, deform in bones:
+    for name, head, tail, parent, connect, deform, *z_axis in bones:
         b = eb.new(name)
         b.head, b.tail = Vector(head), Vector(tail)
-        b.align_roll(Vector((1, 0, 0)).cross((b.tail - b.head).normalized()))
+        b.align_roll(Vector(z_axis[0]) if z_axis else Vector((1, 0, 0)).cross((b.tail - b.head).normalized()))
         if parent:
             b.parent = eb[parent]
             b.use_connect = connect
@@ -192,6 +194,35 @@ def render_previews(arm, motions, preview_dir, cam_z=0.2):
             scene.frame_set(f)
             scene.render.filepath = str(preview_dir / f"{name.lower()}_{f:03d}.png")
             bpy.ops.render.render(write_still=True)
+    bpy.data.objects.remove(cam)
+
+
+def render_views(arm, motions, preview_dir, views, ortho=1.2, frames_per_motion=18):
+    """render_previews の、いくつもの向きから撮れる版（空を飛ぶ翼竜は、横だけでなく上や前から見ないと翼の動きが分からないため）。
+    views: (名前, カメラの位置, カメラの回転（度）) の並び。画像は <動き>_<名前>_<フレーム>.png。"""
+    scene = bpy.context.scene
+    preview_dir.mkdir(parents=True, exist_ok=True)
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.render.resolution_x, scene.render.resolution_y = 480, 360
+    scene.view_settings.view_transform = "Standard"
+    sh = scene.display.shading
+    sh.light, sh.color_type, sh.single_color = "STUDIO", "SINGLE", (0.75, 0.72, 0.65)
+    sh.background_type, sh.background_color = "VIEWPORT", (0.18, 0.18, 0.2)
+    scene.world = bpy.data.worlds.new("World")
+    cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+    cam.data.type, cam.data.ortho_scale = "ORTHO", ortho
+    scene.collection.objects.link(cam)
+    scene.camera = cam
+    for name, frames, _ in motions:
+        use_action(arm, bpy.data.actions[name])
+        step = max(1, frames // frames_per_motion)
+        for f in range(0, frames, step):
+            scene.frame_set(f)
+            for view, loc, rot in views:
+                cam.location = loc
+                cam.rotation_euler = tuple(math.radians(a) for a in rot)
+                scene.render.filepath = str(preview_dir / f"{name.lower()}_{view}_{f:03d}.png")
+                bpy.ops.render.render(write_still=True)
     bpy.data.objects.remove(cam)
 
 
