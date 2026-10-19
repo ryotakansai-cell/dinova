@@ -23,8 +23,9 @@ FPS = 30
 S = 10.0
 
 
-def parse_args():
-    argv = sys.argv[sys.argv.index("--") + 1:]
+def parse_args(skip=0):
+    """-- のあとの引数（入力・出力・確認画像のフォルダ）を読む。skip は、その前にある引数（種の名前など）の数。"""
+    argv = sys.argv[sys.argv.index("--") + 1 + skip:]
     src, dst = Path(argv[0]).resolve(), Path(argv[1]).resolve()
     preview_dir = Path(argv[2]).resolve() if len(argv) > 2 else None
     return src, dst, preview_dir
