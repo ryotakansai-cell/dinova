@@ -27,7 +27,7 @@ const WALK = 1.4; // Shift（スマホはスティックを少しだけ倒す）
 const START_VIEW: View = "third";
 // うしろから見るカメラ。注視点は足元から 1.9m（頭の少し上。真ん中の狙いの点が頭に重ならないように）、そこから 4.2m うしろ。
 // 上下の角度は、見下ろしすぎて人が真上から見えるのと、地面にもぐって見上げすぎるのを防ぐ範囲にした
-const TP = { height: 1.9, dist: 4.2, minDist: 0.7, pitchMin: -1.05, pitchMax: 0.45, pitchStart: -0.22 };
+const TP = { height: 1.9, dist: 4.2, pitchMin: -1.05, pitchMax: 0.45, pitchStart: -0.22 };
 const RADIUS = 0.3; // 人の体の半径（m）。肩幅の半分くらい
 const FENCE_HALF = 0.2; // 柵の厚みの半分（柱 0.35m 角の半分に少し足す）
 const MAX_WADE = 0.5; // 歩いて入れる水の深さ（m）。ひざくらいまで
@@ -177,14 +177,17 @@ export function createWalk(deps: WalkDeps): Walk {
   const avatar = createAvatar(myLook);
   avatar.object.visible = false;
   scene.add(avatar.object);
-  let previewSpin = 0; // 姿を選んでいる間、カメラがアバターのまわりを回る角度
+  // 姿を選んでいる間のカメラ: アバターのまわりの角度（体の正面から何ラジアンか）の中心と、左右に揺らすための時間
+  let previewBase: number | null = null;
+  let previewTime = 0;
   const panel = createAvatarPanel({
     look: myLook,
     onChange: (l) => avatar.setLook(l),
     onToggle(open) {
       if (open) {
         if (document.pointerLockElement) document.exitPointerLock();
-        previewSpin = 0.5; // 斜め前から見始める（顔とリュックの両方が少し見える）
+        previewBase = null; // 次に描くときに、柵や木に当たらない向きを探す
+        previewTime = 0;
       } else {
         camera.clearViewOffset();
       }
@@ -397,31 +400,59 @@ export function createWalk(deps: WalkDeps): Walk {
   }
 
   // うしろから見るカメラが入り込んではいけない所か（柵・幹と岩・恐竜の体）。p は空中の点
-  function cameraBlocked(p: THREE.Vector3): boolean {
+  // obstacles は、調べる範囲の幹と岩（freeDistance がまとめて1回だけ集める）。
+  // 幹・岩・恐竜は、人が止まる距離（半径 0.3m）より少し内側（0.2m）で当たりにする（人がくっついて立っても、注視点に余裕を残す）
+  function cameraBlocked(p: THREE.Vector3, obstacles: { x: number; z: number; r: number; top: number }[]): boolean {
     const ground = heightAt(p.x, p.z);
-    const q = new THREE.Vector2(p.x, p.z);
-    // 柵は高さ 3.5m ＋ 柱の頭。横木のすき間も通さない（カメラが柵の中に挟まって見えないように）
-    if (p.y < ground + 4 && resolveFences(q.clone(), 0.15)) return true;
-    for (const o of flora.obstaclesNear(p.x, p.z, 0.25)) {
-      if (p.y < ground + o.top + 0.2 && Math.hypot(p.x - o.x, p.z - o.z) < o.r + 0.25) return true;
+    // 柵は高さ 3.5m ＋ 柱の頭。横木のすき間も通さない（カメラが柵の中に挟まって見えないように）。
+    // 人は柵から 0.5m 離れて止まるので、それより内側（0.35m）で止める。人と同じ 0.5m にすると、柵を背にしたとき
+    // 注視点がもう「当たっている」ことになり、カメラの置き場所が無くなった
+    if (p.y < ground + 4 && fenceDistance(p.x, p.z) < FENCE_HALF + 0.15) return true;
+    for (const o of obstacles) {
+      if (p.y < ground + o.top + 0.2 && Math.hypot(p.x - o.x, p.z - o.z) < o.r + 0.2) return true;
     }
     for (const d of dinos) {
       const c = dinoCapsule(d);
       const k = closestOnSegment(p.x, p.z, c.ax, c.az, c.bx, c.bz);
       const top = d.object.position.y + BODY[d.species].height * SPECIES[d.species].length;
-      if (p.y < top + 0.3 && Math.hypot(p.x - k.x, p.z - k.z) < c.r + 0.3) return true;
+      if (p.y < top + 0.3 && Math.hypot(p.x - k.x, p.z - k.z) < c.r + 0.2) return true;
     }
     return false;
   }
 
+  // 点から一番近い柵の線までの距離（まわりの辺だけを見る）
+  function fenceDistance(x: number, z: number): number {
+    let best = Infinity;
+    const ci = Math.floor((x + HALF) / CELL);
+    const cj = Math.floor((z + HALF) / CELL);
+    for (let i = ci - 1; i <= ci + 2; i++) {
+      for (let j = cj - 1; j <= cj + 2; j++) {
+        for (const dir of ["h", "v"] as const) {
+          if (!fences.edges.has(edgeKey(dir, i, j))) continue;
+          const a = cornerPos(i, j);
+          const b = dir === "h" ? cornerPos(i + 1, j) : cornerPos(i, j + 1);
+          const c = closestOnSegment(x, z, a.x, a.z, b.x, b.z);
+          best = Math.min(best, Math.hypot(x - c.x, z - c.z));
+        }
+      }
+    }
+    return best;
+  }
+
   // 注視点 target から、向き back（カメラが下がる向き）へ、want m までのうち、物に当たらずに下がれる距離。
-  // 0.2m ずつ調べる（細い幹は半径 0.3m ほどあるので、飛び越えない）。当たったら、その少し手前まで
+  // 0.1m ずつ調べる（柵は 0.35m 以内を当たりにしているので、飛び越えない）。当たったら、その 0.15m 手前まで。
+  // すぐうしろに物があるときは、頭のすぐうしろまで寄る（そのときはアバターを消して、ほぼ自分の目の高さから見る）。
+  // 決まった距離より近づけないようにすると、柵を背にしたときにカメラが柵の向こうへ出た
   const probe = new THREE.Vector3();
   function freeDistance(target: THREE.Vector3, back: THREE.Vector3, want: number): number {
-    for (let d = 0.3; d < want + 0.2; d += 0.2) {
+    // 幹と岩は、線の真ん中から届く範囲の分だけ先に集める（1本ずつ全部の植物を調べ直さないように）
+    const mx = target.x + back.x * want * 0.5;
+    const mz = target.z + back.z * want * 0.5;
+    const obstacles = flora.obstaclesNear(mx, mz, want * 0.5 + 0.3);
+    for (let d = 0.1; d < want + 0.1; d += 0.1) {
       const k = Math.min(d, want);
       probe.copy(target).addScaledVector(back, k);
-      if (cameraBlocked(probe)) return Math.max(TP.minDist, k - 0.3);
+      if (cameraBlocked(probe, obstacles)) return Math.max(0.05, k - 0.15);
     }
     return want;
   }
@@ -438,9 +469,9 @@ export function createWalk(deps: WalkDeps): Walk {
     const panelOpen = panel.isOpen;
     avatar.object.visible = active && (view === "third" || panelOpen);
     if (panelOpen) {
-      // 姿を選んでいる間: カメラをアバターの前へ回し、ゆっくり回って全体を見せる。
+      // 姿を選んでいる間: カメラをアバターの前へ回し、左右にゆっくり揺らして、顔と横と背中のリュックを見せる。
       // 画面の残りの所（PC は左、スマホは上）の真ん中にアバターが来るよう、映す範囲をずらす
-      previewSpin += dt * 0.35;
+      previewTime += dt;
       const rect = panel.element.getBoundingClientRect();
       const W = innerWidth;
       const H = innerHeight;
@@ -456,8 +487,23 @@ export function createWalk(deps: WalkDeps): Walk {
       const dist = Math.max(1.6, fit, fitW);
       const ground = heightAt(pos.x, pos.y);
       target.set(pos.x, ground + 0.95, pos.y);
-      const a = heading + previewSpin;
-      back.set(Math.sin(a), 0.12, Math.cos(a)).normalize();
+      // 向きの中心は、開いたときに1回だけ決める: 斜め前から順に試して、揺らす範囲（±0.7）のどこでも柵や木に当たらない向き。
+      // 前だけを見ると、柵の前に立っていたときにカメラが柵に当たって、アバターの半分しか映らなかった。
+      // 見つけた向きにカメラを置き、アバターの方をカメラへ向かせる（いつも斜め前から、顔が見えるように）
+      const SWAY = 0.7;
+      const dirAt = (a: number) => back.set(Math.sin(heading + a), 0.12, Math.cos(heading + a)).normalize();
+      if (previewBase === null) {
+        let best = { a: 0.5, free: -1 };
+        for (const a of [0.5, -0.5, 1.2, -1.2, 0, 1.9, -1.9, 2.6, -2.6, Math.PI]) {
+          const free = Math.min(...[-SWAY, 0, SWAY].map((k) => freeDistance(target, dirAt(a + k), dist)));
+          if (free > best.free + 0.05) best = { a, free };
+          if (free >= dist) break;
+        }
+        heading += best.a - 0.5;
+        previewBase = 0.5;
+        placeAvatar();
+      }
+      dirAt(previewBase + SWAY * Math.sin(previewTime * 0.5));
       camera.position.copy(target).addScaledVector(back, freeDistance(target, back, dist));
       keepAboveGround(camera.position);
       camera.lookAt(target);
@@ -472,7 +518,10 @@ export function createWalk(deps: WalkDeps): Walk {
     // 寄るときはすぐ、離れるときは 1秒に 4m ほどでゆっくり戻す（木の間を抜けるたびにカメラが跳ねないように）
     target.set(pos.x, groundY + TP.height, pos.y);
     back.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-    const free = freeDistance(target, back, TP.dist);
+    // 縦長のスマホは縦の画角が広い（最大 90 度）ので、同じ距離だとアバターが画面の高さの 2割ほどに小さくなった（横長は 4割）。
+    // 画角に合わせて近づける。ただし近づけすぎると前が見えないので、平方根でゆるめる（90 度のとき 4.2m → 3.2m）
+    const want = TP.dist * Math.min(1, Math.sqrt(Math.tan(Math.PI / 6) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))));
+    const free = freeDistance(target, back, want);
     camDist = free < camDist ? free : Math.min(free, camDist + dt * 4);
     camera.position.copy(target).addScaledVector(back, camDist);
     keepAboveGround(camera.position);
@@ -804,7 +853,7 @@ export function createWalk(deps: WalkDeps): Walk {
     groundY += (heightAt(pos.x, pos.y) - groundY) * Math.min(1, dt * 12);
     // アバターの体の向き: うしろから見ているときは進む向きへ回る（うしろへ歩くと、こちらを向いて走ってくる）。
     // 自分の目のときは見ている向き（切り替えたときに、見ていた方を向いているように）
-    if (view === "first") heading = yaw + Math.PI;
+    if (view === "first" && !panel.isOpen) heading = yaw + Math.PI;
     else if (moved > 0.2 * dt && want.lengthSq() > 0) {
       const goal = Math.atan2(vel.x, vel.y);
       const diff = Math.atan2(Math.sin(goal - heading), Math.cos(goal - heading)); // −π〜π の、近い回り方
