@@ -3,7 +3,8 @@
   box-sizing: border-box;
   /* PC は右の端に出し、左の空いた所にアバターを映す（walk.ts がカメラをずらす） */
   margin: auto 16px auto auto;
-  width: min(380px, calc(100vw - 32px));
+  /* 肌の色（8色＋自分で選ぶ）が1行に入る幅 */
+  width: min(410px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid #ffffff33;
@@ -17,6 +18,11 @@
 .av-panel[open] {
   display: flex;
   flex-direction: column;
+}
+/* すがたを選んでいる間は、左上の状態と右上のヒントを隠す（スマホでは、映したアバターの頭がちょうどその裏に来た） */
+body.avatar-open #status,
+body.avatar-open #hint {
+  visibility: hidden;
 }
 /* 後ろを暗くしない（選んだ姿を、フィールドのアバターで見るため） */
 .av-panel::backdrop {
@@ -135,8 +141,12 @@
   .av-row {
     margin: 4px 0 8px;
   }
+  /* 375px の幅で、肌の色（8色＋自分で選ぶ）が1行に入る大きさ */
+  .av-list {
+    gap: 5px;
+  }
   .av-swatch {
-    width: 32px;
-    height: 32px;
+    width: 31px;
+    height: 31px;
   }
 }

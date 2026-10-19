@@ -180,12 +180,17 @@ export function createAvatarPanel(opts: {
   document.body.appendChild(dialog);
 
   // Esc（ブラウザが dialog を閉じる）・✕・できた！ のどれで閉じても、ここを通る
-  dialog.addEventListener("close", () => opts.onToggle(false));
+  dialog.addEventListener("close", () => {
+    document.body.classList.remove("avatar-open");
+    opts.onToggle(false);
+  });
 
   function open() {
     if (dialog.open) return;
     for (const r of refreshers) r();
     dialog.showModal();
+    // 左上の状態と右上のヒントを隠す（スマホでは、アバターの頭がちょうどその裏に来た。avatar.css）
+    document.body.classList.add("avatar-open");
     // 最初のボタンに印が付くと、子どもには「選ばれている」と見えるので、見出しへ移す
     title.tabIndex = -1;
     title.focus();
