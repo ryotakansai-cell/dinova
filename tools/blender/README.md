@@ -7,8 +7,8 @@ Blender 5.2（`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`）�
 | --- | --- |
 | `decimate_glb.py` | GLB の面を減らし、絵を縮め、足の裏を高さ 0 にそろえる。面を減らす前に重なった頂点をまとめる（しないと、すき間だらけになる） |
 | `rig_quadruped.py` | 四足の恐竜に骨を入れ、動きを付けて GLB に書き出す。最初の引数で種を選ぶ（`species/<種>.py` に骨の位置と動き）。確認用の横からの連番画像も出せる |
-| `species/triceratops.py`・`species/edmontosaurus.py` | 種ごとの骨の位置（輪切りで測った数字）。別の恐竜の数字で上書きしないよう分けた |
-| `hadrosaur_motions.py` | カモノハシ竜の動き（Walk・Idle・Eat・Drink・LieDown・Sleep・GetUp）。足先の位置から関節の角度を計算するので、足がすべらない。記録は `docs/edmontosaurus.md` |
+| `species/triceratops.py`・`edmontosaurus.py`・`maiasaura.py`・`einiosaurus.py` | 種ごとの骨の位置（輪切りで測った数字）。別の恐竜の数字で上書きしないよう分けた。マイアサウラとエイニオサウルスは `hadrosaur_motions.py` の数字（歩幅・1周期・食べる角度・寝る形）も種のファイルで書き換える（記録は `docs/two-medicine.md`） |
+| `hadrosaur_motions.py` | カモノハシ竜の動き（Walk・Idle・Eat・Drink・LieDown・Sleep・GetUp）。足先の位置から関節の角度を計算するので、足がすべらない。記録は `docs/edmontosaurus.md`。角竜のエイニオサウルスにも使う。種ごとの数字を書き換えたら `motions()` で動きの一覧を作り直す |
 | `quadruped_motions.py` | 四足の動きの数式（骨ごとの回転）。新しい動きは、ここに関数を足して `MOTIONS` に入れる |
 | `rig_biped.py` | 二足の恐竜（ティラノ）に骨を入れ、動き（Walk・Idle・Drink・LieDown・Sleep・GetUp）を付ける |
 | `biped_motions.py` | 二足の動きの数式。足の角度は、骨の長さから左右それぞれ計算する |

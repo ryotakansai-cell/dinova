@@ -156,7 +156,7 @@ DUTY = 0.65
 STRIDE_HALF = 0.07
 WALK_CROUCH = 0.015
 _PHASE = {("hind", "L"): 0.0, ("front", "L"): 0.25, ("hind", "R"): 0.5, ("front", "R"): 0.75}
-_LIFT = {"front": 0.022, "hind": 0.028}
+LIFT = {"front": 0.022, "hind": 0.028}
 
 
 def walk(t):
@@ -168,7 +168,7 @@ def walk(t):
             off, lift, flex = -STRIDE_HALF + 2 * STRIDE_HALF * (p / DUTY), 0.0, 0.0
         else:
             q = (p - DUTY) / (1 - DUTY)
-            off, lift, flex = STRIDE_HALF - 2 * STRIDE_HALF * smooth(q), _LIFT[part] * math.sin(math.pi * q), math.sin(math.pi * q)
+            off, lift, flex = STRIDE_HALF - 2 * STRIDE_HALF * smooth(q), LIFT[part] * math.sin(math.pi * q), math.sin(math.pi * q)
         # 足を上げている間は、かかと（手首）を後ろへ曲げ、指を下へ向ける（つま先を引きずらないように）。
         # 地面についている間の終わりにかかとを上げる（けり出す）形も試したが、右の後ろ足のかかとの肉が 0.008 地面に入ったのでやめた
         pose.update(_leg(part, side, _g[f"{part}.mid"] + off, lift=lift, foot=deg(25) * flex,
@@ -201,7 +201,7 @@ def idle(t):
 # 角度は、骨の位置から口先（頭の骨の先）の高さを計算して決めた: 胸15°・首40°・頭20°で、口先は地面から約 0.04。
 # 首だけを大きく曲げる（45°より上）と、首の上側の皮膚が折れ目のようにつぶれたので、胸を多めに傾けた
 EAT_FRAMES = 120
-_EAT = {"chest": deg(15), "neck": deg(40), "head": deg(20)}
+EAT = {"chest": deg(15), "neck": deg(40), "head": deg(20)}
 
 
 def eat(t):
@@ -210,12 +210,12 @@ def eat(t):
     down = smooth(t / 0.2) * (1 - smooth((t - 0.85) / 0.15))
     bite_t = min(1.0, max(0.0, (t - 0.25) / 0.55))
     bite = math.sin(math.pi * 5 * bite_t) if 0.25 <= t <= 0.8 else 0.0
-    pitch = _EAT["chest"] * down
+    pitch = EAT["chest"] * down
     _stand(pose, pitch=pitch)
     pose["chest"] = (pitch, 0, 0)
-    pose["neck"] = (_EAT["neck"] * down, 0, deg(3) * bite * down)
+    pose["neck"] = (EAT["neck"] * down, 0, deg(3) * bite * down)
     # うなずく: 頭だけを少し上げ下げする（くちばしで引きちぎる）
-    pose["head"] = (_EAT["head"] * down - deg(5) * max(0.0, bite) * down, 0, 0)
+    pose["head"] = (EAT["head"] * down - deg(5) * max(0.0, bite) * down, 0, 0)
     # 前が重くなる分、しっぽを少し上げてつり合いを取る（後ろを向く骨は + が上向き）
     _tail(pose, t, 1.5, 0.4, lift=deg(1.5) * down)
     return pose, 0.0
@@ -224,7 +224,7 @@ def eat(t):
 # --- 水を飲む（5 秒）。食べる姿勢と同じように頭を下げ、口先を水面の近くで止めて、ゆっくり3回すくう。
 # エドモントサウルスがどう水を飲んだかは、化石では分かっていない（想像）
 DRINK_FRAMES = 150
-_DRINK = {"chest": deg(16), "neck": deg(43), "head": deg(22)}
+DRINK = {"chest": deg(16), "neck": deg(43), "head": deg(22)}
 
 
 def drink(t):
@@ -232,11 +232,11 @@ def drink(t):
     down = smooth(t / 0.25) * (1 - smooth((t - 0.82) / 0.18))
     sip_t = min(1.0, max(0.0, (t - 0.3) / 0.45))
     sip = max(0.0, math.sin(math.pi * 3 * sip_t)) if 0.3 <= t <= 0.75 else 0.0
-    pitch = _DRINK["chest"] * down
+    pitch = DRINK["chest"] * down
     _stand(pose, pitch=pitch)
     pose["chest"] = (pitch, 0, 0)
-    pose["neck"] = (_DRINK["neck"] * down, 0, 0)
-    pose["head"] = (_DRINK["head"] * down - deg(6) * sip * down, 0, 0)
+    pose["neck"] = (DRINK["neck"] * down, 0, 0)
+    pose["head"] = (DRINK["head"] * down - deg(6) * sip * down, 0, 0)
     _tail(pose, t, 1.5, 0.4, lift=deg(1.5) * down)
     return pose, 0.0
 
@@ -247,10 +247,12 @@ def drink(t):
 # 後ろ足: 足の甲を地面に寝かせ（鳥がしゃがむ形）、ひざを前へ折る。前足: 手を前へ寝かせ、ひじを後ろへ折る。
 # 足先（指の付け根・手の先）は立っていた所に残し、そこを支点に足の甲と手を寝かせる
 SLEEP_DROP = 0.11  # 腹（地面から約 0.17）を地面すれすれまで下げる量。地面のチェックの数字を見て決める
-_SLEEP_FOOT = {"hind": -math.pi / 2 + deg(16), "front": -math.pi / 2 + deg(35)}  # 寝かせた足の甲・手の向き（前向きに少し下がる）
+SLEEP_FOOT = {"hind": -math.pi / 2 + deg(16), "front": -math.pi / 2 + deg(35)}  # 寝かせた足の甲・手の向き（前向きに少し下がる）
 # 手の先を少し浮かせる量。手を前へ寝かせると、ひづめの厚み（手首のあたりで左右に 0.1 ほど広がっている）が地面に入ったため
 # （手を 70° 寝かせて浮かせないと、左の手が 0.022 沈んだ）
-_SLEEP_LIFT = {"hind": 0.0, "front": 0.012}
+SLEEP_LIFT = {"hind": 0.0, "front": 0.012}
+# 寝そべったときの首と頭の下げ方。頭の低い種（エイニオサウルス）では、このままだとくちばしが地面に入る
+SLEEP_HEAD = {"neck": deg(26), "head": deg(10)}
 LIE_FRAMES = 90
 SLEEP_FRAMES = 150
 GETUP_FRAMES = 90
@@ -260,12 +262,12 @@ def _rest_pose(k, breath=0.0):
     pose = {}
     drop = SLEEP_DROP * k
     for part in ("front", "hind"):
-        bend = (_SLEEP_FOOT[part] - _g[f"{part}.foot"]) * k
+        bend = (SLEEP_FOOT[part] - _g[f"{part}.foot"]) * k
         for side in ("L", "R"):
-            pose.update(_leg(part, side, _g[f"{part}.mid"], lift=_SLEEP_LIFT[part] * k, foot=bend, drop=drop))
+            pose.update(_leg(part, side, _g[f"{part}.mid"], lift=SLEEP_LIFT[part] * k, foot=bend, drop=drop))
     # 頭と首を下げ、あごを地面の近くに置く。しっぽは少しだけ下げる（曲がりにくいしっぽなので、地面に沿わせない）
-    pose["neck"] = (deg(26) * k, 0, 0)
-    pose["head"] = (deg(10) * k, 0, 0)
+    pose["neck"] = (SLEEP_HEAD["neck"] * k, 0, 0)
+    pose["head"] = (SLEEP_HEAD["head"] * k, 0, 0)
     pose["chest"] = (deg(0.6) * breath, 0, 0)
     for i in range(TAIL_BONES):
         pose[f"tail{i + 1}"] = (deg(-1.5) * k, 0, 0)
@@ -284,10 +286,17 @@ def get_up(t):
     return _rest_pose(1 - smooth(t))
 
 
-MOTIONS = [
-    ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat), ("Drink", DRINK_FRAMES, drink),
-    ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
-]
+def motions():
+    """動きの一覧を、今の数字（WALK_FRAMES など）で作り直す。
+    体の大きさが違う種（マイアサウラなど）は、species/<種>.py でこのモジュールの数字を書き換えてから呼ぶ。
+    MOTIONS は読み込んだときの数字で固まってしまうため。"""
+    return [
+        ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat), ("Drink", DRINK_FRAMES, drink),
+        ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
+    ]
+
+
+MOTIONS = motions()
 
 
 def walk_speed():

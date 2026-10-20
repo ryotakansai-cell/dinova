@@ -31,7 +31,10 @@ t0 = time.time()
 # 透明な背景の PNG を渡すので、デモ側では背景消しをせず、切り抜きと縮小だけをする
 pre = client.predict(input=handle_file(src), api_name="/preprocess_image")
 t1 = time.time()
-print(f"[run_demo] preprocess {t1 - t0:.1f}s")
+from PIL import Image
+
+# 参考画像を大きく作っても意味があるかを知るため、デモが実際に使う大きさを残す
+print(f"[run_demo] preprocess {t1 - t0:.1f}s size={Image.open(pre).size}")
 
 # 値はデモの画面の初期値のまま（seed だけ固定して、やり直したときに同じ結果になるようにする）
 preview_html = client.predict(

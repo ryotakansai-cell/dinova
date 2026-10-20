@@ -8,6 +8,9 @@ TRELLIS.2 で作ったモデルの色の絵は、参考画像より暗くなる�
   測るだけ:   py -3.13 tools/glb/texture_brightness.py <モデル.glb> <参考画像の背景を消した.png>
   明るくする: py -3.13 tools/glb/texture_brightness.py <モデル.glb> <参考画像.png> --out <出力.glb> [--factor 1.7]
   --factor を省くと、モデルの平均が参考画像の平均と同じになる倍率にする。
+  色合いまで合わせる: ... --out <出力.glb> --per-channel
+  （赤・緑・青を別々の倍率にして、それぞれの平均を参考画像に合わせる。マイアサウラは TRELLIS.2 の色が参考画像より黄色寄りになり、
+  同じ倍率で明るくするだけでは、ピンクがかった茶色が黄土色に見えたため）
 
 明るくする方法: 色の値（sRGB。0〜255）に同じ数を掛ける。sRGB の値に掛けると、光の量（リニア）にもほぼ一定の数を掛けたことに
 なるので、色合い（赤・緑・青の比）は変わらない。255 を超えた所は 255 で止まるので、その割合も出す。
@@ -99,7 +102,7 @@ def reference_colors(path):
 def report(label, colors, weights=None):
     mean = np.average(colors, axis=0, weights=weights)
     print(f"{label}: 色の平均 (R, G, B) = ({mean[0]:.1f}, {mean[1]:.1f}, {mean[2]:.1f})、明るさ（3色の平均）{mean.mean():.1f}")
-    return mean.mean()
+    return mean
 
 
 def main():
@@ -108,6 +111,7 @@ def main():
     ap.add_argument("reference")
     ap.add_argument("--out")
     ap.add_argument("--factor", type=float)
+    ap.add_argument("--per-channel", action="store_true", help="赤・緑・青を別々の倍率にして、色合いも参考画像に合わせる")
     ap.add_argument("--quality", type=int, default=90, help="WebP の画質（Blender の書き出しの初期値と同じ 90）")
     args = ap.parse_args()
 
@@ -117,13 +121,16 @@ def main():
     colors, weights = surface_colors(js, bin_, image)
     m = report("モデルの色の絵（貼られている所）", colors, weights)
     r = report("参考画像の恐竜の部分", reference_colors(args.reference))
-    print(f"比（モデル ÷ 参考画像）: {m / r:.3f}")
+    print(f"比（モデル ÷ 参考画像）: {m.mean() / r.mean():.3f}（R {m[0] / r[0]:.3f}・G {m[1] / r[1]:.3f}・B {m[2] / r[2]:.3f}）")
     if not args.out:
         return
 
-    k = args.factor or r / m
-    clipped = (weights * (colors.max(1) * k > 255)).sum() / weights.sum()
-    print(f"倍率 {k:.3f}（255 を超えて止まる所: 表面の {clipped * 100:.2f}%）")
+    if args.per_channel:
+        k = r / m
+    else:
+        k = np.full(3, args.factor or r.mean() / m.mean())
+    clipped = (weights * ((colors * k).max(1) > 255)).sum() / weights.sum()
+    print(f"倍率 R {k[0]:.3f}・G {k[1]:.3f}・B {k[2]:.3f}（255 を超えて止まる所: 表面の {clipped * 100:.2f}%）")
     arr = np.clip(np.asarray(image).astype(float) * k, 0, 255).astype(np.uint8)
     buf = io.BytesIO()
     Image.fromarray(arr).save(buf, "WEBP", quality=args.quality)
@@ -148,7 +155,7 @@ def main():
     _, image2 = base_color_image(js2, bin2, js2["meshes"][0]["primitives"][0])
     c2, w2 = surface_colors(js2, bin2, image2)
     m2 = report("明るくしたあと", c2, w2)
-    print(f"比（明るくしたあと ÷ 参考画像）: {m2 / r:.3f}。書き出し: {args.out}")
+    print(f"比（明るくしたあと ÷ 参考画像）: {m2.mean() / r.mean():.3f}（R {m2[0] / r[0]:.3f}・G {m2[1] / r[1]:.3f}・B {m2[2] / r[2]:.3f}）。書き出し: {args.out}")
 
 
 if __name__ == "__main__":
