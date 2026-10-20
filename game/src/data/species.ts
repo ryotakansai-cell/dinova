@@ -274,6 +274,130 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     model: { url: "/models/edmontosaurus.glb", clip: "Idle" },
   },
   {
+    id: "maiasaura",
+    name: {
+      ja: "マイアサウラ",
+      en: "Maiasaura",
+      scientific: "Maiasaura peeblesorum",
+      meaning: {
+        text: "「よいお母さんトカゲ」という意味。巣と、その中の子どもの化石をもとに名前が付けられた。",
+        sources: ["nhmMaiasaura", "hornerMakela1979"],
+      },
+    },
+    summary: "巣と子どもの化石で知られる、草食のカモノハシ竜。頭の上に小さな固いとさかがある。",
+    diet: "herbivore",
+    // トゥー・メディスン層の中で、マイアサウラのボーンベッド（約7,860万年前）から、巣の層（約7,790万年前より古い）まで
+    eraMa: { min: 77.9, max: 78.6, sources: ["rogers2024"] },
+    habitat: "twoMedicine",
+    lengthM: { min: 9, max: 9, sources: ["nhmMaiasaura"] },
+    // 博物館は 2,500kg。骨の年輪の研究では、3歳で大人の体重の 36%（約1,260kg）なので、大人は約3.5トンの計算になる
+    weightT: { min: 2.5, max: 3.5, sources: ["nhmMaiasaura", "woodward2015"] },
+    food: [
+      { text: "植物を食べた。", sources: ["nhmMaiasaura"] },
+      {
+        text: "同じ地層から、木のかけらがたくさん入った大きなふんの化石が見つかった。ある場所のふんは、まわりの骨や卵の殻から、マイアサウラのものと考えられている。くさりかけた針葉樹の木を、わざわざ食べていたらしい。",
+        sources: ["chin2007"],
+      },
+    ],
+    known: [
+      { text: "1979年に、巣と、その中の子どもの化石をもとに名前が付けられた。", sources: ["hornerMakela1979", "nhmMaiasaura"] },
+      { text: "たくさんの巣が集まった場所（巣の集団）をつくったと考えられている。", sources: ["nhmGoodParents"] },
+      {
+        text: "すねの骨 50本の年輪を調べた研究がある。生まれて1年で、骨の太さが大人の半分をこえるほど速く育った。3歳で大人の体重の約36%（約1,260kg）になり、8歳を過ぎると骨が大人になった。",
+        sources: ["woodward2015"],
+      },
+      {
+        text: "生まれた年に、約90%が死んだ。そのあとの7年ほどは、死ぬ割合がいちばん低かった（1年に約13%）。",
+        sources: ["woodward2015"],
+      },
+      {
+        text: "頭の上のとさかは、骨でできた固いもの。若い個体には無く、大人になってからできた。",
+        sources: ["mcfeeters2021"],
+      },
+    ],
+    debated: [
+      {
+        text: "親が子の世話をしたか。巣の中の子どもの骨から、親が食べ物を運び、子を守ったと考える研究者がいる。ただし、まだ研究が分かれている。",
+        sources: ["nhmGoodParents"],
+      },
+      {
+        text: "2025年の研究は、生まれたばかりの子の骨から体のはたらきの速さを推定し、親の世話が要る鳥のひなに近いと考えた。巣にいたのは40〜75日ほどと計算された。",
+        sources: ["bert2025"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "どうやって寝ていたか。オスとメスの見分け方。", sources: [] },
+    ],
+    dinova: [
+      { text: "体の色は想像。雨の少ない季節がある土地に合わせて、くすんだピンクがかった茶色にした。背中は濃く、おなかは淡い。", sources: [] },
+      {
+        text: "とさかの赤と、ほほ・のどのピンクも想像。とさかは大人になってからできるので、大人どうしの合図に使ったと考えて、目立つ色にした。",
+        sources: ["mcfeeters2021"],
+      },
+      { text: "ふだんは4本の足で歩く形にした（2本でも4本でも歩けたと考えられている）。", sources: ["nhmMaiasaura"] },
+      { text: "寝るときは、足を体の下に折りたたんでしゃがむ。寝方は分からないので、近い仲間の鳥やワニに合わせた。", sources: [] },
+    ],
+    // 何を食べたかで化石の証拠があるのは、ふんの中の針葉樹だけ
+    needs: { food: { plants: ["conifer"] } },
+    model: { url: "/models/maiasaura.glb", clip: "Idle" },
+  },
+  {
+    id: "einiosaurus",
+    name: {
+      ja: "エイニオサウルス",
+      en: "Einiosaurus",
+      scientific: "Einiosaurus procurvicornis",
+      meaning: { text: "「バイソンのトカゲ」という意味。種の名前の procurvicornis は「前へ曲がった角」。", sources: ["nhmEiniosaurus"] },
+    },
+    summary: "鼻の上に、前へ下へ曲がった角を持つ、草食の角竜。えりかざりに長いトゲが2本ある。",
+    diet: "herbivore",
+    // 化石の出る高さは、約7,524万年前の火山灰の層より上で、約7,443万年前の火山灰の層より下
+    eraMa: { min: 74.4, max: 75.2, sources: ["rogers2024"] },
+    habitat: "twoMedicine",
+    // 体長 4.5m・体重 1.3トンは Paul 2010（本のページは見ておらず、Wikipedia の引用。sources.ts のコメント）。博物館は 6m
+    lengthM: { min: 4.5, max: 6, sources: ["paul2010", "nhmEiniosaurus"] },
+    weightT: { min: 1.3, max: 1.3, sources: ["paul2010"] },
+    food: [{ text: "植物を食べた。", sources: ["nhmEiniosaurus"] }],
+    known: [
+      {
+        text: "1995年に名前が付けられた。頭の骨3つと、たくさんの骨が、2か所のボーンベッドから見つかっている。",
+        sources: ["sampson1995"],
+      },
+      {
+        text: "少なくとも15頭が見つかっていて、2か所のボーンベッドは、どちらもエイニオサウルスの骨ばかり。トゥー・メディスン層でいちばんよく見つかる角竜の1つ。",
+        sources: ["wilsonScannella2021"],
+      },
+      { text: "鼻の上の大きな角は、下へ曲がっている。", sources: ["nhmEiniosaurus"] },
+      {
+        text: "若い個体の頭の骨から、えりかざりが先に大人の大きさになり、顔と鼻の角はそのあとで育ったと分かった。",
+        sources: ["wilsonScannella2021"],
+      },
+    ],
+    debated: [
+      {
+        text: "えりかざりや角は何のためにあったか。名前を付けた研究は、オスとメスの関係（相手を選ぶ・争う）で進化した飾りだろうと考えた。角竜46種を比べた研究では、「ほかの種と見分けるため」という考えは支持されなかった。",
+        sources: ["sampson1995", "knapp2018"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "どうやって寝ていたか。オスとメスの見分け方。", sources: [] },
+    ],
+    dinova: [
+      { text: "体の色は想像。乾いた土地の色に合わせて茶色にし、おなかは淡くした。", sources: [] },
+      {
+        text: "えりかざりのオレンジも想像。えりかざりは仲間への合図に使ったと考える研究者が多いので、目立つ色にした。",
+        sources: ["sampson1995", "knapp2018"],
+      },
+      { text: "前足は肩の真下に手がつく形にした。", sources: [] },
+      { text: "寝るときは、足を体の下に折りたたんでしゃがむ。寝方は分からないので、近い仲間の鳥やワニに合わせた。", sources: [] },
+    ],
+    // 何を食べたかは分かっていないので、同じ地層で確かめた植物（針葉樹）を目安にした
+    needs: { food: { plants: ["conifer"] } },
+    model: { url: "/models/einiosaurus.glb", clip: "Idle" },
+  },
+  {
     id: "pteranodon",
     name: {
       ja: "プテラノドン",

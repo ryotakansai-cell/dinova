@@ -9,30 +9,48 @@
 import { DIG, DIG_COST, SPECIES_ECONOMY } from "../data/economy";
 import { SPECIES, type SpeciesId } from "../dinos";
 import { SPECIES_IDS } from "./save";
-import { HABITATS } from "../data/habitats";
+import { HABITATS, type HabitatId } from "../data/habitats";
+import { findSpecies } from "../data/species";
 import { era } from "../zukan/html";
 
 export type DigTool = "brush" | "pick";
 export type DigCell = { layers: number; bone: boolean; state: "buried" | "found" | "cracked" };
 export type DigResult = { species: SpeciesId; found: number; cracked: number };
 
-// 発掘で出る種を、出やすさ（digWeight）で選ぶ
-function pickSpecies(rand: () => number): SpeciesId {
-  let r = rand();
-  for (const id of SPECIES_IDS) {
+// 発掘場。地層ごとに1つ。掘れるのは、その地層から化石が出る種だけ（図鑑の habitat で決まる）。
+// 1つの発掘場から全部の種が出ると、「ヘル・クリーク層からマイアサウラが出た」のような、本当には無いことが起きるため
+export const DIG_SITES: { habitat: HabitatId; scene: string }[] = [
+  { habitat: "hellCreek", scene: "川岸の崖" },
+  // トゥー・メディスン層の化石は、草木の少ない、けずられた丘（バッドランド）から出る
+  { habitat: "twoMedicine", scene: "草木の少ない丘の斜面" },
+];
+
+// その地層から出る種
+export function siteSpecies(habitat: HabitatId): SpeciesId[] {
+  return SPECIES_IDS.filter((id) => findSpecies(id)?.habitat === habitat);
+}
+
+// 発掘で出る種を、出やすさ（digWeight。同じ地層の種の中での割合）で選ぶ
+function pickSpecies(habitat: HabitatId, rand: () => number): SpeciesId {
+  const ids = siteSpecies(habitat);
+  const total = ids.reduce((n, id) => n + SPECIES_ECONOMY[id].digWeight, 0);
+  let r = rand() * total;
+  for (const id of ids) {
     r -= SPECIES_ECONOMY[id].digWeight;
     if (r < 0) return id;
   }
-  return SPECIES_IDS[0];
+  return ids[0];
 }
 
 export class DigGame {
   readonly species: SpeciesId;
+  readonly habitat: HabitatId;
   readonly cells: DigCell[];
   energy: number = DIG.energy;
 
-  constructor(rand: () => number = Math.random) {
-    this.species = pickSpecies(rand);
+  constructor(rand: () => number = Math.random, habitat: HabitatId = "hellCreek") {
+    this.habitat = habitat;
+    this.species = pickSpecies(habitat, rand);
     this.cells = Array.from({ length: DIG.cols * DIG.rows }, () => ({ layers: DIG.layers, bone: false, state: "buried" as const }));
     // 骨を、となり合うマスへ広げながら埋める（すでに埋めたマスのどれかの、空いているとなりを選ぶ）
     const count = DIG.bones.min + Math.floor(rand() * (DIG.bones.max - DIG.bones.min + 1));
@@ -128,27 +146,35 @@ export function createDigPanel(opts: DigOptions): { open(): void; readonly game:
   });
 
   function header(): string {
-    return `<header class="cp-head"><h2>⛏ 発掘場</h2><button type="button" class="cp-close" aria-label="閉じる">✕</button></header>`;
+    const where = game ? `（${HABITATS[game.habitat].name}）` : "";
+    return `<header class="cp-head"><h2>⛏ 発掘場${where}</h2><button type="button" class="cp-close" aria-label="閉じる">✕</button></header>`;
   }
 
   function renderStart() {
     const can = opts.money() >= DIG_COST;
+    const sites = DIG_SITES.map((s) => {
+      const h = HABITATS[s.habitat];
+      return `<li class="dig-site"><p>${s.scene}に、<b>${h.name}</b>（${era(h.eraMa)}の地層）が見えている。</p>
+        <button type="button" class="cp-primary" data-site="${s.habitat}" ${can ? "" : "disabled"}>ここを掘る（💰${DIG_COST}）</button></li>`;
+    }).join("");
     dialog.innerHTML = `${header()}
-      <p>川岸の崖に、<b>${HABITATS.hellCreek.name}</b>（${era(HABITATS.hellCreek.eraMa)}の地層）が見えている。恐竜の骨のかけらが眠っているかもしれない。</p>
+      <p>恐竜の骨のかけらが眠っているかもしれない。どこを掘る？</p>
+      <ul class="dig-sites">${sites}</ul>
       <ul class="dig-rules">
         <li>🖌 <b>ブラシ</b>: 土を1層ずつ。骨を割らない</li>
         <li>⛏ <b>つるはし</b>: 2層まとめて掘れる。でも骨のすぐ上で使うと、<b>骨が割れる</b></li>
         <li>骨がうっすら見えてきたら、ブラシに持ちかえよう。同じ恐竜の骨は、近くにまとまっていることが多い</li>
       </ul>
-      <p class="cp-actions"><button type="button" class="cp-primary" ${can ? "" : "disabled"}>発掘を始める（💰${DIG_COST}）</button></p>
       ${can ? "" : `<p class="cp-warn">お金が足りない。恐竜を区画に置くと、少しずつお金が入る</p>`}`;
-    dialog.querySelector<HTMLButtonElement>(".cp-primary")!.onclick = () => {
-      if (!opts.pay(DIG_COST)) return;
-      game = new DigGame();
-      startedAt = performance.now();
-      message = "どこを掘る？";
-      renderGame();
-    };
+    for (const b of dialog.querySelectorAll<HTMLButtonElement>("[data-site]")) {
+      b.onclick = () => {
+        if (!opts.pay(DIG_COST)) return;
+        game = new DigGame(Math.random, b.dataset.site as HabitatId);
+        startedAt = performance.now();
+        message = "どこを掘る？";
+        renderGame();
+      };
+    }
     bindClose();
   }
 

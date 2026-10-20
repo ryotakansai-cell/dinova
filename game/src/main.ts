@@ -128,8 +128,16 @@ ${FLYER_SPECIES.pteranodon.name}: ${flyers.length}（空）` : "") +
 // 位置は地図の真ん中のマス（mid）から数える。地図の広さ（GRID）を変えても真ん中に残り、
 // 池（water.ts。真ん中からの m で決めている）とも重なり方が変わらないように
 const mid = GRID / 2;
-addRect(mid - 10, mid - 6, mid - 3, mid + 1);
-addRect(mid + 1, mid - 7, mid + 9, mid + 3);
+// 最初のパークの区画。ここで先に柵を置くのは、下の植物（createFlora）が区画の中と柵のそばを避けて生えるようにするため
+function addFreeRects() {
+  addRect(mid - 10, mid - 6, mid - 3, mid + 1);
+  addRect(mid + 1, mid - 7, mid + 9, mid + 3);
+  // トゥー・メディスン層の2種。生きていた時代が約270万年はなれているので、別々の区画にする。
+  // どちらの区画にも池が入るようにした（水を飲みに行けるように）
+  addRect(mid - 8, mid + 5, mid + 1, mid + 11);
+  addRect(mid + 5, mid + 6, mid + 13, mid + 12);
+}
+addFreeRects();
 fences.updateRegions();
 const flora = createFlora((x, z) => {
   // 区画の中か、そのまわり1マス以内（柵のそば）なら置かない
@@ -152,14 +160,17 @@ function clearAroundFence(key: EdgeKey) {
 for (const key of fences.edges) clearAroundFence(key);
 // 「自由に作る」の最初のパーク。経営モードでは使わず、保存した柵と恐竜を組み立てる（craft/craft.ts）
 function buildFreeLayout() {
-  addRect(mid - 10, mid - 6, mid - 3, mid + 1);
-  addRect(mid + 1, mid - 7, mid + 9, mid + 3);
+  addFreeRects();
   fences.updateRegions();
   spawn("triceratops", mid - 7, mid - 3);
   spawn("triceratops", mid - 5, mid - 1);
   // エドモントサウルスは、トリケラトプスと同じ区画に入れる（同じ時代・同じ場所にすんでいた草食の恐竜どうし）
   spawn("edmontosaurus", mid - 9, mid - 4);
   spawn("trex", mid + 5, mid - 2);
+  // マイアサウラは巣の集団をつくったと考えられているので2頭
+  spawn("maiasaura", mid - 6, mid + 6);
+  spawn("maiasaura", mid - 4, mid + 9);
+  spawn("einiosaurus", mid + 7, mid + 8);
   // 空を飛ぶプテラノドンも1頭。空にも生き物がいると分かるように（ボタンで何頭でも足せる）
   spawnFlyer("pteranodon", 0, 10);
 }

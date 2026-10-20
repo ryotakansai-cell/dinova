@@ -314,6 +314,101 @@ export const SOURCES = {
     url: "https://www.floridamuseum.ufl.edu/fossilproject/blog/featured-fossil-triceratops-vs-tyrannosaurus",
   },
 
+  // --- トゥー・メディスン層・マイアサウラ・エイニオサウルス（2026-10-21 に Crossref で題名・著者・年を、
+  // Crossref・OpenAlex の要旨か本文で中身を確かめた。Paul 2010 だけは例外。下のコメント）
+  rogers2024: {
+    label: "Rogers ら 2024",
+    title: "Updating the Upper Cretaceous (Campanian) Two Medicine Formation of Montana: Lithostratigraphic revisions, new CA-ID-TIMS U-Pb ages, and a calibrated framework for dinosaur occurrences",
+    where: "Geological Society of America Bulletin",
+    url: "https://doi.org/10.1130/b37498.1",
+  },
+  rogers1990: {
+    label: "Rogers 1990",
+    title: "Taphonomy of three dinosaur bone beds in the Upper Cretaceous Two Medicine Formation of northwestern Montana: evidence for drought-related mortality",
+    where: "PALAIOS",
+    url: "https://doi.org/10.2307/3514834",
+  },
+  chinGill1996: {
+    label: "Chin & Gill 1996",
+    title: "Dinosaurs, dung beetles, and conifers: participants in a Cretaceous food web",
+    where: "PALAIOS",
+    url: "https://doi.org/10.2307/3515235",
+  },
+  chin2007: {
+    label: "Chin 2007",
+    title: "The paleobiological implications of herbivorous dinosaur coprolites from the Upper Cretaceous Two Medicine Formation of Montana: why eat wood?",
+    where: "PALAIOS",
+    url: "https://doi.org/10.2110/palo.2006.p06-087r",
+  },
+  nhmMaiasaura: {
+    label: "ロンドン自然史博物館（マイアサウラ）",
+    title: "Maiasaura（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/maiasaura.html",
+  },
+  nhmGoodParents: {
+    label: "ロンドン自然史博物館（恐竜の子育て）",
+    title: "Were dinosaurs good parents?",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/were-dinosaurs-good-parents.html",
+  },
+  hornerMakela1979: {
+    label: "Horner & Makela 1979",
+    title: "Nest of juveniles provides evidence of family structure among dinosaurs",
+    where: "Nature",
+    url: "https://doi.org/10.1038/282296a0",
+  },
+  woodward2015: {
+    label: "Woodward ら 2015",
+    title: "Maiasaura, a model organism for extinct vertebrate population biology: a large sample statistical assessment of growth dynamics and survivorship",
+    where: "Paleobiology",
+    url: "https://doi.org/10.1017/pab.2015.19",
+  },
+  mcfeeters2021: {
+    label: "McFeeters ら 2021",
+    title: "Ontogeny and variation in the skull roof and braincase of Maiasaura peeblesorum from the Two Medicine Formation of Montana, U.S.A.",
+    where: "Acta Palaeontologica Polonica",
+    url: "https://doi.org/10.4202/app.00698.2019",
+  },
+  bert2025: {
+    label: "Bert ら 2025",
+    title: "Neonatal state and degree of necessity for parental care in Maiasaura based on inferred neonatal metabolic rates",
+    where: "Scientific Reports",
+    url: "https://doi.org/10.1038/s41598-025-06282-5",
+  },
+  nhmEiniosaurus: {
+    label: "ロンドン自然史博物館（エイニオサウルス）",
+    title: "Einiosaurus（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/einiosaurus.html",
+  },
+  sampson1995: {
+    label: "Sampson 1995",
+    title: "Two new horned dinosaurs from the Upper Cretaceous Two Medicine Formation of Montana; with a phylogenetic analysis of the Centrosaurinae (Ornithischia: Ceratopsidae)",
+    where: "Journal of Vertebrate Paleontology",
+    url: "https://doi.org/10.1080/02724634.1995.10011259",
+  },
+  wilsonScannella2021: {
+    label: "Wilson & Scannella 2021",
+    title: "Comparative cranial osteology of subadult eucentrosauran ceratopsid dinosaurs from the Two Medicine Formation, Montana, indicates sequence of ornamentation development and complex supraorbital ontogenetic change",
+    where: "Acta Palaeontologica Polonica",
+    url: "https://doi.org/10.4202/app.00797.2020",
+  },
+  knapp2018: {
+    label: "Knapp ら 2018",
+    title: "Patterns of divergence in the morphology of ceratopsian dinosaurs: sympatry is not a driver of ornament evolution",
+    where: "Proceedings of the Royal Society B",
+    url: "https://doi.org/10.1098/rspb.2018.0312",
+  },
+  // 本（図鑑）。ISBN で本があることは確かめたが、エイニオサウルスの体長 4.5m・体重 1.3トンは
+  // Wikipedia に引用された値で、本のページは見ていない（孫引き）
+  paul2010: {
+    label: "Paul 2010",
+    title: "The Princeton Field Guide to Dinosaurs（ISBN 9780691137209）",
+    where: "Princeton University Press",
+    url: "https://openlibrary.org/isbn/9780691137209",
+  },
+
   // --- 復元の話（どの恐竜にも当てはまる）
   allentoft2012: {
     label: "Allentoft ら 2012",

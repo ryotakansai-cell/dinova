@@ -49,12 +49,16 @@ const FOG = { near: 40, far: 190 };
 //   トリケラトプス: 体長 8.0m・幅 2.24m（±1.12）→ 太さ 1.12m ＝ 0.14、線分は ±(4.0 − 1.12) ＝ ±0.36
 //   ティラノ: 体長 12.0m・幅 3.1m（足を開いた所。胴はもっと細い）→ 太さ 1.2m ＝ 0.1、線分は ±0.4
 //   エドモントサウルス: 体長 11.0m・幅 2.6m（後ろ足の外側。胴は 1.5〜2.2m）→ 太さ 1.1m ＝ 0.1、線分は ±0.4
+//   マイアサウラ: GLB の幅 ±0.097・高さ 0.332 → 太さ 0.1、線分は ±0.4
+//   エイニオサウルス: GLB の幅 ±0.13（後ろ足の外側）・高さ 0.489（えりかざりのトゲの先）→ 太さ 0.13、線分は ±0.37
 // height は体の高さ（体長に対する割合。トリケラトプス 3.41m ÷ 8m、ティラノ 5.17m ÷ 12m、エドモントサウルス 0.406（GLB の高さ））。
 // うしろから見るカメラが、恐竜の上は越えられるように
 const BODY: Record<SpeciesId, { front: number; back: number; radius: number; height: number }> = {
   triceratops: { front: 0.36, back: 0.36, radius: 0.14, height: 0.43 },
   edmontosaurus: { front: 0.4, back: 0.4, radius: 0.1, height: 0.41 },
   trex: { front: 0.4, back: 0.4, radius: 0.1, height: 0.43 },
+  maiasaura: { front: 0.4, back: 0.4, radius: 0.1, height: 0.33 },
+  einiosaurus: { front: 0.37, back: 0.37, radius: 0.13, height: 0.49 },
 };
 
 type View = "third" | "first";

@@ -6,7 +6,7 @@ import { cellAt, cellCenter, cellKey, type Cell } from "./grid";
 import { heightAt } from "./terrain";
 import { isWaterCell } from "./water";
 
-export type SpeciesId = "triceratops" | "edmontosaurus" | "trex";
+export type SpeciesId = "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus";
 
 type Species = {
   name: string;
@@ -19,6 +19,8 @@ type Species = {
   //   ティラノ: 足の長さ 0.28 × 振り幅 ±18° → 1歩で 0.17、地面についている 0.84秒 → 0.21/秒 × 体長 12m ＝ 2.5m/秒
   //   エドモントサウルス: 足先を地面についている 1.66秒で 0.14 動かす（hadrosaur_motions.py。足先の位置から関節の角度を
   //   計算するので、この速さなら足はすべらない）→ 0.084/秒 × 体長 11m ＝ 0.92m/秒
+  //   マイアサウラ・エイニオサウルス: エドモントサウルスと同じ動きの数式（歩幅だけ体に合わせた）→ 0.0908/秒 × 9m ＝ 0.82m/秒、
+  //   0.1395/秒 × 5m ＝ 0.70m/秒（tools/blender/species/maiasaura.py・einiosaurus.py が出す値）
   speed: number;
   restClips: string[]; // 着いたあとに、どれかをしばらく再生する
   // 水を飲むときの動き。トリケラトプスは食べる動き（頭を地面の近くまで下げる）を使い回す。
@@ -35,6 +37,14 @@ export const SPECIES: Record<SpeciesId, Species> = {
     name: "エドモントサウルス", url: "/models/edmontosaurus.glb", length: 11, speed: 0.92, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Drink",
   },
   trex: { name: "ティラノサウルス", url: "/models/trex.glb", length: 12, speed: 2.5, restClips: ["Idle"], drinkClip: "Drink" },
+  // トゥー・メディスン層の2種（docs/two-medicine.md）。体長 9m はロンドン自然史博物館の値
+  maiasaura: {
+    name: "マイアサウラ", url: "/models/maiasaura.glb", length: 9, speed: 0.82, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Drink",
+  },
+  // 体長 5m: Paul 2010 の 4.5m と、ロンドン自然史博物館の 6m の間
+  einiosaurus: {
+    name: "エイニオサウルス", url: "/models/einiosaurus.glb", length: 5, speed: 0.7, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Drink",
+  },
 };
 
 // 種の一覧（並べる順番）。ボタンや保存など、全部の種をくり返す所はこれを使う

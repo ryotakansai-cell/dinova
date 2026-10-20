@@ -27,8 +27,12 @@ export const DIG = {
 } as const;
 
 type SpeciesEconomy = {
-  // 発掘で出る割合（全部の種で足して 1 にする）。ヘル・クリーク層で見つかった骨格の数の調べ（Horner ら 2011、モンタナ州。
-  // 地層全体でトリケラトプス 72体・ティラノ 44体・エドモントサウルス 36体）を、この3種の中の割合にした（2026-10-19）
+  // 発掘で出る割合。発掘場は地層ごと（craft/dig.ts）なので、同じ地層の種の中で足して 1 にする。
+  // ヘル・クリーク層: 見つかった骨格の数の調べ（Horner ら 2011、モンタナ州。地層全体でトリケラトプス 72体・ティラノ 44体・
+  // エドモントサウルス 36体）を、この3種の中の割合にした（2026-10-19）。
+  // トゥー・メディスン層: 骨格の数を同じように数えた調べは見つけていないので仮。マイアサウラはボーンベッドから大量に見つかり
+  // （骨の年輪の研究だけで、すねの骨 50本。Woodward ら 2015）、エイニオサウルスは少なくとも 15頭（Wilson & Scannella 2021）なので、
+  // マイアサウラを多めにした（2026-10-21）
   digWeight: number;
   // 研究が終わるのに要る化石（骨のかけら）の数。研究が終わると図鑑が読めて、復元できる
   research: number;
@@ -44,6 +48,10 @@ export const SPECIES_ECONOMY: Record<SpeciesId, SpeciesEconomy> = {
   // 体の大きさはティラノと同じくらいだが、草食なので柵の心配が少なく、値段と収入はトリケラトプスとティラノの間にした（仮）
   edmontosaurus: { digWeight: 0.24, research: 7, restoreCost: 1500, restoreSec: 35, income: 40 },
   trex: { digWeight: 0.29, research: 8, restoreCost: 2500, restoreSec: 45, income: 60 },
+  // トゥー・メディスン層。体長 9m の草食なので、エドモントサウルス（11m）より少し安くした（仮）
+  maiasaura: { digWeight: 0.6, research: 7, restoreCost: 1300, restoreSec: 33, income: 35 },
+  // 体長 5m の草食。いちばん小さいので、いちばん安くした（仮）
+  einiosaurus: { digWeight: 0.4, research: 6, restoreCost: 900, restoreSec: 25, income: 25 },
 };
 
 // 仮の収入。来場者とお金（「進める順番」の3）を作ったら、来場者が払う入場料に置き換える

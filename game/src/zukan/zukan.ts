@@ -101,19 +101,20 @@ function periodSections(): string {
 function companionsHtml(s: SpeciesInfo): string {
   const h = HABITATS[s.habitat];
   const mates = companionsOf(s.id);
-  const others = SPECIES_INFO.filter((o) => o.id !== s.id && o.habitat !== s.habitat);
+  // 同じ地層でも、年代がはなれていれば「一緒に暮らしていない」に入る（together.ts）。一緒に暮らしていた種は文が undefined になる
+  const others = SPECIES_INFO.filter((o) => o.id !== s.id);
   const notTogether = others.map((o) => notTogetherText(s.id, o.id)).filter((t): t is string => !!t);
   return `
     <section class="zk-sec zk-mates">
       <h3>同じ時代・同じ場所の仲間</h3>
       <p class="zk-note">${esc(h.name)}（${esc(epochLabel(h.eraMa))}、${esc(era(h.eraMa))}）から化石が見つかる生き物。
-        図鑑では、同じ地層の恐竜を「一緒に暮らしていた仲間」としている。${sourceLinks(h.eraMa.sources)}</p>
+        図鑑では、同じ地層の恐竜を「一緒に暮らしていた仲間」としている。ただし、同じ地層でも生きていた時代がはなれている種は入れない。${sourceLinks(h.eraMa.sources)}</p>
       ${
         mates.length
           ? `<ul class="zk-mate-list">${mates
               .map((m) => `<li><button type="button" class="zk-mate" data-id="${esc(m.id)}">${isLocked(m.id) ? "？？？" : esc(m.name.ja)} →</button></li>`)
               .join("")}</ul>`
-          : `<p class="zk-empty">図鑑にはまだ、同じ地層の生き物がいない。</p>`
+          : `<p class="zk-empty">図鑑にはまだ、同じ時代・同じ地層の生き物がいない。</p>`
       }
       ${mates
         .map((m) => {

@@ -147,8 +147,8 @@ eraMa: Range;                                      // 地層がたまった年�
 encounters?: { species: string[]; facts: Fact[] }[]; // 同じ地層の種が出会っていた証拠
 
 // together.ts
-livedTogether(a, b)  // { together: true, habitat } | { together: false, reason: "differentTime", gapMyr } | { together: false, reason: "differentPlace" }
-companionsOf(id)     // 同じ地層の種
+livedTogether(a, b)  // { together: true, habitat } | { together: false, reason: "differentTime", gapMyr, sameHabitat } | { together: false, reason: "differentPlace" }
+companionsOf(id)     // 同じ地層で、年代も重なる種（2026-10-21 から。docs/two-medicine.md）
 encounterFacts(a, b) // 出会っていた証拠
 notTogetherText(a, b) // 「本当は一緒に暮らしていない」の文（一緒なら undefined）
 mixedWarnings(ids)   // 区画1つにいる種の id の一覧 → 一緒に暮らしていない組み合わせの文を全部
@@ -160,6 +160,8 @@ mixedWarnings(ids)   // 区画1つにいる種の id の一覧 → 一緒に暮�
 - 「一緒に暮らしていた」は同じ地層かどうかで決める。地層にも百万年以上の幅があり（ヘル・クリーク層は約170万年）、
   厳密に同じ年に生きていたとは限らないが、図鑑とゲームではこの単位にした。地層がちがっても年代が重なる組み合わせは
   「時代は重なるが、地層がちがう。一緒に暮らしていた証拠は無い」とし、「出会っていない」とは言い切らない
+  - **2026-10-21 に直した**: 同じ地層でも、種の年代（eraMa）が重ならなければ仲間にしない。トゥー・メディスン層（約800万年）の
+    マイアサウラとエイニオサウルスは、見つかる高さから約270万年はなれていると分かったため（Rogers ら 2024。`docs/two-medicine.md`）
 - 今は2種とも同じ地層なので、「一緒に暮らしていない」の文は画面に出ない。ちがう地層の種を一時的にデータに足して、
   文が正しく作られることを確かめた（下の「確かめた結果」）
 

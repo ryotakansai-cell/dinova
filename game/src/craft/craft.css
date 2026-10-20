@@ -90,6 +90,22 @@
   margin: 6px 0;
   padding-left: 20px;
 }
+/* 発掘場（地層）を選ぶ一覧。地層の説明と「ここを掘る」を1つの枠にまとめる */
+.dig-sites {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.dig-site {
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.dig-site p {
+  margin: 0 0 6px;
+}
 .dig-bar {
   display: flex;
   align-items: center;
