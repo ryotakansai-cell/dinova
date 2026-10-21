@@ -11,18 +11,20 @@ import { createToolbar, isDinoTool, setStatus, type Tool } from "./ui";
 import { createWater, isWaterCell } from "./water";
 import { createZukan } from "./zukan/zukan";
 import { createCredits } from "./credits";
-import { fitShadowToMap } from "./shadow";
+import { fitShadowToView } from "./shadow";
+import { createQuality } from "./quality";
 import { createDaytime } from "./daytime";
 import { createCraft, type Craft } from "./craft/craft";
 import { createClock } from "./clock";
 import { createWalk } from "./walk";
 
 // --- 描画の準備
+// 画面の細かさ（setPixelRatio）は、下で作る画質の自動調整（quality.ts）が決める
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// 影のふちのぼかし方は three.js の初期値（PCF）のまま。前は PCFSoftShadowMap を指定していたが、three.js 0.186 では無くなっていて、
+// 指定しても PCF に置き換わり、警告が出るだけだった（node_modules/three の WebGLShadowMap.js）
 document.getElementById("app")!.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -47,12 +49,18 @@ scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 2.4);
 sun.position.set(60, 100, 40);
 sun.castShadow = true;
-// 影の絵の細かさ。地図を 256m 四方に広げると、影の範囲が広がって1画素が 7.8cm → 17cm になり、近くで見ると柵の影がにじんだ。
-// PC は 4096（約9cm）にする。スマホは画面が小さく粗さが目立ちにくいのと、GPU のメモリ（4096 だと 64MB）を食うので 2048 のまま
-const shadowSize = matchMedia("(pointer: coarse)").matches ? 2048 : 4096;
-sun.shadow.mapSize.set(shadowSize, shadowSize);
-// 影を描く範囲は地図全体（地面の低い所 −6m 〜 木のてっぺん 32m まで）。太陽から斜めに見た形に合わせる（shadow.ts）
-fitShadowToMap(sun, HALF, -6, 32);
+// 影の絵の細かさ（画素数）は、画質の自動調整（quality.ts）が決める（PC は 4096 から始める）。
+// 影を描く範囲は、カメラに映っている所に毎フレーム合わせる（下の毎フレームの処理。shadow.ts）。
+// 前は地図全体にしていたので、地図を広げるほど影がにじんだ（docs/performance.md）
+const quality = createQuality(renderer, sun);
+// 影を落とす・受ける物の高さの範囲（地面の低い所 −6m 〜 木のてっぺん 32m）
+const SHADOW_MIN_Y = -6;
+const SHADOW_MAX_Y = 32;
+// 影を描く距離（m）。見下ろしているときは、見ている所までの距離の2倍（画面の奥の端あたりまで）。
+// 寄るほど範囲が狭くなり、影が細かくなる。歩くモードは目の高さから遠くまで見えるので、決まった距離にする
+function shadowDistance(): number {
+  return walk.active ? 120 : Math.max(90, 2 * camera.position.distanceTo(controls.target));
+}
 // 影の深さを少しずらす。ずらさないと、葉が自分の影を細かい縞のように落とし（shadow acne）、カメラを動かすとちらついた
 sun.shadow.bias = -0.0005;
 scene.add(sun);
@@ -263,11 +271,8 @@ selectTool("view");
 const walk = createWalk({ camera, controls, scene, fences, dinos, flora, onPickDino: (d) => zukan.open(d.species) });
 
 // ゲームの時計（clock.ts）と、時刻で変わる光と空（daytime.ts）。時間帯のボタンと、時間を止めるボタンは道具の列のすぐあとに置く
-// 太陽の向きが変わると、太陽から見た地図の形も変わるので、影の範囲をそのたびに合わせ直す（8つの角を測るだけなので軽い。docs/daytime.md に実測）
 const gameClock = createClock();
-const daytime = createDaytime({
-  scene, sun, hemi, water: water.material, clock: gameClock, onSunMove: () => fitShadowToMap(sun, HALF, -6, 32),
-});
+const daytime = createDaytime({ scene, sun, hemi, water: water.material, clock: gameClock });
 
 // 図鑑。道具の列のあとに作る（「図鑑」のボタンを列の最後に足すため）
 const zukan = createZukan();
@@ -275,7 +280,7 @@ const zukan = createZukan();
 createCredits();
 
 craft = createCraft({
-  scene, fences, dinos, flora, zukan, spawn, selectTool, buildFreeLayout, clear: clearWorld,
+  scene, fences, dinos, flora, zukan, quality, spawn, selectTool, buildFreeLayout, clear: clearWorld,
   addFence(key) {
     fences.add(key);
     clearAroundFence(key);
@@ -463,6 +468,8 @@ renderer.setAnimationLoop(() => {
   flora.update(camera);
   water.update(clock.elapsedTime);
   daytime.update();
+  // 太陽とカメラを動かしたあとで、影の範囲を合わせる
+  fitShadowToView(sun, camera, HALF, SHADOW_MIN_Y, SHADOW_MAX_Y, shadowDistance());
   craft!.update(dt);
   statusTimer -= dt;
   if (statusTimer <= 0) {
@@ -470,7 +477,8 @@ renderer.setAnimationLoop(() => {
     statusTimer = 0.5;
   }
   renderer.render(scene, camera);
+  quality.update();
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk } });
+Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk, quality } });

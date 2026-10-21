@@ -24,10 +24,16 @@ npm run deploy   # ビルドして Cloudflare に送る（https://dinova.sukinot
 | `src/terrain.ts` | 丘のある地形（高さの数式と、地面のメッシュ・色） |
 | `src/water.ts` | 川と池（地形のくぼみ・水面・水のマス・岸の湿り気）。くわしくは `docs/water.md` |
 | `src/flora.ts` | 白亜紀の植物（針葉樹・シダ・ソテツ・岩）。葉の絵を canvas で描いて板に貼り、近い・遠いで形を変える。柵のまわりを片付ける（詳しくは `docs/plants.md`。ちらつきの直しは `docs/field.md`） |
-| `src/shadow.ts` | 太陽の影を描く範囲を、地図全体がちょうど入る大きさに合わせる（`docs/field.md`） |
+| `src/shadow.ts` | 太陽の影を描く範囲を、カメラに映っている所に毎フレーム合わせる（`docs/performance.md`） |
+| `src/quality.ts` | 画質の自動調整（重いときだけ影と画面の細かさを下げる）と、重さの表示（URL に `?fps`）。`docs/performance.md` |
 | `public/models/` | 恐竜の GLB（`models/trellis2/` の動き付きの版をコピーしたもの） |
 
 恐竜のモデルを作り直したら、`public/models/` にコピーし直す。
+
+## 重さを確かめる
+
+URL の最後に `?fps` を付けて開くと（例: `https://dinova.sukinote.com/?fps`）、左下に FPS・1フレームの時間・今の画質・描画命令の回数が出る。
+ほかのパソコンで重いと感じたら、これを見て数字を記録する。測り方と今までの結果は `docs/performance.md`
 
 ## 公開（Cloudflare Workers）
 

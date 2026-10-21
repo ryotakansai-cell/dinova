@@ -3,8 +3,8 @@ import type { Clock } from "./clock";
 
 // 時間帯（朝・昼・夕・夜）。光の色と強さ・空・霧・水面を、ゲームの時計（clock.ts）の時刻から決める。
 // 太陽の光（DirectionalLight）と半球の光は main.ts で作ったものを受け取り、ここでは向き・色・強さだけを変える。
-// 太陽の影の範囲（shadow.camera の left/right など）は、ここでは決めない。太陽を動かしたら onSunMove を呼び、
-// main.ts が shadow.ts の fitShadowToMap で地図に合わせ直す（影の範囲は太陽の向きで変わり、古いままだと朝夕に影が切れるため）。
+// 太陽の影の範囲（shadow.camera の left/right など）と、影のずらし方（normalBias）は、ここでは決めない。
+// main.ts が毎フレーム shadow.ts の fitShadowToView で、太陽の向きとカメラに合わせ直す。
 //
 // 見た目は、4つの時間帯の見た目（LOOKS）を「その時刻の目印」にして、目印と目印の間を時刻で混ぜる。
 // 前はボタンで4つを切り替えるだけだった。目印の数字はそのとき画面で見比べて決めたもので、そのまま使う。
@@ -107,7 +107,6 @@ const PHASE_FROM: [Phase, number][] = [
 ];
 const NEXT: Record<Phase, Phase> = { morning: "day", day: "evening", evening: "night", night: "morning" };
 const NAMES: Record<Phase, string> = { morning: "朝", day: "昼", evening: "夕", night: "夜" };
-const NORMAL_BIAS = 0.1; // m
 // 太陽と月が入れ替わる途中で、光をいちばん弱めるときの割合（docs/daytime.md に、画面で見比べた結果）
 const SWAP_DIP = 0.4;
 
@@ -117,8 +116,6 @@ type Parts = {
   hemi: THREE.HemisphereLight;
   water: THREE.MeshStandardMaterial;
   clock: Clock;
-  // 太陽の向きを変えたあとに呼ぶ（影の範囲を合わせ直すため）
-  onSunMove?: () => void;
 };
 
 // 光と色の値。目印の見た目を、混ぜやすい形（向きはベクトル、色は THREE.Color）にしたもの
@@ -185,22 +182,13 @@ export function createDaytime(parts: Parts) {
   const fog = scene.fog as THREE.Fog;
   const background = new THREE.Color();
   scene.background = background;
-  // 朝夕の低い日は地面に斜めに当たるので、地面が自分の影を落として縞模様（シャドウアクネ）になった。
-  // 影を調べる位置を面の向きへ少しずらして防ぐ（影の地図の1マスは約8cm。それより小さいずらし方では消えなかった）
-  sun.shadow.normalBias = NORMAL_BIAS;
 
   const dir = new THREE.Vector3();
-  const lastDir = new THREE.Vector3();
   // 時刻から決めた値を、光・空・霧・水に入れる
   function apply(hours: number) {
     const { from, to, s, dim } = between(hours);
     dir.copy(from.dir).lerp(to.dir, s).normalize();
-    // 太陽が動いたときだけ影の範囲を合わせ直す（止めている間は毎フレーム呼ばなくてよい）
-    if (!dir.equals(lastDir)) {
-      sun.position.copy(sun.target.position).addScaledVector(dir, distance);
-      parts.onSunMove?.();
-      lastDir.copy(dir);
-    }
+    sun.position.copy(sun.target.position).addScaledVector(dir, distance);
     sun.color.copy(from.sunColor).lerp(to.sunColor, s);
     sun.intensity = THREE.MathUtils.lerp(from.sunIntensity, to.sunIntensity, s) * dim;
     hemi.color.copy(from.skyColor).lerp(to.skyColor, s);

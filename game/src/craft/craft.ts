@@ -8,6 +8,7 @@ import { FENCE_COST, FENCE_REFUND, INCOME, SPECIES_ECONOMY } from "../data/econo
 import { SPECIES, type Dino, type SpeciesId } from "../dinos";
 import type { FenceSystem } from "../fences";
 import type { Flora } from "../flora";
+import type { Quality } from "../quality";
 import { isDinoTool, setHintExtra, setToolsVisible, type Tool } from "../ui";
 import type { Zukan } from "../zukan/zukan";
 import { createDigPanel, type DigResult } from "./dig";
@@ -24,6 +25,7 @@ export type World = {
   dinos: Dino[];
   flora: Flora;
   zukan: Zukan;
+  quality: Quality; // 画質の自動調整（メニューで「自動」と「いつも最高」を切り替える）
   addFence(key: string): void; // 柵を置いて、まわりの植物を取り除く（区画の数え直しはしない）
   spawn(species: SpeciesId, i: number, j: number): Promise<void>;
   clear(): void; // 柵と恐竜を全部片づける
@@ -234,6 +236,13 @@ export function createCraft(world: World) {
             }`
           : ""
       }
+      <h3>画質</h3>
+      <div class="menu-modes">
+        <button type="button" data-quality="auto" aria-pressed="${world.quality.auto}"><b>自動</b>
+          <small>重いときだけ、影と画面の細かさを下げる（今は「${world.quality.name}」）</small></button>
+        <button type="button" data-quality="best" aria-pressed="${!world.quality.auto}"><b>いつも最高</b>
+          <small>一番きれいなまま。重いパソコンでは、動きがかくつくことがある</small></button>
+      </div>
       <p class="cp-actions menu-foot"><button type="button" data-credits>クレジット</button></p>`;
     menu.querySelector<HTMLButtonElement>(".cp-close")!.onclick = () => menu.close();
     // スマホの幅では道具の列からクレジットのボタンを隠すので、ここからも開けるようにする（credits.ts の dialog）
@@ -245,6 +254,12 @@ export function createCraft(world: World) {
       b.onclick = () => {
         setMode(b.dataset.mode as Mode);
         menu.close();
+      };
+    }
+    for (const b of menu.querySelectorAll<HTMLButtonElement>("[data-quality]")) {
+      b.onclick = () => {
+        world.quality.setAuto(b.dataset.quality === "auto");
+        openMenu(confirmReset);
       };
     }
     for (const b of menu.querySelectorAll<HTMLButtonElement>("[data-reset]")) {

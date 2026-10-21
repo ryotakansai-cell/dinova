@@ -10,11 +10,64 @@ export type EdgeKey = string;
 export const edgeKey = (dir: "h" | "v", i: number, j: number): EdgeKey => `${dir}:${i}:${j}`;
 
 const FENCE_HEIGHT = 3.5; // トリケラトプスの背中（約3.4m）より少し高く
+const RAILS = [1.2, 2.4, 3.3]; // 横木の高さ（柱の根元から m）
+
+// 同じ形の部品（柱か横木）を、1区間あたり per 個ずつまとめて描くインスタンス描画。
+// 前は1区間を柱2本・横木3本の別々の Mesh で作っていたので、区画4つ（138区間）で Mesh が 690 個になり、
+// 影の分と合わせて1フレームに約1,400回の描画命令を出していた。これが CPU の時間の大半だった（docs/performance.md）。
+// 区間の並びは、消すときに最後の区間を空いた所へ移して詰める（並び順は見た目に関係ないため）
+class Parts {
+  mesh: THREE.InstancedMesh;
+  private geo: THREE.BufferGeometry;
+  private mat: THREE.Material;
+  private per: number; // 1区間あたりの部品の数
+  private group: THREE.Group;
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, per: number, group: THREE.Group) {
+    this.geo = geo;
+    this.mat = mat;
+    this.per = per;
+    this.group = group;
+    this.mesh = this.make(64);
+  }
+  private make(segments: number) {
+    const m = new THREE.InstancedMesh(this.geo, this.mat, segments * this.per);
+    m.castShadow = m.receiveShadow = true;
+    m.count = 0;
+    this.group.add(m);
+    return m;
+  }
+  // k 番目の区間の部品の行列を入れる。入りきらなければ、2倍の大きさで作り直して写す
+  set(k: number, matrices: THREE.Matrix4[]) {
+    if ((k + 1) * this.per > this.mesh.instanceMatrix.count) {
+      const old = this.mesh;
+      this.mesh = this.make(Math.ceil(old.instanceMatrix.count / this.per) * 2);
+      this.mesh.instanceMatrix.array.set(old.instanceMatrix.array);
+      this.group.remove(old);
+      old.dispose();
+    }
+    matrices.forEach((m, n) => this.mesh.setMatrixAt(k * this.per + n, m));
+    this.changed(Math.max(this.mesh.count, (k + 1) * this.per));
+  }
+  // from 番目の区間の部品を to 番目へ写す（消した区間の穴を、最後の区間で埋める）
+  move(from: number, to: number) {
+    const a = this.mesh.instanceMatrix.array;
+    a.copyWithin(to * this.per * 16, from * this.per * 16, (from + 1) * this.per * 16);
+  }
+  changed(count: number) {
+    this.mesh.count = count;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    // 画面の外かどうかの判定に使う範囲を、今の部品から計算し直させる
+    this.mesh.boundingSphere = null;
+    this.mesh.boundingBox = null;
+  }
+}
 
 export class FenceSystem {
   readonly edges = new Set<EdgeKey>();
   readonly group = new THREE.Group();
-  private meshes = new Map<EdgeKey, THREE.Object3D>();
+  // 区間ごとの、部品の並びの中での番号（order[番号] がその区間）
+  private slot = new Map<EdgeKey, number>();
+  private order: EdgeKey[] = [];
   // どのマスがどの区画に入っているか（区画の番号）。柵で囲まれていないマスは入っていない
   regionOf = new Map<string, number>();
   regions: Cell[][] = [];
@@ -30,6 +83,8 @@ export class FenceSystem {
   // 横木は長さ 1 で作り、坂に合わせて区間ごとに伸ばす
   private railGeo = new THREE.BoxGeometry(1, 0.25, 0.15);
   private woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.9 });
+  private posts = new Parts(this.postGeo, this.woodMat, 2, this.group);
+  private rails = new Parts(this.railGeo, this.woodMat, RAILS.length, this.group);
 
   add(key: EdgeKey) {
     if (this.edges.has(key)) return;
@@ -37,41 +92,46 @@ export class FenceSystem {
     const [dir, si, sj] = key.split(":");
     const i = Number(si);
     const j = Number(sj);
-    const seg = new THREE.Group();
     const a = cornerPos(i, j);
     const b = dir === "h" ? cornerPos(i + 1, j) : cornerPos(i, j + 1);
     // 柱の根元の高さ。地形に合わせるので、両端で高さが違う
     const ya = heightAt(a.x, a.z);
     const yb = heightAt(b.x, b.z);
-    seg.position.set(a.x, 0, a.z);
-    // "v" は z の向きに伸びるので、x の向きに作った横木を 90 度回す
-    if (dir === "v") seg.rotation.y = -Math.PI / 2;
-    for (const [x, y] of [[0, ya], [CELL, yb]]) {
-      const post = new THREE.Mesh(this.postGeo, this.woodMat);
-      post.position.set(x, y + FENCE_HEIGHT / 2 - 0.3, 0);
-      seg.add(post);
-    }
+    // 区間の置き方。"v" は z の向きに伸びるので、x の向きに作った横木を 90 度回す
+    const seg = new THREE.Matrix4().compose(
+      new THREE.Vector3(a.x, 0, a.z),
+      new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), dir === "v" ? -Math.PI / 2 : 0),
+      new THREE.Vector3(1, 1, 1),
+    );
+    const post = (x: number, y: number) => seg.clone().multiply(new THREE.Matrix4().makeTranslation(x, y + FENCE_HEIGHT / 2 - 0.3, 0));
     // 横木は、両端の柱の同じ高さどうしを斜めにつなぐ（坂に沿わせる）
-    const tilt = Math.atan2(yb - ya, CELL);
+    const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.atan2(yb - ya, CELL));
     const length = Math.hypot(CELL, yb - ya);
-    for (const off of [1.2, 2.4, 3.3]) {
-      const rail = new THREE.Mesh(this.railGeo, this.woodMat);
-      rail.position.set(CELL / 2, (ya + yb) / 2 + off, 0);
-      rail.rotation.z = tilt;
-      rail.scale.x = length;
-      seg.add(rail);
-    }
-    seg.traverse((o) => (o.castShadow = o.receiveShadow = true));
-    seg.userData.edge = key;
-    this.group.add(seg);
-    this.meshes.set(key, seg);
+    const rail = (off: number) =>
+      seg.clone().multiply(new THREE.Matrix4().compose(
+        new THREE.Vector3(CELL / 2, (ya + yb) / 2 + off, 0), tilt, new THREE.Vector3(length, 1, 1),
+      ));
+    const k = this.order.length;
+    this.order.push(key);
+    this.slot.set(key, k);
+    this.posts.set(k, [post(0, ya), post(CELL, yb)]);
+    this.rails.set(k, RAILS.map(rail));
   }
 
   remove(key: EdgeKey) {
-    const m = this.meshes.get(key);
-    if (!m) return;
-    this.group.remove(m);
-    this.meshes.delete(key);
+    const k = this.slot.get(key);
+    if (k === undefined) return;
+    // 最後の区間を、消した区間の番号へ移す
+    const last = this.order.length - 1;
+    const moved = this.order[last];
+    this.posts.move(last, k);
+    this.rails.move(last, k);
+    this.order[k] = moved;
+    this.slot.set(moved, k);
+    this.order.pop();
+    this.slot.delete(key);
+    this.posts.changed(this.order.length * 2);
+    this.rails.changed(this.order.length * RAILS.length);
     this.edges.delete(key);
   }
 
