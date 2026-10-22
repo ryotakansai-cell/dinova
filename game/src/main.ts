@@ -256,8 +256,26 @@ const eraseMarker = new THREE.Mesh(
 );
 eraseMarker.visible = false;
 scene.add(eraseMarker);
+// 指で柵を置くときの、始まりの角の印（黄色の柱）。指では見本の線がずっと出せないので、どこから引くかを見せる
+const tapStartMarker = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.5, 0.5, 4, 12),
+  new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.7, depthWrite: false }),
+);
+tapStartMarker.visible = false;
+scene.add(tapStartMarker);
 
 let tool: Tool = "view";
+// 指で柵を置くときの始まりの角。線を指でなぞると、ぶれたり画面が動いたりして狙った所に置けなかった（スマホで遊んだ感想）ので、
+// 指では「角をタップ → 次の角をタップ」で置く。2本指で画面を動かしても消えないよう、dragStart とは別に持つ
+let tapFenceStart: { i: number; j: number } | null = null;
+function setTapFenceStart(c: { i: number; j: number } | null) {
+  tapFenceStart = c;
+  tapStartMarker.visible = !!c;
+  if (c) {
+    const q = cornerPos(c.i, c.j);
+    tapStartMarker.position.set(q.x, heightAt(q.x, q.z) + 2, q.z);
+  }
+}
 // 柵を引き始めたマスの角。道具を切り替えたときに取り消すので、道具の列より前に置く（あとで宣言すると、起動時の selectTool で使えない）
 let dragStart: { i: number; j: number } | null = null;
 // 柵を引き始めた指（またはマウス）の id。ほかの指を離しても柵が確定しないように
@@ -279,6 +297,7 @@ const selectTool = createToolbar((t) => {
   controls.touches.ONE = t === "view" ? THREE.TOUCH.PAN : null;
   controls.touches.TWO = t === "view" ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN;
   cancelTouchAction();
+  setTapFenceStart(null);
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
 });
 selectTool("view");
@@ -344,11 +363,44 @@ function fenceKeysBetween(s: { i: number; j: number }, end: { i: number; j: numb
   for (let j = Math.min(s.j, end.j); j < Math.max(s.j, end.j); j++) keys.push(edgeKey("v", s.i, j));
   return keys;
 }
-function dragEnd(p: THREE.Vector3) {
+function dragEnd(s: { i: number; j: number }, p: THREE.Vector3) {
   // 縦か横の、長く動かした方の向きにだけ柵を伸ばす（斜めの柵は作らない）
-  const s = dragStart!;
   const c = nearestCorner(p.x, p.z);
   return Math.abs(c.i - s.i) >= Math.abs(c.j - s.j) ? { i: c.i, j: s.j } : { i: s.i, j: c.j };
+}
+
+// 始まりの角から p まで柵を置く（マウスのドラッグと、指の2回目のタップで使う）。置いた終わりの角を返す。お金が足りなければ null
+function placeFences(start: { i: number; j: number }, p: THREE.Vector3): { i: number; j: number } | null {
+  const end = dragEnd(start, p);
+  const keys = fenceKeysBetween(start, end);
+  // 経営では、新しく置く区間の分だけお金を払う。足りなければ1区間も置かない
+  if (!craft!.payFences(keys.filter((k) => !fences.edges.has(k)).length)) return null;
+  for (const key of keys) {
+    fences.add(key);
+    clearAroundFence(key);
+  }
+  fences.updateRegions();
+  craft!.changed();
+  refreshStatus();
+  return end;
+}
+
+// 指で柵の道具を使ったとき、指を離した所で呼ぶ。moved は、押してから離すまでに指が動いたか
+function tapFence(p: THREE.Vector3, moved: boolean) {
+  if (!tapFenceStart) {
+    // 1回目は始まりの角を決めるだけ。なぞっただけ（動いた）なら何もしない
+    if (!moved) setTapFenceStart(nearestCorner(p.x, p.z));
+    return;
+  }
+  const end = dragEnd(tapFenceStart, p);
+  if (end.i === tapFenceStart.i && end.j === tapFenceStart.j) {
+    // 始まりの角をもう一度タップしたら、やめる
+    setTapFenceStart(null);
+    return;
+  }
+  // 置いたら、終わりの角を次の始まりにする（続けてタップすると、柵がつながって区画を囲める）
+  const placed = placeFences(tapFenceStart, p);
+  if (placed) setTapFenceStart(placed);
 }
 
 // 指で触っている数。2本目が触れたら、カメラを動かす操作なので、1本目で始めた柵や置く操作を取り消す
@@ -382,7 +434,12 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || tool === "view") return;
   const p = groundPoint(e);
   if (!p) return;
-  if (tool === "fence") {
+  if (tool === "fence" && e.pointerType === "touch") {
+    pendingTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    // 始まりの角が決まっていれば、指を置いている間は見本の線を出す（離す前に、指をずらして終わりを直せる）
+    dragStart = tapFenceStart;
+    drawFencePreview(p);
+  } else if (tool === "fence") {
     dragStart = nearestCorner(p.x, p.z);
     dragPointer = e.pointerId;
   } else if (e.pointerType === "touch") {
@@ -401,30 +458,42 @@ renderer.domElement.addEventListener("pointercancel", releaseTouch);
 renderer.domElement.addEventListener("pointerup", (e) => {
   const tap = pendingTap;
   pendingTap = null;
+  if (!tap || tap.id !== e.pointerId) return;
   // 少しでもずれたら、タップではなく、なぞっただけとみなす（クリックの判定と同じ 6px より少しゆるい 10px。指はマウスよりぶれるため）
-  if (tap && tap.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 10) {
-    const p = groundPoint(e);
-    if (p) applyTool(p);
+  const moved = Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10;
+  const p = groundPoint(e);
+  if (!p) return;
+  if (tool === "fence") {
+    tapFence(p, moved);
+    cancelTouchAction();
+  } else if (!moved) {
+    applyTool(p);
   }
 });
+
+// 柵の見本の線を、dragStart から p まで引く
+function drawFencePreview(p: THREE.Vector3) {
+  if (!dragStart) return;
+  const end = dragEnd(dragStart, p);
+  const n = Math.max(Math.abs(end.i - dragStart.i), Math.abs(end.j - dragStart.j)) * 4 + 1;
+  const pts: THREE.Vector3[] = [];
+  for (let k = 0; k <= n; k++) {
+    const q = cornerPos(dragStart.i + ((end.i - dragStart.i) * k) / n, dragStart.j + ((end.j - dragStart.j) * k) / n);
+    pts.push(new THREE.Vector3(q.x, heightAt(q.x, q.z) + 0.3, q.z));
+  }
+  previewLine.geometry.setFromPoints(pts);
+  previewLine.visible = true;
+  // 経営で、お金が足りない長さなら赤くする
+  const newEdges = fenceKeysBetween(dragStart, end).filter((k) => !fences.edges.has(k)).length;
+  previewMat.color.set(craft!.canAffordFences(newEdges) ? 0xffe066 : 0xff4444);
+}
 
 renderer.domElement.addEventListener("pointermove", (e) => {
   const p = groundPoint(e);
   if (!p) return;
   if (tool === "fence" || tool === "erase") updateCursorGrid(p);
   if (tool === "fence" && dragStart) {
-    const end = dragEnd(p);
-    const n = Math.max(Math.abs(end.i - dragStart.i), Math.abs(end.j - dragStart.j)) * 4 + 1;
-    const pts: THREE.Vector3[] = [];
-    for (let k = 0; k <= n; k++) {
-      const q = cornerPos(dragStart.i + ((end.i - dragStart.i) * k) / n, dragStart.j + ((end.j - dragStart.j) * k) / n);
-      pts.push(new THREE.Vector3(q.x, heightAt(q.x, q.z) + 0.3, q.z));
-    }
-    previewLine.geometry.setFromPoints(pts);
-    previewLine.visible = true;
-    // 経営で、お金が足りない長さなら赤くする
-    const newEdges = fenceKeysBetween(dragStart, end).filter((k) => !fences.edges.has(k)).length;
-    previewMat.color.set(craft!.canAffordFences(newEdges) ? 0xffe066 : 0xff4444);
+    drawFencePreview(p);
   } else if (tool === "erase") {
     const key = nearestEdge(p);
     eraseMarker.visible = !!key && fences.edges.has(key);
@@ -453,18 +522,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   if (e.pointerType === "touch") touchesDown.delete(e.pointerId);
   if (tool !== "fence" || !dragStart || e.pointerId !== dragPointer) return;
   const p = groundPoint(e);
-  if (p) {
-    const keys = fenceKeysBetween(dragStart, dragEnd(p));
-    // 経営では、新しく置く区間の分だけお金を払う。足りなければ1区間も置かない
-    if (!craft!.payFences(keys.filter((k) => !fences.edges.has(k)).length)) keys.length = 0;
-    for (const key of keys) {
-      fences.add(key);
-      clearAroundFence(key);
-    }
-    fences.updateRegions();
-    craft!.changed();
-    refreshStatus();
-  }
+  if (p) placeFences(dragStart, p);
   cancelTouchAction();
 });
 
