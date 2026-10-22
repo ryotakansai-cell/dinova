@@ -21,13 +21,25 @@ export type ManageState = {
   dinos: { species: SpeciesId; i: number; j: number }[]; // パークの恐竜（今いるマス）
   incomeTimer: number; // 次の収入までの秒
   digs: number; // 発掘した回数（記録用）
+  // 「今日の発掘」。最後に無料で掘った日（端末の日付 "2026-10-22"）と、その日に使った回数。何日続けたかは持たない（economy.ts の DAILY_FREE_DIGS）
+  freeDig: { date: string; used: number };
+  // 化石市場（market.ts）。値段は seed と half から毎回計算するので、値段そのものは持たない
+  market: {
+    seed: number; // 値動きの種。新しく始めるたびに変わる（みんな同じ値動きだと、答えを調べるだけの遊びになるため）
+    half: number; // 何回目の午前・午後か。ゲームの時計が 0時・12時をまたぐたびに1つ増える
+    pm: boolean | null; // 最後に見た時計が午後だったか（null はまだ見ていない）
+    bought: Record<SpeciesId, number>; // 今の午前・午後に買った数（MARKET.stock まで）
+  };
 };
 
 const MODE_KEY = "dinova.mode";
-// 形を変えたら番号を上げる（古い形を読み違えないように）
+// 形を変えたら番号を上げる（古い形を読み違えないように）。
+// 項目を足すだけなら上げない（sanitize が無い項目を初めの値にするので、上げて今までの保存を捨てるより良い。2026-10-22 の freeDig・market）
 const STATE_KEY = "dinova.manage.v1";
 
 const perSpecies = (v: number) => Object.fromEntries(SPECIES_IDS.map((s) => [s, v])) as Record<SpeciesId, number>;
+
+const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 export function newManageState(): ManageState {
   return {
@@ -40,6 +52,8 @@ export function newManageState(): ManageState {
     dinos: [],
     incomeTimer: 0,
     digs: 0,
+    freeDig: { date: "", used: 0 },
+    market: { seed: newSeed(), half: 0, pm: null, bought: perSpecies(0) },
   };
 }
 
@@ -75,6 +89,15 @@ function sanitize(raw: unknown): ManageState {
   }
   s.incomeTimer = num(r.incomeTimer, 0);
   s.digs = Math.floor(num(r.digs, 0));
+  const fd = r.freeDig as Record<string, unknown> | undefined;
+  if (fd && typeof fd.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fd.date)) s.freeDig = { date: fd.date, used: Math.floor(num(fd.used, 0)) };
+  const mk = r.market as Record<string, unknown> | undefined;
+  if (mk && typeof mk === "object") {
+    s.market.seed = Math.floor(num(mk.seed, s.market.seed));
+    s.market.half = Math.floor(num(mk.half, 0));
+    s.market.pm = typeof mk.pm === "boolean" ? mk.pm : null;
+    for (const id of SPECIES_IDS) s.market.bought[id] = Math.floor(num((mk.bought as Record<string, unknown>)?.[id], 0));
+  }
   return s;
 }
 

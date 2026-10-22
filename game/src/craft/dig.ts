@@ -125,6 +125,9 @@ const LAYER_CLASS = ["dig-open", "dig-l1", "dig-l2", "dig-l3"];
 type DigOptions = {
   money: () => number;
   pay: (cost: number) => boolean;
+  // 「今日の発掘」（無料）があるか、と、使ったことにする。あるときは pay を呼ばない
+  freeToday: () => boolean;
+  useFree: () => void;
   // 種ごとの研究の進み（持っている化石・要る数・研究が終わったか）。ねらう種を選ぶ画面に出す
   progress: (id: SpeciesId) => { have: number; need: number; done: boolean };
   onFinish: (r: DigResult) => void;
@@ -161,7 +164,9 @@ export function createDigPanel(opts: DigOptions): { open(): void; readonly game:
   }
 
   function renderStart() {
-    const can = opts.money() >= DIG_COST;
+    const free = opts.freeToday();
+    const can = free || opts.money() >= DIG_COST;
+    const cost = free ? "無料" : `💰${DIG_COST}`;
     const sites = DIG_SITES.map((s) => {
       const h = HABITATS[s.habitat];
       const ids = siteSpecies(s.habitat);
@@ -171,28 +176,35 @@ export function createDigPanel(opts: DigOptions): { open(): void; readonly game:
           const total = ids.reduce((n, other) => n + digWeight(other, id), 0);
           const pct = Math.round((digWeight(id, id) / total) * 100);
           const p = opts.progress(id);
-          const state = p.done ? "研究ずみ ✓（骨は博物館へ）" : `研究 ${p.have} / ${p.need}`;
+          const state = p.done ? "研究ずみ ✓（骨は売る）" : `研究 ${p.have} / ${p.need}`;
           return `<li class="dig-target"><span><b>${SPECIES[id].name}</b> <small>${state}</small></span>
-            <button type="button" class="${p.done ? "cp-secondary" : "cp-primary"}" data-site="${s.habitat}" data-target="${id}" ${can ? "" : "disabled"}>ねらう（${pct}%）</button></li>`;
+            <button type="button" class="${p.done ? "cp-secondary" : "cp-primary"}" data-site="${s.habitat}" data-target="${id}" ${can ? "" : "disabled"}>ねらう（${pct}%）<small>${cost}</small></button></li>`;
         })
         .join("");
       return `<li class="dig-site"><p>${s.scene}に、<b>${h.name}</b>（${era(h.eraMa)}の地層）が見えている。</p>
         <ul class="dig-targets">${rows}</ul></li>`;
     }).join("");
+    // 「今日の発掘」は、ねらう恐竜はいつもと同じに選べて、お金だけかからない。毎日開かないと損、にはしない（economy.ts の DAILY_FREE_DIGS）
+    const gift = free
+      ? `<p class="dig-gift">🎁 <b>今日の発掘</b>: 今日は1回、<b>無料</b>で掘れる！</p>`
+      : `<p class="dig-gift used">🎁 今日の無料の発掘は使った。次に遊ぶ日に、また1回無料になる</p>`;
     dialog.innerHTML = `${header()}
-      <p>恐竜の骨のかけらが眠っているかもしれない。どの恐竜をねらう？（1回 💰${DIG_COST}）</p>
+      ${gift}
+      <p>恐竜の骨のかけらが眠っているかもしれない。どの恐竜をねらう？（1回 ${cost}）</p>
       <ul class="dig-sites">${sites}</ul>
       <ul class="dig-rules">
         <li>%は、その恐竜の骨が出る見込み。ねらっても、ほかの恐竜の骨が出ることもある</li>
         <li>🖌 <b>ブラシ</b>: 土を1層ずつ。骨を割らない</li>
         <li>⛏ <b>つるはし</b>: 2層まとめて掘れる。でも骨のすぐ上で使うと、<b>骨が割れる</b></li>
         <li>骨がうっすら見えてきたら、ブラシに持ちかえよう。同じ恐竜の骨は、近くにまとまっていることが多い</li>
-        <li>研究が終わった恐竜の骨は、博物館が1個 💰${MUSEUM_BONE_PRICE} で買い取る</li>
+        <li>研究が終わった恐竜の骨は、博物館（1個 💰${MUSEUM_BONE_PRICE}）か化石市場の、高い方に売る</li>
       </ul>
       ${can ? "" : `<p class="cp-warn">お金が足りない。恐竜を区画に置くと、少しずつお金が入る</p>`}`;
     for (const b of dialog.querySelectorAll<HTMLButtonElement>("[data-site]")) {
       b.onclick = () => {
-        if (!opts.pay(DIG_COST)) return;
+        // 押したときにもう一度確かめる（画面を開いたまま日付が変わった・別のボタンで使った、など）
+        if (opts.freeToday()) opts.useFree();
+        else if (!opts.pay(DIG_COST)) return;
         game = new DigGame(Math.random, b.dataset.site as HabitatId, b.dataset.target as SpeciesId);
         startedAt = performance.now();
         message = "どこを掘る？";

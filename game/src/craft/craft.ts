@@ -4,7 +4,8 @@
 
 import "./craft.css";
 import * as THREE from "three";
-import { FENCE_COST, FENCE_REFUND, INCOME, MUSEUM_BONE_PRICE, SPECIES_ECONOMY } from "../data/economy";
+import type { Clock } from "../clock";
+import { DAILY_FREE_DIGS, FENCE_COST, FENCE_REFUND, INCOME, MARKET, MUSEUM_BONE_PRICE, SPECIES_ECONOMY } from "../data/economy";
 import { SPECIES, type Dino, type SpeciesId } from "../dinos";
 import type { FenceSystem } from "../fences";
 import type { Flora } from "../flora";
@@ -13,6 +14,7 @@ import { isDinoTool, setHintExtra, setToolsVisible, type Tool } from "../ui";
 import type { Zukan } from "../zukan/zukan";
 import { createDigPanel, type DigResult } from "./dig";
 import { DIG_SITE, createDigSite } from "./digsite";
+import { cycleOf, historyUpTo, priceAt } from "./market";
 import {
   SPECIES_IDS, clearManageState, loadManageState, loadMode, newManageState, saveManageState, saveMode,
   type ManageState, type Mode,
@@ -26,6 +28,7 @@ export type World = {
   flora: Flora;
   zukan: Zukan;
   quality: Quality; // 画質の自動調整（メニューで「自動」と「いつも最高」を切り替える）
+  clock: Clock; // ゲームの時計。化石市場の値段は、この時計の午前・午後で変わる
   addFence(key: string): void; // 柵を置いて、まわりの植物を取り除く（区画の数え直しはしない）
   spawn(species: SpeciesId, i: number, j: number): Promise<void>;
   clear(): void; // 柵と恐竜を全部片づける
@@ -38,6 +41,11 @@ export type Craft = ReturnType<typeof createCraft>;
 
 const SAVE_EVERY = 5; // 秒。恐竜は歩き回るので、何も操作しなくても時々保存する
 const yen = (n: number) => `💰${n.toLocaleString("ja-JP")}`;
+// 端末の今日の日付（"2026-10-22"）。「今日の発掘」に使う。toISOString は世界標準時なので、日本の朝9時前は前の日になってしまう
+function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export function createCraft(world: World) {
   let mode: Mode = loadMode();
@@ -65,6 +73,7 @@ export function createCraft(world: World) {
   };
   const digButton = makeButton("⛏ 発掘", "craft-only", () => dig.open());
   const labButton = makeButton("🧪 研究所", "craft-only", () => openLab());
+  // 化石市場のボタンは道具の列に足さず、研究所の中に置く（スマホの幅では、道具の列がこれ以上増えると3段になるため）
   const menuButton = makeButton("☰", "craft-menu", () => openMenu());
   menuButton.setAttribute("aria-label", "メニュー（遊び方の切り替え・やり直し）");
   // 道具（見る・柵…）のすぐ後ろに入れる。時間帯・図鑑・クレジットのボタンより前に並べたいため
@@ -88,6 +97,8 @@ export function createCraft(world: World) {
   const dig = createDigPanel({
     money: () => state.money,
     pay: (cost) => spend(cost),
+    freeToday: () => freeToday(),
+    useFree: () => useFree(),
     progress: (id) => ({ have: state.fossils[id], need: SPECIES_ECONOMY[id].research, done: researched(id) }),
     onFinish: (r) => addFossils(r),
   });
@@ -99,6 +110,15 @@ export function createCraft(world: World) {
   document.body.appendChild(lab);
   lab.addEventListener("click", (e) => {
     if (e.target === lab) lab.close();
+  });
+
+  const market = document.createElement("dialog");
+  market.id = "market";
+  market.className = "craft-panel";
+  market.setAttribute("aria-label", "化石市場");
+  document.body.appendChild(market);
+  market.addEventListener("click", (e) => {
+    if (e.target === market) market.close();
   });
 
   const menu = document.createElement("dialog");
@@ -124,24 +144,143 @@ export function createCraft(world: World) {
     state.digs++;
     const name = SPECIES[r.species].name;
     const need = SPECIES_ECONOMY[r.species].research;
-    // 研究に要る数までは研究に使い、超えた分（研究が終わった種の骨はぜんぶ）は博物館に売る。はずれの骨を無駄にしないため
+    // 研究に要る数までは研究に使い、超えた分（研究が終わった種の骨はぜんぶ）は売る。はずれの骨を無駄にしないため。
+    // 売り先は博物館と化石市場の高い方（sellPrice）。市場が跳ね上がっている時に掘ると得をするので、掘る理由が1つ増える
     const keep = researched(r.species) ? 0 : Math.max(0, Math.min(r.found, need - state.fossils[r.species]));
     const sold = r.found - keep;
-    state.fossils[r.species] += keep;
-    state.money += sold * MUSEUM_BONE_PRICE;
-    const soldText = sold ? `（${sold}個は博物館へ 💰+${sold * MUSEUM_BONE_PRICE}）` : "";
-    if (!researched(r.species) && state.fossils[r.species] >= need) {
-      state.researched.push(r.species);
+    const price = sellPrice(r.species);
+    state.money += sold * price.yen;
+    const soldText = sold ? `（${sold}個は${price.where}へ 💰+${sold * price.yen}）` : "";
+    if (gainFossils(r.species, keep)) {
       notify(`🎉 ${name}の研究が終わった！ 図鑑が読めるようになり、研究所で復元できる${soldText}`);
     } else if (keep) {
       notify(`🦴 ${name}の化石 +${keep}${soldText}`);
     } else if (sold) {
-      notify(`🏛 ${name}の研究は終わっているので、骨${sold}個を博物館に売った 💰+${sold * MUSEUM_BONE_PRICE}`);
+      notify(`${price.where === "博物館" ? "🏛" : "🏪"} ${name}の研究は終わっているので、骨${sold}個を${price.where}に売った 💰+${sold * price.yen}`);
     }
     save();
     world.refresh();
   }
   const researched = (id: SpeciesId) => state.researched.includes(id);
+
+  // 化石を持ち物に足す（発掘と、化石市場で買ったとき）。研究に要る数に届いたら研究を終わらせ、true を返す
+  function gainFossils(id: SpeciesId, n: number): boolean {
+    state.fossils[id] += n;
+    if (researched(id) || state.fossils[id] < SPECIES_ECONOMY[id].research) return false;
+    state.researched.push(id);
+    return true;
+  }
+
+  // --- 今日の発掘（端末の日付で1日 DAILY_FREE_DIGS 回、無料）
+  function freeToday(): boolean {
+    const used = state.freeDig.date === today() ? state.freeDig.used : 0;
+    return mode === "manage" && used < DAILY_FREE_DIGS;
+  }
+  function useFree() {
+    const d = today();
+    state.freeDig = { date: d, used: (state.freeDig.date === d ? state.freeDig.used : 0) + 1 };
+    save();
+    refreshDigButton();
+  }
+
+  // --- 化石市場（値動きは market.ts、数字は economy.ts の MARKET）
+  const marketPrice = (id: SpeciesId) => priceAt(state.market.seed, state.market.half, id);
+  // 骨を売るときの値段と売り先。博物館はいつでも同じ値段で買うので、お店の方が安いときは博物館に売る
+  function sellPrice(id: SpeciesId): { yen: number; where: "化石市場" | "博物館" } {
+    const shop = marketPrice(id).sell;
+    return shop > MUSEUM_BONE_PRICE ? { yen: shop, where: "化石市場" } : { yen: MUSEUM_BONE_PRICE, where: "博物館" };
+  }
+  // 売れる骨の数。研究が終わった種だけ（研究の途中の骨を売ると研究が戻ってしまい、子どもが迷うため。博物館と同じ決まり）
+  const sellable = (id: SpeciesId) => (researched(id) ? state.fossils[id] : 0);
+  const stockLeft = (id: SpeciesId) => Math.max(0, MARKET.stock - state.market.bought[id]);
+
+  function buyBone(id: SpeciesId) {
+    const p = marketPrice(id);
+    if (stockLeft(id) <= 0 || !spend(p.buy)) return;
+    state.market.bought[id]++;
+    if (gainFossils(id, 1)) notify(`🎉 ${SPECIES[id].name}の研究が終わった！ 図鑑が読めるようになり、研究所で復元できる`);
+    save();
+    renderMarket();
+    world.refresh();
+  }
+  function sellBone(id: SpeciesId) {
+    if (sellable(id) <= 0) return;
+    state.fossils[id]--;
+    state.money += sellPrice(id).yen;
+    save();
+    renderMarket();
+    world.refresh();
+  }
+
+  // ゲームの時計が 0時・12時をまたいだら、市場の値段を次へ進める（毎フレーム呼ぶ）。
+  // 時間帯のボタンで早回ししたときも、時計がまたげば進む（ゲームの中で時間が過ぎた、とみなす）
+  function tickMarket() {
+    const pm = world.clock.hours >= 12;
+    const m = state.market;
+    if (m.pm === null) m.pm = pm;
+    if (m.pm === pm) return;
+    m.pm = pm;
+    m.half++;
+    for (const id of SPECIES_IDS) m.bought[id] = 0;
+    save();
+  }
+
+  function marketHtml(): string {
+    const { slot } = cycleOf(state.market.half);
+    const left = MARKET.cycleHalves - slot - 1;
+    const pm = world.clock.hours >= 12;
+    const rows = SPECIES_IDS.map((id) => {
+      const e = SPECIES_ECONOMY[id];
+      const known = researched(id);
+      const p = marketPrice(id);
+      const sp = sellPrice(id);
+      const hist = historyUpTo(state.market.seed, state.market.half, id);
+      // 値段の動きの棒グラフ。高さは倍率（3倍で一番上）、点線が「ふつう」（倍率 1）。先の値段は「？」
+      const bars = Array.from({ length: MARKET.cycleHalves }, (_, k) => {
+        const h = hist[k];
+        if (!h) return `<span class="mk-bar future" aria-hidden="true">？</span>`;
+        const pct = Math.min(100, Math.round((h.mult / 3) * 100));
+        return `<span class="mk-bar${k === slot ? " now" : ""}" title="買う ${yen(h.buy)}・売る ${yen(Math.max(h.sell, MUSEUM_BONE_PRICE))}"><i style="height:${pct}%"></i></span>`;
+      }).join("");
+      const canBuy = stockLeft(id) > 0 && state.money >= p.buy;
+      const n = sellable(id);
+      return `<li class="mk-row">
+        <h3>${SPECIES[id].name} <small>${known ? `研究ずみ ✓・化石 ${state.fossils[id]}個` : `研究 ${state.fossils[id]} / ${e.research}`}</small></h3>
+        <div class="mk-chart" role="img" aria-label="この${MARKET.cycleHalves}回の値段の動き">${bars}</div>
+        <div class="mk-trade">
+          <button type="button" data-buy="${id}" ${canBuy ? "" : "disabled"}>買う ${yen(p.buy)}</button>
+          <small>${stockLeft(id) ? `この${pm ? "午後" : "午前"}あと${stockLeft(id)}個` : "売り切れ"}</small>
+          <button type="button" data-sell="${id}" ${n ? "" : "disabled"}>売る ${yen(sp.yen)}</button>
+          <small>${known ? (n ? sp.where : "骨が無い") : "研究が終わると売れる"}</small>
+        </div>
+      </li>`;
+    }).join("");
+    return `<header class="cp-head"><h2>🏪 化石市場</h2><button type="button" class="cp-close" aria-label="閉じる">✕</button></header>
+      <p class="lab-lead">骨のかけらを1個ずつ買える・売れる。値段は<b>午前と午後</b>に変わる（次は${pm ? "夜中の0時" : "昼の12時"}）。
+        値段の動き方には「型」がいくつかある（ずっと下がる・急に跳ね上がる…）。どの型かは書いていないので、動きから読もう。
+        型が入れかわるまで あと <b>${left}回</b>。 ${yen(state.money)}</p>
+      <ul class="lab-list">${rows}</ul>
+      <p class="lab-foot">※ お店で買うより、掘る方が安い。売るときは、博物館（いつでも ${yen(MUSEUM_BONE_PRICE)}）とお店の高い方に売る。
+        買える数は、午前・午後ごとに1種類 ${MARKET.stock}個まで</p>`;
+  }
+
+  let lastMarket = "";
+  function renderMarket() {
+    if (!market.open) return;
+    const html = marketHtml();
+    if (html === lastMarket) return;
+    lastMarket = html;
+    market.innerHTML = html;
+    market.querySelector<HTMLButtonElement>(".cp-close")!.onclick = () => market.close();
+    for (const b of market.querySelectorAll<HTMLButtonElement>("[data-buy]")) b.onclick = () => buyBone(b.dataset.buy as SpeciesId);
+    for (const b of market.querySelectorAll<HTMLButtonElement>("[data-sell]")) b.onclick = () => sellBone(b.dataset.sell as SpeciesId);
+  }
+  function openMarket() {
+    lastMarket = "";
+    if (lab.open) lab.close();
+    if (!market.open) market.showModal();
+    renderMarket();
+  }
 
   // --- 復元
   function startRestore(id: SpeciesId) {
@@ -166,7 +305,8 @@ export function createCraft(world: World) {
       const known = researched(id);
       // 化石が1つも無い種は名前も「？？？」（発掘で骨が出ると、どの恐竜の骨か分かる）
       const name = known || have > 0 ? SPECIES[id].name : "？？？";
-      const pct = Math.min(100, Math.round((have / e.research) * 100));
+      // 研究が終わったあとに骨を売っても、研究は戻らないので満タンのまま
+      const pct = known ? 100 : Math.min(100, Math.round((have / e.research) * 100));
       let action: string;
       const r = state.restoring;
       if (!known) {
@@ -194,6 +334,7 @@ export function createCraft(world: World) {
     return `<header class="cp-head"><h2>🧪 研究所</h2><button type="button" class="cp-close" aria-label="閉じる">✕</button></header>
       <p class="lab-lead">発掘した化石（骨のかけら）を調べて、恐竜の体のつくりを研究する。研究が終わると、その恐竜を復元できる。
         ${yen(state.money)}</p>
+      <p class="cp-actions"><button type="button" data-market>🏪 化石市場（骨を買う・売る）</button></p>
       <ul class="lab-list">${rows}</ul>
       <p class="lab-foot">※ 本当は、恐竜の DNA は6,600万年も残らないので、化石から復元することはできない。くわしくは図鑑の「恐竜は本当によみがえる？」</p>`;
   }
@@ -207,6 +348,7 @@ export function createCraft(world: World) {
     lastLab = html;
     lab.innerHTML = html;
     lab.querySelector<HTMLButtonElement>(".cp-close")!.onclick = () => lab.close();
+    lab.querySelector<HTMLButtonElement>("[data-market]")!.onclick = () => openMarket();
     for (const b of lab.querySelectorAll<HTMLButtonElement>("[data-restore]")) b.onclick = () => startRestore(b.dataset.restore as SpeciesId);
     for (const b of lab.querySelectorAll<HTMLButtonElement>("[data-place]")) b.onclick = () => choosePlace(b.dataset.place as SpeciesId);
     for (const b of lab.querySelectorAll<HTMLButtonElement>("[data-zukan]")) {
@@ -317,8 +459,15 @@ export function createCraft(world: World) {
     for (const d of list) spawnTracked(d.species, d.i, d.j);
   }
 
+  // 今日の無料の発掘が残っていたら、発掘のボタンに 🎁 を付ける（日付が変わったときにも付くよう、update からも呼ぶ）
+  function refreshDigButton() {
+    const label = freeToday() ? "⛏ 発掘🎁" : "⛏ 発掘";
+    if (digButton.textContent !== label) digButton.textContent = label;
+  }
+
   function applyMode() {
     for (const b of [digButton, labButton]) b.hidden = mode !== "manage";
+    refreshDigButton();
     site.visible = mode === "manage";
     // 経営では、恐竜は研究所で復元してから置くので、恐竜を直接置くボタンは出さない。
     // 翼竜（プテラノドン）はまだ経営（発掘・研究・復元）に入れていないので、自由に作るときだけ置ける（docs/pteranodon.md）
@@ -415,7 +564,12 @@ export function createCraft(world: World) {
     reset,
     save,
     openLab,
+    openMarket,
     startRestore,
+    buyBone,
+    sellBone,
+    sellPrice,
+    freeToday,
 
     // 左上の状態に足す行
     statusText(): string {
@@ -431,6 +585,7 @@ export function createCraft(world: World) {
         `🦴 化石: ${fossils || "なし"}\n` +
         (r ? `🧬 復元中: ${SPECIES[r.species].name} 残り${Math.ceil(r.left)}秒\n` : "") +
         (ready ? `🦕 置ける: ${ready}\n` : "") +
+        (freeToday() ? "🎁 今日の発掘: 1回 無料\n" : "") +
         `👉 ${nextGoal()}\n`
       );
     },
@@ -499,9 +654,12 @@ export function createCraft(world: World) {
         state.incomeTimer -= INCOME.everySec;
         state.money += incomePerTick();
       }
+      tickMarket();
       if ((labTimer -= dt) <= 0) {
         labTimer = 0.25;
         renderLab();
+        renderMarket();
+        refreshDigButton();
       }
       if ((saveTimer -= dt) <= 0) save();
     },
