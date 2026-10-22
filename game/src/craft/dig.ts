@@ -6,7 +6,7 @@
 //
 // 遊びの決まり（DigGame）と画面（openDig）を分けた。決まりは画面なしで動かせるので、ブラウザの JS から確かめやすい
 
-import { DIG, DIG_COST, SPECIES_ECONOMY } from "../data/economy";
+import { DIG, DIG_COST, MUSEUM_BONE_PRICE, SPECIES_ECONOMY } from "../data/economy";
 import { SPECIES, type SpeciesId } from "../dinos";
 import { SPECIES_IDS } from "./save";
 import { HABITATS, type HabitatId } from "../data/habitats";
@@ -30,13 +30,19 @@ export function siteSpecies(habitat: HabitatId): SpeciesId[] {
   return SPECIES_IDS.filter((id) => findSpecies(id)?.habitat === habitat);
 }
 
+// 発掘で出る種の出やすさ。ねらう種（target）は DIG.targetBoost 倍にする。
+// 種が増えるほど1種あたりの骨が集まりにくくなるので、足りない種をねらえるようにした（2026-10-22）
+export function digWeight(id: SpeciesId, target?: SpeciesId): number {
+  return SPECIES_ECONOMY[id].digWeight * (id === target ? DIG.targetBoost : 1);
+}
+
 // 発掘で出る種を、出やすさ（digWeight。同じ地層の種の中での割合）で選ぶ
-function pickSpecies(habitat: HabitatId, rand: () => number): SpeciesId {
+function pickSpecies(habitat: HabitatId, rand: () => number, target?: SpeciesId): SpeciesId {
   const ids = siteSpecies(habitat);
-  const total = ids.reduce((n, id) => n + SPECIES_ECONOMY[id].digWeight, 0);
+  const total = ids.reduce((n, id) => n + digWeight(id, target), 0);
   let r = rand() * total;
   for (const id of ids) {
-    r -= SPECIES_ECONOMY[id].digWeight;
+    r -= digWeight(id, target);
     if (r < 0) return id;
   }
   return ids[0];
@@ -48,9 +54,9 @@ export class DigGame {
   readonly cells: DigCell[];
   energy: number = DIG.energy;
 
-  constructor(rand: () => number = Math.random, habitat: HabitatId = "hellCreek") {
+  constructor(rand: () => number = Math.random, habitat: HabitatId = "hellCreek", target?: SpeciesId) {
     this.habitat = habitat;
-    this.species = pickSpecies(habitat, rand);
+    this.species = pickSpecies(habitat, rand, target);
     this.cells = Array.from({ length: DIG.cols * DIG.rows }, () => ({ layers: DIG.layers, bone: false, state: "buried" as const }));
     // 骨を、となり合うマスへ広げながら埋める（すでに埋めたマスのどれかの、空いているとなりを選ぶ）
     const count = DIG.bones.min + Math.floor(rand() * (DIG.bones.max - DIG.bones.min + 1));
@@ -117,6 +123,8 @@ const LAYER_CLASS = ["dig-open", "dig-l1", "dig-l2", "dig-l3"];
 type DigOptions = {
   money: () => number;
   pay: (cost: number) => boolean;
+  // 種ごとの研究の進み（持っている化石・要る数・研究が終わったか）。ねらう種を選ぶ画面に出す
+  progress: (id: SpeciesId) => { have: number; need: number; done: boolean };
   onFinish: (r: DigResult) => void;
 };
 
@@ -154,22 +162,36 @@ export function createDigPanel(opts: DigOptions): { open(): void; readonly game:
     const can = opts.money() >= DIG_COST;
     const sites = DIG_SITES.map((s) => {
       const h = HABITATS[s.habitat];
+      const ids = siteSpecies(s.habitat);
+      // ねらう種ごとに、出る見込み（%）を出す。ねらうと出やすくなることが数字で分かるように
+      const rows = ids
+        .map((id) => {
+          const total = ids.reduce((n, other) => n + digWeight(other, id), 0);
+          const pct = Math.round((digWeight(id, id) / total) * 100);
+          const p = opts.progress(id);
+          const state = p.done ? "研究ずみ ✓（骨は博物館へ）" : `研究 ${p.have} / ${p.need}`;
+          return `<li class="dig-target"><span><b>${SPECIES[id].name}</b> <small>${state}</small></span>
+            <button type="button" class="${p.done ? "cp-secondary" : "cp-primary"}" data-site="${s.habitat}" data-target="${id}" ${can ? "" : "disabled"}>ねらう（${pct}%）</button></li>`;
+        })
+        .join("");
       return `<li class="dig-site"><p>${s.scene}に、<b>${h.name}</b>（${era(h.eraMa)}の地層）が見えている。</p>
-        <button type="button" class="cp-primary" data-site="${s.habitat}" ${can ? "" : "disabled"}>ここを掘る（💰${DIG_COST}）</button></li>`;
+        <ul class="dig-targets">${rows}</ul></li>`;
     }).join("");
     dialog.innerHTML = `${header()}
-      <p>恐竜の骨のかけらが眠っているかもしれない。どこを掘る？</p>
+      <p>恐竜の骨のかけらが眠っているかもしれない。どの恐竜をねらう？（1回 💰${DIG_COST}）</p>
       <ul class="dig-sites">${sites}</ul>
       <ul class="dig-rules">
+        <li>%は、その恐竜の骨が出る見込み。ねらっても、ほかの恐竜の骨が出ることもある</li>
         <li>🖌 <b>ブラシ</b>: 土を1層ずつ。骨を割らない</li>
         <li>⛏ <b>つるはし</b>: 2層まとめて掘れる。でも骨のすぐ上で使うと、<b>骨が割れる</b></li>
         <li>骨がうっすら見えてきたら、ブラシに持ちかえよう。同じ恐竜の骨は、近くにまとまっていることが多い</li>
+        <li>研究が終わった恐竜の骨は、博物館が1個 💰${MUSEUM_BONE_PRICE} で買い取る</li>
       </ul>
       ${can ? "" : `<p class="cp-warn">お金が足りない。恐竜を区画に置くと、少しずつお金が入る</p>`}`;
     for (const b of dialog.querySelectorAll<HTMLButtonElement>("[data-site]")) {
       b.onclick = () => {
         if (!opts.pay(DIG_COST)) return;
-        game = new DigGame(Math.random, b.dataset.site as HabitatId);
+        game = new DigGame(Math.random, b.dataset.site as HabitatId, b.dataset.target as SpeciesId);
         startedAt = performance.now();
         message = "どこを掘る？";
         renderGame();

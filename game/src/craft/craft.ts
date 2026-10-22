@@ -4,7 +4,7 @@
 
 import "./craft.css";
 import * as THREE from "three";
-import { FENCE_COST, FENCE_REFUND, INCOME, SPECIES_ECONOMY } from "../data/economy";
+import { FENCE_COST, FENCE_REFUND, INCOME, MUSEUM_BONE_PRICE, SPECIES_ECONOMY } from "../data/economy";
 import { SPECIES, type Dino, type SpeciesId } from "../dinos";
 import type { FenceSystem } from "../fences";
 import type { Flora } from "../flora";
@@ -88,6 +88,7 @@ export function createCraft(world: World) {
   const dig = createDigPanel({
     money: () => state.money,
     pay: (cost) => spend(cost),
+    progress: (id) => ({ have: state.fossils[id], need: SPECIES_ECONOMY[id].research, done: researched(id) }),
     onFinish: (r) => addFossils(r),
   });
 
@@ -121,13 +122,21 @@ export function createCraft(world: World) {
   // --- 化石と研究
   function addFossils(r: DigResult) {
     state.digs++;
-    state.fossils[r.species] += r.found;
+    const name = SPECIES[r.species].name;
     const need = SPECIES_ECONOMY[r.species].research;
-    if (!state.researched.includes(r.species) && state.fossils[r.species] >= need) {
+    // 研究に要る数までは研究に使い、超えた分（研究が終わった種の骨はぜんぶ）は博物館に売る。はずれの骨を無駄にしないため
+    const keep = researched(r.species) ? 0 : Math.max(0, Math.min(r.found, need - state.fossils[r.species]));
+    const sold = r.found - keep;
+    state.fossils[r.species] += keep;
+    state.money += sold * MUSEUM_BONE_PRICE;
+    const soldText = sold ? `（${sold}個は博物館へ 💰+${sold * MUSEUM_BONE_PRICE}）` : "";
+    if (!researched(r.species) && state.fossils[r.species] >= need) {
       state.researched.push(r.species);
-      notify(`🎉 ${SPECIES[r.species].name}の研究が終わった！ 図鑑が読めるようになり、研究所で復元できる`);
-    } else if (r.found) {
-      notify(`🦴 ${SPECIES[r.species].name}の化石 +${r.found}`);
+      notify(`🎉 ${name}の研究が終わった！ 図鑑が読めるようになり、研究所で復元できる${soldText}`);
+    } else if (keep) {
+      notify(`🦴 ${name}の化石 +${keep}${soldText}`);
+    } else if (sold) {
+      notify(`🏛 ${name}の研究は終わっているので、骨${sold}個を博物館に売った 💰+${sold * MUSEUM_BONE_PRICE}`);
     }
     save();
     world.refresh();

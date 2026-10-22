@@ -106,6 +106,27 @@
 .dig-site p {
   margin: 0 0 6px;
 }
+/* 地層の中の、ねらう恐竜の一覧。名前と研究の進みを左、「ねらう」を右に */
+.dig-targets {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.dig-target {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dig-target small {
+  color: #b9b5a6;
+  white-space: nowrap;
+}
+.dig-target button {
+  flex-shrink: 0;
+}
 .dig-bar {
   display: flex;
   align-items: center;
