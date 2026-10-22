@@ -258,10 +258,27 @@ eraseMarker.visible = false;
 scene.add(eraseMarker);
 
 let tool: Tool = "view";
+// 柵を引き始めたマスの角。道具を切り替えたときに取り消すので、道具の列より前に置く（あとで宣言すると、起動時の selectTool で使えない）
+let dragStart: { i: number; j: number } | null = null;
+// 柵を引き始めた指（またはマウス）の id。ほかの指を離しても柵が確定しないように
+let dragPointer: number | null = null;
+// 指では、柵を壊す・恐竜を置くのを、離したとき（タップ）にする。触れた瞬間にすると、2本指の操作の1本目でも壊したり置いたりしてしまうため
+let pendingTap: { id: number; x: number; y: number } | null = null;
+function cancelTouchAction() {
+  dragStart = null;
+  dragPointer = null;
+  pendingTap = null;
+  previewLine.visible = false;
+}
 const selectTool = createToolbar((t) => {
   tool = t;
   // 「見る」以外では、左ドラッグを柵や恐竜を置く操作に使うので、カメラの移動は右ドラッグ・キーに任せる
   controls.mouseButtons.LEFT = t === "view" ? THREE.MOUSE.PAN : null;
+  // 指も同じ。mouseButtons はマウスにしか効かず、前は指の1本ドラッグで柵を引くとカメラも一緒に動いていた（スマホで遊んだ感想）。
+  // 1本指を柵や恐竜に使う間は、2本指で移動とズーム（回転は「見る」に戻ってから）
+  controls.touches.ONE = t === "view" ? THREE.TOUCH.PAN : null;
+  controls.touches.TWO = t === "view" ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN;
+  cancelTouchAction();
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
 });
 selectTool("view");
@@ -320,7 +337,6 @@ function nearestEdge(p: THREE.Vector3): EdgeKey | null {
   return best.d < 0.3 ? best.key : null;
 }
 
-let dragStart: { i: number; j: number } | null = null;
 // ドラッグの始めから終わりまでの柵の区間
 function fenceKeysBetween(s: { i: number; j: number }, end: { i: number; j: number }): EdgeKey[] {
   const keys: EdgeKey[] = [];
@@ -335,13 +351,12 @@ function dragEnd(p: THREE.Vector3) {
   return Math.abs(c.i - s.i) >= Math.abs(c.j - s.j) ? { i: c.i, j: s.j } : { i: s.i, j: c.j };
 }
 
-renderer.domElement.addEventListener("pointerdown", (e) => {
-  if (e.button !== 0 || tool === "view") return;
-  const p = groundPoint(e);
-  if (!p) return;
-  if (tool === "fence") {
-    dragStart = nearestCorner(p.x, p.z);
-  } else if (tool === "erase") {
+// 指で触っている数。2本目が触れたら、カメラを動かす操作なので、1本目で始めた柵や置く操作を取り消す
+const touchesDown = new Set<number>();
+
+// 柵を壊す・恐竜を置く（マウスなら押したとき、指ならタップしたとき）
+function applyTool(p: THREE.Vector3) {
+  if (tool === "erase") {
     const key = nearestEdge(p);
     if (key && fences.edges.has(key)) {
       fences.remove(key);
@@ -353,9 +368,43 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   } else if (tool === "pteranodon") {
     // 空を飛ぶので、区画の外でも水の上でも放せる
     spawnFlyer(tool, p.x, p.z);
-  } else {
+  } else if (isDinoTool(tool)) {
     const cell = cellAt(p.x, p.z);
     if (cell && fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell) && craft!.canPlace(tool)) craft!.place(tool, cell.i, cell.j);
+  }
+}
+
+renderer.domElement.addEventListener("pointerdown", (e) => {
+  if (e.pointerType === "touch") {
+    touchesDown.add(e.pointerId);
+    if (touchesDown.size > 1) return cancelTouchAction();
+  }
+  if (e.button !== 0 || tool === "view") return;
+  const p = groundPoint(e);
+  if (!p) return;
+  if (tool === "fence") {
+    dragStart = nearestCorner(p.x, p.z);
+    dragPointer = e.pointerId;
+  } else if (e.pointerType === "touch") {
+    pendingTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  } else {
+    applyTool(p);
+  }
+});
+
+// 指が画面から離れた・ブラウザに取り消された
+function releaseTouch(e: PointerEvent) {
+  touchesDown.delete(e.pointerId);
+  if (e.type === "pointercancel") cancelTouchAction();
+}
+renderer.domElement.addEventListener("pointercancel", releaseTouch);
+renderer.domElement.addEventListener("pointerup", (e) => {
+  const tap = pendingTap;
+  pendingTap = null;
+  // 少しでもずれたら、タップではなく、なぞっただけとみなす（クリックの判定と同じ 6px より少しゆるい 10px。指はマウスよりぶれるため）
+  if (tap && tap.id === e.pointerId && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= 10) {
+    const p = groundPoint(e);
+    if (p) applyTool(p);
   }
 });
 
@@ -401,7 +450,8 @@ renderer.domElement.addEventListener("pointermove", (e) => {
 });
 
 renderer.domElement.addEventListener("pointerup", (e) => {
-  if (tool !== "fence" || !dragStart) return;
+  if (e.pointerType === "touch") touchesDown.delete(e.pointerId);
+  if (tool !== "fence" || !dragStart || e.pointerId !== dragPointer) return;
   const p = groundPoint(e);
   if (p) {
     const keys = fenceKeysBetween(dragStart, dragEnd(p));
@@ -415,8 +465,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     craft!.changed();
     refreshStatus();
   }
-  dragStart = null;
-  previewLine.visible = false;
+  cancelTouchAction();
 });
 
 // WASD で地面に沿って移動、Q/E で回転。カメラの向きに合わせて動かす
