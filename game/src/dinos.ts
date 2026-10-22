@@ -6,7 +6,7 @@ import { cellAt, cellCenter, cellKey, type Cell } from "./grid";
 import { heightAt } from "./terrain";
 import { isWaterCell } from "./water";
 
-export type SpeciesId = "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus";
+export type SpeciesId = "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus" | "stegosaurus" | "allosaurus";
 
 type Species = {
   name: string;
@@ -21,6 +21,9 @@ type Species = {
   //   計算するので、この速さなら足はすべらない）→ 0.084/秒 × 体長 11m ＝ 0.92m/秒
   //   マイアサウラ・エイニオサウルス: エドモントサウルスと同じ動きの数式（歩幅だけ体に合わせた）→ 0.0908/秒 × 9m ＝ 0.82m/秒、
   //   0.1395/秒 × 5m ＝ 0.70m/秒（tools/blender/species/maiasaura.py・einiosaurus.py が出す値）
+  //   ステゴサウルス: 同じ動きの数式 → 0.0938/秒 × 9m ＝ 0.84m/秒（tools/blender/species/stegosaurus.py が出す値）
+  //   アロサウルス: ティラノと同じ二足の動き。足の長さ 0.29 × 振り幅 ±18° → 1歩で 0.179、地面についている 1.26秒
+  //   → 0.142/秒 × 体長 9.7m ＝ 1.38m/秒（1周期は Alexander 1976 の式で決めた。tools/blender/species/allosaurus.py）
   speed: number;
   restClips: string[]; // 着いたあとに、どれかをしばらく再生する
   // 水を飲むときの動き。トリケラトプスは食べる動き（頭を地面の近くまで下げる）を使い回す。
@@ -45,6 +48,12 @@ export const SPECIES: Record<SpeciesId, Species> = {
   einiosaurus: {
     name: "エイニオサウルス", url: "/models/einiosaurus.glb", length: 5, speed: 0.7, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Drink",
   },
+  // モリソン層（ジュラ紀）の2種（docs/morrison.md）。体長はロンドン自然史博物館の値
+  stegosaurus: {
+    name: "ステゴサウルス", url: "/models/stegosaurus.glb", length: 9, speed: 0.84, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Drink",
+  },
+  // 肉食なので食べる動きは無い（ティラノと同じ）
+  allosaurus: { name: "アロサウルス", url: "/models/allosaurus.glb", length: 9.7, speed: 1.38, restClips: ["Idle"], drinkClip: "Drink" },
 };
 
 // 種の一覧（並べる順番）。ボタンや保存など、全部の種をくり返す所はこれを使う

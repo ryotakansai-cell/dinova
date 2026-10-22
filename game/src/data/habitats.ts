@@ -180,6 +180,54 @@ export const HABITATS = {
       sources: ["bennett1994"],
     },
   },
+  // ステゴサウルスとアロサウルスの地層。DINOVA で初めてのジュラ紀（それまでの地層は全部白亜紀）。docs/morrison.md
+  morrison: {
+    name: "モリソン層",
+    place: "北アメリカの西部（アメリカのユタ州・コロラド州・ワイオミング州など）",
+    // 年代を測った火山灰の層（9か所）の範囲。いちばん下の層 1億5,684万年前・いちばん上 1億4,974万年前（Trujillo & Kowallis 2015 の表）。
+    // 測っていない地層の上の端は、もう少し新しいかもしれない
+    eraMa: { min: 149.7, max: 156.8, sources: ["trujilloKowallis2015"] },
+    facts: [
+      {
+        text: "ジュラ紀の後期にたまった地層。はさまっている火山灰の層の年代から、約1億5,700万〜1億5,000万年前のものと分かる。",
+        sources: ["trujilloKowallis2015"],
+      },
+      {
+        text: "あたたかく、季節のある、雨の少ない（半乾燥の）気候だったと考えられている。水の多くは、西の山から川や地下水で流れてきて、低い所の湿地や湖にたまった。",
+        sources: ["turnerPeterson2004", "parrish2004"],
+      },
+      {
+        text: "川ぞいには、背の高さのちがう木が何段にも重なる林があり、いろいろな生き物がいた。雨の季節には、平原や湿地に草のような植物（木でない植物）が茂った。",
+        sources: ["turnerPeterson2004", "parrish2004"],
+      },
+      {
+        text: "シダ・ソテツ・イチョウ・トクサの仲間と、恐竜より高い針葉樹の化石が見つかっている。花の咲く植物と草（イネの仲間）は、まだ無かったと考えられている。白亜紀より古い地層から見つかっていないため。",
+        sources: ["npsMorrison"],
+      },
+      {
+        text: "ユタ州のクリーブランド・ロイドの採掘場からは、1万2,000以上の骨が見つかり、少なくとも74頭ぶん。骨の4分の3以上がアロサウルスなどの肉食の恐竜のもので、アロサウルスは46頭より多い。",
+        sources: ["blmJurassicNM"],
+      },
+    ],
+    encounters: [
+      {
+        species: ["allosaurus", "stegosaurus"],
+        facts: [
+          {
+            text: "アロサウルスのしっぽの骨に、ステゴサウルスのしっぽのトゲの先が強く当たった跡がある。骨の一部がくだけ、トゲの先が骨に突き刺さっていた。ステゴサウルスが、しっぽのトゲで身を守っていた証拠と考えられている。",
+            sources: ["carpenter2005", "mallison2011"],
+          },
+        ],
+      },
+    ],
+    conditions: {
+      // 植物は国立公園局のページの一覧（シダ・ソテツ・イチョウ・トクサ・針葉樹）。トクサは PlantKind に無いので入れていない。
+      // 水は、川・湿地・湖（Turner & Peterson 2004）
+      plants: ["conifer", "fern", "cycad", "ginkgo"],
+      water: ["river", "swamp", "pond"],
+      sources: ["npsMorrison", "turnerPeterson2004"],
+    },
+  },
 } satisfies Record<string, Habitat>;
 
 export type HabitatId = keyof typeof HABITATS;

@@ -26,6 +26,8 @@ import rig_common  # noqa: E402
 
 species_name = sys.argv[sys.argv.index("--") + 1]
 species = importlib.import_module(species_name)
+# 自動のウェイトのときに拡大する倍率。種のファイルに HEAT_SCALE があればそれを使う（rig_common.S の説明）
+rig_common.S = getattr(species, "HEAT_SCALE", rig_common.S)
 src, dst, preview_dir = rig_common.parse_args(skip=1)
 mesh_obj, verts = rig_common.load_mesh(src)
 rig_common.run(src, dst, preview_dir, mesh_obj, verts, species.bones(verts), species.MOTIONS)

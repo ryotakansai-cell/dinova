@@ -1,41 +1,31 @@
-"""二足の恐竜（ティラノサウルス）に骨を入れ、動き（歩く・休む・伏せる・眠る・起き上がる）を付けて GLB で書き出す。
+"""二足の恐竜（ティラノ・アロサウルス）に骨を入れ、動き（歩く・休む・飲む・伏せる・眠る・起き上がる）を付けて GLB で書き出す。
 
 使い方（Blender を画面なしで動かす）:
-  "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b -P rig_biped.py -- <入力.glb> <出力.glb> [確認画像のフォルダ]
+  "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b -P rig_biped.py -- <種> <入力.glb> <出力.glb> [確認画像のフォルダ]
+  <種> は species/ の下のファイルの名前（trex・allosaurus）
 
 前提: decimate_glb.py で軽くしたモデル（頭が GLB の +Z ＝ Blender の -Y、足の裏が高さ 0、体長およそ 1）。
-骨の位置は、models/trellis2/trex の 2万面の版を、輪切りと高さごとの足の中心線で測って決めた（2026-10-18）。
-別の二足の恐竜（ラプトルなど）に使うときは、下の数字を測り直す。動きの数式は biped_motions.py。
+骨の位置（BODY・TAIL・ARM・LEGS）と動き（MOTIONS）は、種ごとのファイル（species/<種>.py）に分けた。
+2026-10-22 にアロサウルスを足すまでは、ティラノの数字をここに直接書いていた（rig_quadruped.py と同じ形にそろえた）。
+動きの数式は biped_motions.py。
 """
 
+import importlib
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE / "species"))
 import biped_motions  # noqa: E402
 import rig_common  # noqa: E402
 
-# 体の中心線（Blender 座標。y は前が -、z は高さ）。測った値:
-# 頭 y -0.50〜-0.29（あごの下 z≈0.28、頭のてっぺん z≈0.43）、首 y -0.29〜-0.20、腹の下 z≈0.20、
-# しっぽは y 0.08〜0.50 で z≈0.32。参考画像が少し斜めからだったので、しっぽの先は +X（左）へ 0.1 曲がっている
-BODY = {
-    "hips": ((0, 0.03, 0.30), (0, -0.08, 0.30)),
-    "chest": ((0, -0.08, 0.30), (0, -0.20, 0.31)),
-    "neck": ((0, -0.20, 0.31), (0, -0.29, 0.33)),
-    "head": ((0, -0.29, 0.33), (0, -0.49, 0.33)),
-}
-TAIL = [(0, 0.03, 0.30), (0, 0.12, 0.326), (0.003, 0.21, 0.328), (0.015, 0.30, 0.33), (0.045, 0.39, 0.32), (0.10, 0.49, 0.272)]
-# 腕: 肩 → ひじ → 手の先。y -0.30〜-0.19、z 0.17〜0.26 の所にぶら下がっている
-ARM = [(0.045, -0.21, 0.25), (0.05, -0.245, 0.21), (0.05, -0.27, 0.17)]
-# 足: 腰の関節 → ひざ → かかと → 指の付け根 → 指先。高さごとの足の中心線から。
-# 右足（-X）が前、左足（+X）が後ろに出た立ち姿
-LEGS = {
-    "L": [(0.05, -0.01, 0.29), (0.055, -0.065, 0.19), (0.045, 0.02, 0.08), (0.045, 0.0, 0.02), (0.05, -0.075, 0.008)],
-    "R": [(-0.06, -0.03, 0.29), (-0.07, -0.09, 0.20), (-0.058, -0.045, 0.08), (-0.06, -0.07, 0.02), (-0.065, -0.165, 0.008)],
-}
-
-src, dst, preview_dir = rig_common.parse_args()
+species = importlib.import_module(sys.argv[sys.argv.index("--") + 1])
+# 自動のウェイトのときに拡大する倍率。種のファイルに HEAT_SCALE があればそれを使う（rig_common.S の説明）
+rig_common.S = getattr(species, "HEAT_SCALE", rig_common.S)
+src, dst, preview_dir = rig_common.parse_args(skip=1)
 mesh_obj, verts = rig_common.load_mesh(src)
+BODY, TAIL, ARM, LEGS = species.BODY, species.TAIL, species.ARM, species.LEGS
 
 bones = [
     ("root", (0, 0, 0), (0, -0.15, 0), None, False, False),
@@ -62,4 +52,4 @@ biped_motions.configure({
     side: dict(zip(("hip", "knee", "ankle", "ball", "toe"), [(p[1], p[2]) for p in LEGS[side]]))
     for side in ("L", "R")
 })
-rig_common.run(src, dst, preview_dir, mesh_obj, verts, bones, biped_motions.MOTIONS)
+rig_common.run(src, dst, preview_dir, mesh_obj, verts, bones, species.MOTIONS)

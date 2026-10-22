@@ -17,9 +17,10 @@ const mid = (r: { min: number; max: number }) => (r.min + r.max) / 2;
 
 export function timelineHtml(): string {
   const trex = findSpecies("trex");
-  const stego = TIME_MARKS.stegosaurus;
+  // ステゴサウルスは 2026-10-22 から図鑑の種になったので、年表の目印（TIME_MARKS）ではなく図鑑のデータから読む
+  const stego = findSpecies("stegosaurus");
   const human = TIME_MARKS.human;
-  if (!trex) return "";
+  if (!trex || !stego) return "";
 
   // 帯の区切り: 3つの紀と、そのあとの新生代（恐竜の時代のあと〜今）
   const lastEnd = PERIODS[PERIODS.length - 1].end.ma;

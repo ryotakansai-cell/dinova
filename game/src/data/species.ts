@@ -397,6 +397,137 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     needs: { food: { plants: ["conifer"] } },
     model: { url: "/models/einiosaurus.glb", clip: "Idle" },
   },
+  // --- モリソン層（ジュラ紀）の2種。2026-10-22。調べたことは docs/morrison.md
+  {
+    id: "stegosaurus",
+    name: {
+      ja: "ステゴサウルス",
+      en: "Stegosaurus",
+      scientific: "Stegosaurus stenops",
+      meaning: { text: "「屋根のトカゲ」という意味。", sources: ["nhmStegosaurus"] },
+    },
+    summary: "背中に大きな板が並び、しっぽの先にトゲを持つ、草食の恐竜。ジュラ紀の恐竜。",
+    diet: "herbivore",
+    eraMa: { min: 145, max: 152, sources: ["nhmStegosaurus"] },
+    habitat: "morrison",
+    lengthM: { min: 9, max: 9, sources: ["nhmStegosaurus"] },
+    // ほぼ全身の骨格「ソフィー」の体重。ソフィーは大人になりきる前の個体（Maidment ら 2015）なので、大人はもっと重かったはず。
+    // 大人の体重を骨格から計算した値は、今回確かめていない
+    weightT: { min: 1.6, max: 1.6, sources: ["brassey2015"] },
+    food: [{ text: "植物を食べた。大きくて、ゆっくり動く草食の恐竜。", sources: ["nhmStegosaurus"] }],
+    known: [
+      { text: "背中の板は、骨格にくっついていたのではなく、皮ふの中にうまっていた。", sources: ["nhmStegosaurus"] },
+      { text: "脳は、スモモ（プラム）くらいの大きさだった。", sources: ["nhmStegosaurus"] },
+      { text: "しっぽの先のトゲで、身を守ったと考えられている。", sources: ["nhmStegosaurus"] },
+      {
+        text: "ほぼ全身がそろった骨格「ソフィー」が、ワイオミング州で見つかっている。死んですぐ池のような所にうまったので、よく残った。骨から、まだ大人になりきっていなかったと分かった。",
+        sources: ["maidment2015"],
+      },
+      {
+        text: "ソフィーの体重は、骨格をコンピューターの中で組み立てて、約1,560kg と計算された。",
+        sources: ["brassey2015"],
+      },
+      {
+        text: "2024年、コロラド州で見つかった骨格「アペックス」が競売にかけられ、約4,460万ドルで売れた。恐竜の化石でいちばん高い値段。研究者からは、博物館や大学が化石を買えなくなる、と心配する声が出た。",
+        sources: ["popsciApex2024"],
+      },
+    ],
+    debated: [
+      {
+        text: "背中の板は何のためにあったか。風で体を冷やす「ひれ」だったという研究がある。板の血管の跡は、板が育つためのもので、主に仲間や種を見分けるための飾りだった、と考える研究もある。博物館は、敵をおどかしたか、仲間を見分けたのかもしれない、と書いている。",
+        sources: ["farlow1976", "main2005", "nhmStegosaurus"],
+      },
+      {
+        text: "しっぽのトゲは、どの向きに生えていたか。外へ斜めに約45度で開く復元がある。つながったまま見つかった骨格のトゲの向きは、うまる前に体がくさって、しっぽの方へ寄った形かもしれず、生きていたときは、もっと横を向いていたという考えもある。",
+        sources: ["mallison2011"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "どうやって寝ていたか。オスとメスの見分け方。", sources: [] },
+      { text: "大人の体重（ソフィーは大人になりきる前だった）。", sources: ["maidment2015"] },
+    ],
+    dinova: [
+      {
+        text: "体の色は想像。雨の少ない開けた土地に合わせて黄土色にし、おなかは淡くした。板の輪の模様も想像で、板が仲間への合図だったという考えを見せるため、目立つ模様にした。",
+        sources: ["main2005"],
+      },
+      { text: "背中の板は2列にして、左右で互い違いに並べた。", sources: [] },
+      { text: "しっぽのトゲは、上と外へ斜めに開く形にした。向きは研究で分かれている。", sources: ["mallison2011"] },
+      { text: "寝るときは、足を体の下に折りたたんでしゃがむ。寝方は分からないので、近い仲間の鳥やワニに合わせた。", sources: [] },
+    ],
+    // 何を食べたかは分かっていないので、同じ地層で見つかっている低い植物（シダ・ソテツ）を目安にした
+    needs: { food: { plants: ["fern", "cycad"] } },
+    model: { url: "/models/stegosaurus.glb", clip: "Idle" },
+  },
+  {
+    id: "allosaurus",
+    name: {
+      ja: "アロサウルス",
+      en: "Allosaurus",
+      scientific: "Allosaurus fragilis",
+      meaning: { text: "「ちがうトカゲ」という意味。", sources: ["nhmAllosaurus"] },
+    },
+    summary: "ジュラ紀の北アメリカにいた、大きな肉食の恐竜。ふちがギザギザの、短剣のような歯を持つ。",
+    diet: "carnivore",
+    eraMa: { min: 145, max: 152, sources: ["nhmAllosaurus"] },
+    habitat: "morrison",
+    lengthM: { min: 9.7, max: 9.7, sources: ["nhmAllosaurus"] },
+    weightT: { min: 2.7, max: 2.7, sources: ["nhmAllosaurus"] },
+    food: [
+      {
+        text: "同じころの草食の恐竜をおそって食べた。ステゴサウルスもおそったかもしれない。大きな竜脚類（首の長い恐竜）の死体も食べた。",
+        sources: ["nhmAllosaurus"],
+      },
+    ],
+    known: [
+      { text: "歯は短剣のような形で、ふちがギザギザになっている。", sources: ["nhmAllosaurus"] },
+      {
+        text: "ユタ州のクリーブランド・ロイドの採掘場では、アロサウルスが46頭より多く見つかっている。",
+        sources: ["blmJurassicNM"],
+      },
+      {
+        text: "1991年にワイオミング州で見つかった、大人になりきる前の個体（愛称「ビッグ・アル」）は、あばら骨・背骨・肩・手・足など、たくさんの骨にけがや病気の跡があった。",
+        sources: ["hanna2002"],
+      },
+      { text: "皮ふの跡の化石から、体は鱗におおわれていたと分かっている。", sources: ["hendrickx2022"] },
+      {
+        text: "2020年、モリソン層の下の方（古い方）の地層から、新しい種 アロサウルス・ジムマドセニ が名付けられた。鼻の横に、刃のようなとさかがある。",
+        sources: ["chureLoewen2020"],
+      },
+    ],
+    debated: [
+      {
+        text: "どうやって獲物をしとめたか。頭の骨の強さをコンピューターで計算した研究では、かむ力は弱いのに、頭の骨はとても丈夫だった。特別な食べ方をしていたと考えられている。",
+        sources: ["rayfield2001"],
+      },
+      {
+        text: "群れで狩りをしたか。骨がまとまって見つかるので群れという考えもあるが、協力していたかは分からない。仲間のアロサウルスにかまれた跡のある骨もある。",
+        sources: ["nhmAllosaurus"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "生きている大きな草食の恐竜をおそったのか、おもに死体を食べたのか。", sources: ["nhmAllosaurus"] },
+      { text: "どうやって寝ていたか。", sources: [] },
+    ],
+    dinova: [
+      {
+        text: "体の色は想像。川ぞいの林でまちぶせしやすいよう、オリーブ色にまだら模様にした。目の前の出っぱりの赤も想像で、仲間への合図の色にした。",
+        sources: [],
+      },
+      {
+        text: "唇があって、口を閉じると歯が隠れる形にした（ティラノと同じ）。唇があったかは、研究で分かれている。",
+        sources: ["cullen2023"],
+      },
+      {
+        text: "寝るときは、足の甲を地面につけてしゃがむ。獣脚類がしゃがんで休んだ跡の化石にならった（ティラノと同じ）。",
+        sources: [],
+      },
+    ],
+    needs: { food: { prey: ["stegosaurus"] } },
+    model: { url: "/models/allosaurus.glb", clip: "Idle" },
+  },
   {
     id: "pteranodon",
     name: {

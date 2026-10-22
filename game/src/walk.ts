@@ -59,6 +59,10 @@ const BODY: Record<SpeciesId, { front: number; back: number; radius: number; hei
   trex: { front: 0.4, back: 0.4, radius: 0.1, height: 0.43 },
   maiasaura: { front: 0.4, back: 0.4, radius: 0.1, height: 0.33 },
   einiosaurus: { front: 0.37, back: 0.37, radius: 0.13, height: 0.49 },
+  // ステゴサウルス: GLB の幅 ±0.12（後ろ足の外側）・高さ 0.49（背中の板の先）→ 太さ 0.12、線分は ±0.38
+  stegosaurus: { front: 0.38, back: 0.38, radius: 0.12, height: 0.49 },
+  // アロサウルス: GLB の胴の幅 ±0.12・高さ 0.46（頭のてっぺん）→ 太さ 0.1、線分は ±0.4（ティラノと同じ形）
+  allosaurus: { front: 0.4, back: 0.4, radius: 0.1, height: 0.46 },
 };
 
 type View = "third" | "first";

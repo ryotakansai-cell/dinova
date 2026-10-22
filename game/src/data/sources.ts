@@ -409,6 +409,112 @@ export const SOURCES = {
     url: "https://openlibrary.org/isbn/9780691137209",
   },
 
+  // --- モリソン層の2種（ステゴサウルス・アロサウルス。2026-10-22。docs/morrison.md）
+  // 論文は Crossref で題名・著者・年を、OpenAlex か PubMed か掲載誌のページで要旨を確かめた
+  nhmAllosaurus: {
+    label: "ロンドン自然史博物館（アロサウルス）",
+    title: "Allosaurus（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/allosaurus.html",
+  },
+  npsMorrison: {
+    label: "アメリカ国立公園局（恐竜国定公園）",
+    title: "Morrison Formation",
+    where: "Dinosaur National Monument, National Park Service",
+    url: "https://www.nps.gov/dino/learn/nature/morrison-formation.htm",
+  },
+  trujilloKowallis2015: {
+    label: "Trujillo & Kowallis 2015",
+    title: "Recalibrated legacy 40Ar/39Ar ages for the Upper Jurassic Morrison Formation, Western Interior, U.S.A.",
+    where: "Geology of the Intermountain West",
+    url: "https://doi.org/10.31711/giw.v2.pp1-8",
+  },
+  turnerPeterson2004: {
+    label: "Turner & Peterson 2004",
+    title: "Reconstruction of the Upper Jurassic Morrison Formation extinct ecosystem—a synthesis",
+    where: "Sedimentary Geology",
+    url: "https://doi.org/10.1016/j.sedgeo.2004.01.009",
+  },
+  parrish2004: {
+    label: "Parrish ら 2004",
+    title: "Jurassic \"savannah\"—plant taphonomy and climate of the Morrison Formation (Upper Jurassic, Western USA)",
+    where: "Sedimentary Geology",
+    url: "https://pubs.usgs.gov/publication/70027238",
+  },
+  maidment2015: {
+    label: "Maidment ら 2015",
+    title: "The Postcranial Skeleton of an Exceptionally Complete Individual of the Plated Dinosaur Stegosaurus stenops",
+    where: "PLOS ONE",
+    url: "https://doi.org/10.1371/journal.pone.0138352",
+  },
+  brassey2015: {
+    label: "Brassey ら 2015",
+    title: "Body mass estimates of an exceptionally complete Stegosaurus",
+    where: "Biology Letters",
+    url: "https://doi.org/10.1098/rsbl.2014.0984",
+  },
+  farlow1976: {
+    label: "Farlow ら 1976",
+    title: "Plates of the Dinosaur Stegosaurus: Forced Convection Heat Loss Fins?",
+    where: "Science",
+    url: "https://doi.org/10.1126/science.192.4244.1123",
+  },
+  main2005: {
+    label: "Main ら 2005",
+    title: "The evolution and function of thyreophoran dinosaur scutes: implications for plate function in stegosaurs",
+    where: "Paleobiology",
+    url: "https://doi.org/10.1666/0094-8373(2005)031[0291:TEAFOT]2.0.CO;2",
+  },
+  // 本の章。本は見ていない。内容（アロサウルスのしっぽの骨の傷）は、この章を引用した Mallison 2011 の本文で確かめた
+  carpenter2005: {
+    label: "Carpenter ら 2005",
+    title: "Evidence for predator-prey relationships: examples for Allosaurus and Stegosaurus（The Carnivorous Dinosaurs の章。ISBN 9780253345394）",
+    where: "Indiana University Press",
+    url: "https://openlibrary.org/isbn/9780253345394",
+  },
+  mallison2011: {
+    label: "Mallison 2011",
+    title: "Defense capabilities of Kentrosaurus aethiopicus Hennig, 1915",
+    where: "Palaeontologia Electronica",
+    url: "https://palaeo-electronica.org/2011_2/255/index.html",
+  },
+  hanna2002: {
+    label: "Hanna 2002",
+    title: "Multiple injury and infection in a sub-adult theropod dinosaur Allosaurus fragilis with comparisons to allosaur pathology in the Cleveland-Lloyd Dinosaur Quarry Collection",
+    where: "Journal of Vertebrate Paleontology",
+    url: "https://doi.org/10.1671/0272-4634(2002)022[0076:MIAIIA]2.0.CO;2",
+  },
+  rayfield2001: {
+    label: "Rayfield ら 2001",
+    title: "Cranial design and function in a large theropod dinosaur",
+    where: "Nature",
+    url: "https://doi.org/10.1038/35059070",
+  },
+  chureLoewen2020: {
+    label: "Chure & Loewen 2020",
+    title: "Cranial anatomy of Allosaurus jimmadseni, a new species from the lower part of the Morrison Formation",
+    where: "PeerJ",
+    url: "https://doi.org/10.7717/peerj.7803",
+  },
+  hendrickx2022: {
+    label: "Hendrickx ら 2022",
+    title: "Morphology and distribution of scales, dermal ossifications, and other non-feather integumentary structures in non-avialan theropod dinosaurs",
+    where: "Biological Reviews",
+    url: "https://doi.org/10.1111/brv.12829",
+  },
+  blmJurassicNM: {
+    label: "アメリカ国土管理局",
+    title: "Utah - Jurassic National Monument（クリーブランド・ロイドの恐竜の採掘場）",
+    where: "Bureau of Land Management",
+    url: "https://www.blm.gov/programs/national-conservation-lands/utah/jurassic-national-monument",
+  },
+  popsciApex2024: {
+    label: "Popular Science 2024",
+    title: "Stegosaurus 'Apex' sold for nearly $45 million to a billionaire（2024年7月18日）",
+    where: "Popular Science",
+    url: "https://www.popsci.com/science/stegosaurus-skeleton-sale/",
+  },
+
   // --- 復元の話（どの恐竜にも当てはまる）
   allentoft2012: {
     label: "Allentoft ら 2012",

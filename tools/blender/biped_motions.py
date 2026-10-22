@@ -14,6 +14,9 @@ import math
 
 TAIL_BONES = 5
 _geom = {}
+# 立っている動き（歩く・休む・飲む）で体を上げる量。立ち姿で左右の足先を真ん中へそろえると、足先が少し下がって地面に沈む種がある。
+# ティラノは 0（沈みは 0.5cm ほど）。伏せる動きは、上げた分から滑らかに下げる
+STAND_RAISE = 0.0
 
 
 def deg(d):
@@ -113,7 +116,7 @@ def walk(t):
         pose[f"arm_upper.{side}"] = (deg(4) * math.sin(4 * math.pi * t), 0, 0)
     # しっぽは腰のひねりと反対へ揺れて、体のつり合いを取る
     _tail(pose, t, 2, 0.8, offset=-deg(3) * s)
-    return pose, 0.006 * math.cos(4 * math.pi * t)
+    return pose, 0.006 * math.cos(4 * math.pi * t) + STAND_RAISE
 
 
 # --- 休む（立ったまま 4 秒）
@@ -131,12 +134,13 @@ def idle(t):
     pose["head"] = (deg(2) * math.sin(4 * math.pi * t + 1), 0, look * 0.5)
     pose["chest"] = (deg(0.8) * math.sin(4 * math.pi * t), 0, 0)  # 息
     _tail(pose, t, 2, 0.6)
-    return pose, 0.0
+    return pose, STAND_RAISE
 
 
 # --- 伏せる・眠る・起き上がる。小型の獣脚類 Mei long は、鳥と同じく足を体の下に折りたたみ、
 # 頭を前足の下に入れた姿の化石がある（Xu & Norell 2004）。獣脚類がしゃがんで休んだ跡の化石もある（Milner ら 2009）
 SLEEP_DROP = 0.15  # 腹（地面から約 0.20）が地面すれすれに来る量。0.17 では 2.2cm 沈んだ
+SLEEP_ARM = deg(-20)  # 伏せたときの腕の振り（- が前）。腕の長い種は、手が地面に刺さらないよう種のファイルで大きくする
 LIE_FRAMES = 90
 SLEEP_FRAMES = 150
 GETUP_FRAMES = 90
@@ -155,8 +159,8 @@ def _rest_pose(k, breath=0.0):
     for i in range(TAIL_BONES):
         pose[f"tail{i + 1}"] = (deg(-4) * k, 0, 0)
     for side in ("L", "R"):
-        pose[f"arm_upper.{side}"] = (deg(-20) * k, 0, 0)  # 腕は前へ寄せて、地面に刺さらないように
-    return pose, -SLEEP_DROP * k
+        pose[f"arm_upper.{side}"] = (SLEEP_ARM * k, 0, 0)  # 腕は前へ寄せて、地面に刺さらないように
+    return pose, -SLEEP_DROP * k + STAND_RAISE * (1 - k)
 
 
 def lie_down(t):
@@ -177,7 +181,7 @@ def get_up(t):
 # 角度は、骨の位置から口先の高さを計算して決めた: 胸15°・首25°・頭22°で、口先が地面から約 0.035（体長12mで約0.4m）、
 # 体の中心から約 0.33（約4m）前。ゲームでは水辺のマスの中心（水のマスとの境目から2m）に立つので、口が水の上に届く
 DRINK_FRAMES = 150
-_DRINK = {"chest": deg(15), "neck": deg(25), "head": deg(22)}
+DRINK = {"chest": deg(15), "neck": deg(25), "head": deg(22)}
 
 
 def drink(t):
@@ -190,18 +194,23 @@ def drink(t):
     for side in ("L", "R"):
         pose[f"thigh.{side}"] = (_neutral(side), 0, 0)
         pose[f"toe.{side}"] = (-_neutral(side) * 0.9, 0, 0)
-    pose["chest"] = (_DRINK["chest"] * down, 0, 0)
-    pose["neck"] = (_DRINK["neck"] * down, 0, 0)
-    pose["head"] = (_DRINK["head"] * down - deg(6) * sip * down, 0, 0)
+    pose["chest"] = (DRINK["chest"] * down, 0, 0)
+    pose["neck"] = (DRINK["neck"] * down, 0, 0)
+    pose["head"] = (DRINK["head"] * down - deg(6) * sip * down, 0, 0)
     # 前が重くなる分、しっぽを少し上げてつり合いを取る（後ろを向く骨は + が上向き）。左右にもゆっくり揺らす
     for i in range(TAIL_BONES):
         pose[f"tail{i + 1}"] = (deg(2) * down, 0, deg(1.5 + 0.6 * i) * math.sin(2 * math.pi * t - 0.6 * i))
     for side in ("L", "R"):
         pose[f"arm_upper.{side}"] = (deg(-15) * down, 0, 0)  # 胸が前へ傾く分、腕を体に寄せる
-    return pose, 0.0
+    return pose, STAND_RAISE
 
 
-MOTIONS = [
-    ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Drink", DRINK_FRAMES, drink),
-    ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
-]
+def motions():
+    """動きの一覧。種のファイルで WALK_FRAMES などを書き換えたあとに呼び直す（hadrosaur_motions.py と同じ形）。"""
+    return [
+        ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Drink", DRINK_FRAMES, drink),
+        ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
+    ]
+
+
+MOTIONS = motions()

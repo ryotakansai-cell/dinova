@@ -144,6 +144,10 @@ function addFreeRects() {
   // どちらの区画にも池が入るようにした（水を飲みに行けるように）
   addRect(mid - 8, mid + 5, mid + 1, mid + 11);
   addRect(mid + 5, mid + 6, mid + 13, mid + 12);
+  // モリソン層（ジュラ紀）の2種。地図の奥の川をまたぐ区画にして、川を水場にした（モリソン層も川のある平原だった）。
+  // アロサウルスは肉食なので、ステゴサウルスとは別の区画にする（肉食が草食をおそう仕組みはまだ無いが、ティラノと同じ扱い）
+  addRect(mid - 14, mid - 16, mid - 6, mid - 10);
+  addRect(mid - 2, mid - 19, mid + 6, mid - 13);
 }
 addFreeRects();
 fences.updateRegions();
@@ -179,6 +183,8 @@ function buildFreeLayout() {
   spawn("maiasaura", mid - 6, mid + 6);
   spawn("maiasaura", mid - 4, mid + 9);
   spawn("einiosaurus", mid + 7, mid + 8);
+  spawn("stegosaurus", mid - 11, mid - 11);
+  spawn("allosaurus", mid + 3, mid - 14);
   // 空を飛ぶプテラノドンも1頭。空にも生き物がいると分かるように（ボタンで何頭でも足せる）
   spawnFlyer("pteranodon", 0, 10);
 }

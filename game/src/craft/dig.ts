@@ -23,6 +23,8 @@ export const DIG_SITES: { habitat: HabitatId; scene: string }[] = [
   { habitat: "hellCreek", scene: "川岸の崖" },
   // トゥー・メディスン層の化石は、草木の少ない、けずられた丘（バッドランド）から出る
   { habitat: "twoMedicine", scene: "草木の少ない丘の斜面" },
+  // モリソン層の上の部分（ブラッシー・ベイスン部層）は、色とりどりの泥岩の地層（Trujillo & Kowallis 2015 の表紙の写真の説明）
+  { habitat: "morrison", scene: "色とりどりのしまもようの崖" },
 ];
 
 // その地層から出る種

@@ -61,6 +61,10 @@ export const SPECIES_ECONOMY: Record<SpeciesId, SpeciesEconomy> = {
   maiasaura: { digWeight: 0.6, research: 7, restoreCost: 1300, restoreSec: 33, income: 35 },
   // 体長 5m の草食。いちばん小さいので、いちばん安くした（仮）
   einiosaurus: { digWeight: 0.4, research: 6, restoreCost: 900, restoreSec: 25, income: 25 },
+  // モリソン層（2026-10-22）。骨格の数を数えた調べは今回見ていないので、出る割合は仮。
+  // ステゴサウルスは体長 9m の草食で、エドモントサウルス（11m）より少し安く、アロサウルスは肉食でティラノより少し安くした（仮）
+  stegosaurus: { digWeight: 0.55, research: 7, restoreCost: 1400, restoreSec: 34, income: 38 },
+  allosaurus: { digWeight: 0.45, research: 8, restoreCost: 2200, restoreSec: 42, income: 55 },
 };
 
 // 仮の収入。来場者とお金（「進める順番」の3）を作ったら、来場者が払う入場料に置き換える

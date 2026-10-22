@@ -1,13 +1,17 @@
 """GLB の面を減らし、絵を縮めて、ブラウザ向けの軽い GLB にする。
 
 使い方（Blender を画面なしで動かす）:
-  "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b -P decimate_glb.py -- <入力.glb> <出力.glb> <面の数> [絵の大きさ] [draco 0|1]
+  "C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe" -b -P decimate_glb.py -- <入力.glb> <出力.glb> <面の数> [絵の大きさ] [draco 0|1] [回す角度]
 
 - 面の数: 減らしたあとの目標（例 20000）
 - 絵の大きさ: 色などの絵の一辺（例 1024）。元は 2048。ブラウザ、とくにスマホの GPU のメモリを節約するため
 - draco: 1 で形のデータを Draco で圧縮する（ファイルが小さくなるが、Three.js 側で DRACOLoader が要る）
-足の裏を高さ 0 にそろえる（ゲームで地面に立たせるとき、位置合わせを不要にするため）。向きは変えない。
+- 回す角度: 真上から見て、Blender の Z 軸のまわりに何度回すか（省略で 0）。骨入れのスクリプトは「頭が Blender の -Y」を前提にするが、
+  TRELLIS.2 はふつう頭を GLB の +Z（Blender の -Y）に作るのに、ステゴサウルスだけ頭が +X になった（2026-10-22）。-90 で +X が -Y になる
+足の裏を高さ 0 にそろえる（ゲームで地面に立たせるとき、位置合わせを不要にするため）。
 """
+
+import math
 
 import sys
 from pathlib import Path
@@ -18,6 +22,7 @@ argv = sys.argv[sys.argv.index("--") + 1:]
 src, dst, target = Path(argv[0]).resolve(), Path(argv[1]).resolve(), int(argv[2])
 tex_size = int(argv[3]) if len(argv) > 3 else 0
 use_draco = len(argv) > 4 and argv[4] == "1"
+yaw = math.radians(float(argv[5])) if len(argv) > 5 else 0.0
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=str(src))
@@ -42,6 +47,12 @@ for o in meshes:
     mod.decimate_type = "COLLAPSE"
     mod.ratio = min(1.0, target / max(1, len(o.data.polygons)))
     bpy.ops.object.modifier_apply(modifier=mod.name)
+
+if yaw:
+    from mathutils import Matrix
+
+    for o in meshes:
+        o.matrix_world = Matrix.Rotation(yaw, 4, "Z") @ o.matrix_world
 
 # 読み込み時の回転などを形に焼き込んでから、いちばん低い点を 0 にする
 bpy.ops.object.select_all(action="SELECT")

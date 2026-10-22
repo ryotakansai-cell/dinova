@@ -121,9 +121,8 @@ export function epochLabel(r: { min: number; max: number }): string {
 // 年表に出す目印（図鑑にいない生き物も、時代の距離を比べるために出す）。
 // 年代は出典で確かめたもの。図鑑の種は species.ts から出すので、ここには書かない
 export type TimeMark = { ja: string; eraMa: Range };
+// ステゴサウルスも前はここにあったが、2026-10-22 に図鑑の種になったので species.ts へ移した
 export const TIME_MARKS = {
-  // ジュラ紀の恐竜の代表として。「ティラノとステゴサウルスは、ティラノと人間より時代が離れている」を見せるため
-  stegosaurus: { ja: "ステゴサウルス", eraMa: { min: 145, max: 152, sources: ["nhmStegosaurus"] } },
   // ホモ・サピエンス（今の人間）。約30万年前から今まで
   human: { ja: "人間", eraMa: { min: 0, max: 0.3, sources: ["smithsonianHomoSapiens"] } },
 } satisfies Record<string, TimeMark>;
