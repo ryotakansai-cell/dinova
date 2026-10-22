@@ -316,7 +316,7 @@ const zukan = createZukan();
 createCredits();
 
 craft = createCraft({
-  scene, fences, dinos, flora, zukan, quality, spawn, selectTool, buildFreeLayout, clear: clearWorld,
+  scene, fences, dinos, flora, zukan, quality, spawn, selectTool, buildFreeLayout, clear: clearWorld, clock: gameClock,
   addFence(key) {
     fences.add(key);
     clearAroundFence(key);
