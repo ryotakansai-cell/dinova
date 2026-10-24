@@ -50,6 +50,9 @@ function placeAboveToolbar(el: HTMLElement) {
 export function createGenkiView(o: GenkiViewOptions) {
   // --- 頭の上の顔
   const faces = new Map<Dino, { sprite: THREE.Sprite; top: number; face: string }>();
+  // 顔を出すのは、様子のカードを開いている恐竜と、「🌱 植える」の道具を選んでいる間の全頭だけ。
+  // 前はいつも全頭に出していたが、顔で肝心の恐竜が隠れた（オーナーの感想、2026-10-24）
+  let showAll = false;
   function syncFaces(dinos: Dino[], visible: boolean) {
     for (const [d, f] of faces) {
       if (!dinos.includes(d)) {
@@ -71,7 +74,7 @@ export function createGenkiView(o: GenkiViewOptions) {
         f = { sprite, top: box.max.y - d.object.position.y, face: "" };
         faces.set(d, f);
       }
-      f.sprite.visible = visible;
+      f.sprite.visible = visible && (showAll || d === shown);
       f.sprite.position.set(d.object.position.x, d.object.position.y + f.top + 1.2, d.object.position.z);
     }
   }
@@ -191,6 +194,10 @@ export function createGenkiView(o: GenkiViewOptions) {
 
   return {
     syncFaces,
+    // 全頭の顔を出すか（植える道具を選んでいる間。どの恐竜の食べ物が足りないかを見ながら植えられるように）
+    setShowAll(on: boolean) {
+      showAll = on;
+    },
     // 元気が変わるのはゆっくりなので、顔とカードの書き直しは 0.5秒ごと（左上の状態と同じ）
     refresh() {
       updateFaces();

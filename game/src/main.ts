@@ -414,6 +414,7 @@ const selectTool = createToolbar((t) => {
   setTapFenceStart(null);
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
   genkiView?.showPicker(t === "plant", craft?.mode === "manage");
+  genkiView?.setShowAll(t === "plant");
 });
 selectTool("view");
 
