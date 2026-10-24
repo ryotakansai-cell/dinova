@@ -23,6 +23,8 @@ FPS = 30
 # アロサウルス（2026-10-22）は 10 倍でも全部の頂点で失敗し、100 倍で 77個だけになった（爪などの小さな部品が55個に分かれていた）。
 # 種のファイルに HEAT_SCALE を書くと、その種だけ倍率を変えられる
 S = 10.0
+# 腕の骨が持ってよい頂点の高さの上限（肩からの高さ）。None なら何もしない。種のファイルの ARM_ABOVE_SHOULDER で決める（bind() の説明）
+ARM_ABOVE_SHOULDER = None
 
 
 def parse_args(skip=0):
@@ -115,6 +117,36 @@ def bind(arm, mesh_obj, verts):
 
         groups[min(deform_bones, key=dist).name].add([idx], 1.0, "REPLACE")
     print(f"[rig] bones={len(arm.data.bones)} verts={len(verts)} orphans_fixed={len(orphans)}")
+
+    # 腕の骨は、肩より上の頂点を持たない（ARM_ABOVE_SHOULDER を種のファイルで決めたときだけ）。
+    # 首の長い二足（プラテオサウルス）は、肩が首の付け根のそばにあり、自動のウェイトが首の付け根の皮ふを腕に付けた。
+    # 首を下げても腕は動かないので、首の背中の皮ふが元の場所に帯のように残った（2026-10-24）
+    if ARM_ABOVE_SHOULDER is not None:
+        arm_bones = [b for b in deform_bones if b.name.startswith("arm_")]
+        others = [b for b in deform_bones if not b.name.startswith("arm_")]
+        moved = 0
+        for v in mesh_obj.data.vertices:
+            if not v.groups:
+                continue
+            top = max(v.groups, key=lambda g: g.weight)
+            bone = next((b for b in arm_bones if groups[b.name].index == top.group), None)
+            if bone is None:
+                continue
+            shoulder = min(arm_bones, key=lambda b: (b.head_local - Vector(verts[v.index])).length).head_local
+            if verts[v.index][2] <= shoulder.z + ARM_ABOVE_SHOULDER:
+                continue
+            p = Vector(verts[v.index])
+
+            def dist(b):
+                a, c = b.head_local, b.tail_local
+                t = max(0.0, min(1.0, (p - a).dot(c - a) / max(1e-9, (c - a).length_squared)))
+                return (a + (c - a) * t - p).length
+
+            for b in arm_bones:
+                groups[b.name].remove([v.index])
+            groups[min(others, key=dist).name].add([v.index], 1.0, "REPLACE")
+            moved += 1
+        print(f"[rig] arm_above_shoulder_moved={moved}")
 
 
 def use_action(arm, action):

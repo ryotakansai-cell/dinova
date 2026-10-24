@@ -36,6 +36,8 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
   { id: "einiosaurus", label: "エイニオサウルス", hint: "区画の中をクリックすると置ける" },
   { id: "stegosaurus", label: "ステゴサウルス", hint: "区画の中をクリックすると置ける" },
   { id: "allosaurus", label: "アロサウルス", hint: "区画の中をクリックすると置ける" },
+  { id: "coelophysis", label: "コエロフィシス", hint: "区画の中をクリックすると置ける" },
+  { id: "plateosaurus", label: "プラテオサウルス", hint: "区画の中をクリックすると置ける" },
   // 翼竜は空を飛ぶので、柵の区画は要らない（柵では閉じこめられない。囲うには鳥かごのような囲いが要る）
   { id: "pteranodon", label: "プテラノドン", hint: "地図のどこかをクリックすると、その上の空に放す。\n区画は要らない（空を飛ぶため）" },
 ];

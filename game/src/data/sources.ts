@@ -515,6 +515,70 @@ export const SOURCES = {
     url: "https://www.popsci.com/science/stegosaurus-skeleton-sale/",
   },
 
+  // --- 三畳紀の2種（コエロフィシス・プラテオサウルス。2026-10-24。docs/triassic.md）
+  // 論文は Crossref で題名・著者・年を、OpenAlex か掲載誌のページで要旨を確かめた
+  nhmCoelophysis: {
+    label: "ロンドン自然史博物館（コエロフィシス）",
+    title: "Coelophysis（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/coelophysis.html",
+  },
+  nhmPlateosaurus: {
+    label: "ロンドン自然史博物館（プラテオサウルス）",
+    title: "Plateosaurus（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/plateosaurus.html",
+  },
+  schwartzGillette1994: {
+    label: "Schwartz & Gillette 1994",
+    title: "Geology and taphonomy of the Coelophysis quarry, Upper Triassic Chinle Formation, Ghost Ranch, New Mexico",
+    where: "Journal of Paleontology",
+    url: "https://doi.org/10.1017/s0022336000026718",
+  },
+  bugosMcDavid2024: {
+    label: "Bugos & McDavid 2024",
+    title: "Juvenile skulls of Coelophysis bauri from Ghost Ranch, New Mexico",
+    where: "Acta Palaeontologica Polonica",
+    url: "https://doi.org/10.4202/app.01085.2023",
+  },
+  nesbitt2006: {
+    label: "Nesbitt ら 2006",
+    title: "Prey choice and cannibalistic behaviour in the theropod Coelophysis",
+    where: "Biology Letters",
+    url: "https://doi.org/10.1098/rsbl.2006.0524",
+  },
+  mallison2010: {
+    label: "Mallison 2010",
+    title: "The Digital Plateosaurus I: Body Mass, Mass Distribution and Posture Assessed Using CAD and CAE on a Digitally Mounted Complete Skeleton",
+    where: "Palaeontologia Electronica",
+    url: "https://palaeo-electronica.org/2010_2/198/index.html",
+  },
+  reissMallison2014: {
+    label: "Reiss & Mallison 2014",
+    title: "Motion range of the manus of Plateosaurus engelhardti",
+    where: "Palaeontologia Electronica",
+    url: "https://palaeo-electronica.org/content/2014/692-plateo-hand",
+  },
+  // 要旨は取れなかった。「重いプラテオサウルスがぬかるみにはまった」という内容は、Schaeffer ら 2024 の本文と、ほかの紹介で確かめた
+  sander1992: {
+    label: "Sander 1992",
+    title: "The Norian Plateosaurus bonebeds of central Europe and their taphonomy",
+    where: "Palaeogeography, Palaeoclimatology, Palaeoecology",
+    url: "https://doi.org/10.1016/0031-0182(92)90100-J",
+  },
+  sanderKlein2005: {
+    label: "Sander & Klein 2005",
+    title: "Developmental Plasticity in the Life History of a Prosauropod Dinosaur",
+    where: "Science",
+    url: "https://doi.org/10.1126/science.1120125",
+  },
+  schaeffer2024: {
+    label: "Schaeffer ら 2024",
+    title: "Paleobiological implications of chevron pathology in the sauropodomorph Plateosaurus trossingensis from the Upper Triassic of SW Germany",
+    where: "PLOS ONE",
+    url: "https://doi.org/10.1371/journal.pone.0306819",
+  },
+
   // --- 復元の話（どの恐竜にも当てはまる）
   allentoft2012: {
     label: "Allentoft ら 2012",

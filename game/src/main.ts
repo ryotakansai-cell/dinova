@@ -148,6 +148,10 @@ function addFreeRects() {
   // アロサウルスは肉食なので、ステゴサウルスとは別の区画にする（肉食が草食をおそう仕組みはまだ無いが、ティラノと同じ扱い）
   addRect(mid - 14, mid - 16, mid - 6, mid - 10);
   addRect(mid - 2, mid - 19, mid + 6, mid - 13);
+  // 三畳紀の2種。地層も国もちがうので、別々の区画にする。コエロフィシスは地図の奥の川を（化石も川の跡から出る）、
+  // プラテオサウルスは西の池をまたぐ区画にした（どちらも水を飲みに行けるように）
+  addRect(mid - 24, mid - 17, mid - 17, mid - 11);
+  addRect(mid - 18, mid + 4, mid - 11, mid + 10);
 }
 addFreeRects();
 fences.updateRegions();
@@ -185,6 +189,11 @@ function buildFreeLayout() {
   spawn("einiosaurus", mid + 7, mid + 8);
   spawn("stegosaurus", mid - 11, mid - 11);
   spawn("allosaurus", mid + 3, mid - 14);
+  // コエロフィシスは1か所から千頭近く見つかっているので2頭
+  // 区画の上半分は川なので、2頭とも下半分の陸のマスに出す（最初は (mid-21, mid-14) にして、川の上に出てしまった）
+  spawn("coelophysis", mid - 22, mid - 12);
+  spawn("coelophysis", mid - 19, mid - 12);
+  spawn("plateosaurus", mid - 16, mid + 6);
   // 空を飛ぶプテラノドンも1頭。空にも生き物がいると分かるように（ボタンで何頭でも足せる）
   spawnFlyer("pteranodon", 0, 10);
 }

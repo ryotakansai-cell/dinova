@@ -528,6 +528,129 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     needs: { food: { prey: ["stegosaurus"] } },
     model: { url: "/models/allosaurus.glb", clip: "Idle" },
   },
+  // --- 三畳紀の2種。2026-10-24。調べたことは docs/triassic.md
+  {
+    id: "coelophysis",
+    name: {
+      ja: "コエロフィシス",
+      en: "Coelophysis",
+      scientific: "Coelophysis bauri",
+      meaning: { text: "「中が空っぽの形」という意味。手足の骨の中が空洞になっているため。", sources: ["nhmCoelophysis"] },
+    },
+    summary: "細くて軽い体の、小さな肉食の恐竜。三畳紀の恐竜。",
+    diet: "carnivore",
+    eraMa: { min: 201.4, max: 205.7, sources: ["bugosMcDavid2024"] },
+    habitat: "ghostRanch",
+    lengthM: { min: 2, max: 2, sources: ["nhmCoelophysis"] },
+    weightT: { min: 0.027, max: 0.027, sources: ["nhmCoelophysis"] },
+    food: [
+      {
+        text: "速さと身軽さで、虫や小さな爬虫類をつかまえたと考えられている。小さくするどい歯と、物をつかめるかぎ爪で、獲物をおさえた。",
+        sources: ["nhmCoelophysis"],
+      },
+    ],
+    known: [
+      { text: "手足の骨の中が空洞で、体が軽く、身軽に動けた。", sources: ["nhmCoelophysis"] },
+      {
+        text: "ニューメキシコ州のゴースト・ランチでは、約30立方mの地層から、少なくとも1,000頭ぶんの骨が見つかっている。",
+        sources: ["schwartzGillette1994"],
+      },
+      {
+        text: "昔は、おなかの中に子どもの骨があったので「仲間を食べた」と言われていた。2006年に骨をくわしく調べると、子どものコエロフィシスではなく、ワニに近い仲間の骨だった。",
+        sources: ["nesbitt2006", "nhmCoelophysis"],
+      },
+      {
+        text: "若い個体の頭の骨は、大人より目の穴が大きく、歯が短くて平らだった。",
+        sources: ["bugosMcDavid2024"],
+      },
+    ],
+    debated: [
+      {
+        text: "どうして1か所にたくさんいたのか。群れで暮らしていたからとは限らない。死体が川に運ばれて集まり、日照りのような環境の危機でいっぺんに死んだという考えがある。",
+        sources: ["schwartzGillette1994"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "皮ふが鱗だったか、羽毛のようなものがあったか。皮ふの跡の化石は見つかっていない。", sources: [] },
+      { text: "どうやって寝ていたか。", sources: [] },
+    ],
+    dinova: [
+      { text: "体の色は想像。開けた乾きやすい平原に合わせて、砂のような黄土色に赤茶のしまにした。", sources: [] },
+      { text: "皮ふは鱗にした（ほかの大きな肉食の恐竜と同じ）。本当は分かっていない。", sources: [] },
+      {
+        text: "唇があって、口を閉じると歯が隠れる形にした（ティラノと同じ）。唇があったかは、研究で分かれている。",
+        sources: ["cullen2023"],
+      },
+      { text: "寝るときは、足の甲を地面につけてしゃがむ（ティラノと同じ）。", sources: [] },
+    ],
+    // 虫や小さな爬虫類は図鑑にいないので、獲物の種は書かない
+    needs: { food: { prey: [] } },
+    model: { url: "/models/coelophysis.glb", clip: "Idle" },
+  },
+  {
+    id: "plateosaurus",
+    name: {
+      ja: "プラテオサウルス",
+      en: "Plateosaurus",
+      // トロッシンゲンの化石の種の名前（Schaeffer ら 2024）。ロンドン自然史博物館のページは P. engelhardti と書く
+      scientific: "Plateosaurus trossingensis",
+      meaning: { text: "「平らなトカゲ」という意味。", sources: ["nhmPlateosaurus"] },
+    },
+    summary: "長い首と小さな頭の、草食の恐竜。後ろ足の2本で歩いた。三畳紀の恐竜。",
+    diet: "herbivore",
+    eraMa: { min: 205.7, max: 227.3, sources: ["schaeffer2024"] },
+    habitat: "trossingen",
+    lengthM: { min: 7, max: 7, sources: ["nhmPlateosaurus"] },
+    // 博物館のページの値。骨の年輪から、同じ大きさでも育ち方がばらばらだったと分かっている（Sander & Klein 2005）
+    weightT: { min: 4, max: 4, sources: ["nhmPlateosaurus"] },
+    food: [{ text: "植物を食べた。", sources: ["nhmPlateosaurus"] }],
+    known: [
+      {
+        text: "後ろ足の2本だけで歩いた。前足の手のひらを下へ向けられず、前足で体を支えられなかった。背中はほぼ水平だった。",
+        sources: ["mallison2010", "reissMallison2014"],
+      },
+      { text: "手は5本指で、親指に大きなかぎ爪があった。", sources: ["nhmPlateosaurus"] },
+      {
+        text: "ドイツのトロッシンゲンから、かなりそろった骨格が80体より多く見つかっている。",
+        sources: ["schaeffer2024"],
+      },
+      {
+        text: "骨の年輪を調べると、同じ大きさでも年齢がばらばらだった。今の爬虫類のように、まわりの環境によって育ち方が変わったと考えられている。",
+        sources: ["sanderKlein2005"],
+      },
+    ],
+    debated: [
+      {
+        text: "4本足でも歩いたか。博物館のページは「2本足か4本足」と書いている。骨の動く範囲と体の重さのかかり方を調べた研究では、2本足でしか歩けなかった。",
+        sources: ["nhmPlateosaurus", "mallison2010", "reissMallison2014"],
+      },
+      {
+        text: "群れで暮らしたか。博物館は、ドイツの化石から群れかもしれないと書いている。たくさんの骨は、ぬかるみにはまった個体が長い間にくり返し積み重なったものという考えもある。",
+        sources: ["nhmPlateosaurus", "sander1992"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "皮ふのようす（皮ふの跡の化石は見つかっていない）。", sources: [] },
+      { text: "どうやって寝ていたか。", sources: [] },
+    ],
+    dinova: [
+      {
+        text: "体の色は想像。泥の平原になじむ灰色にし、背中の赤いすじは仲間への合図の色にした。いちばん重い動物なので、隠れるより目立つ方を選んだ。",
+        sources: [],
+      },
+      { text: "2本足で立ち、手は地面につけない形にした。", sources: ["mallison2010"] },
+      {
+        text: "草を食べる動きは、頭を地面の近くまで下げる動き（水を飲む動きと同じ）で表している。",
+        sources: [],
+      },
+      { text: "寝るときは、足の甲を地面につけてしゃがむ（ティラノと同じ）。", sources: [] },
+    ],
+    // 何を食べたかは今回調べていないので、目安として低い植物と針葉樹にした
+    needs: { food: { plants: ["fern", "conifer"] } },
+    model: { url: "/models/plateosaurus.glb", clip: "Idle" },
+  },
   {
     id: "pteranodon",
     name: {

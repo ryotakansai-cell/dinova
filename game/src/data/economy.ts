@@ -65,6 +65,10 @@ export const SPECIES_ECONOMY: Record<SpeciesId, SpeciesEconomy> = {
   // ステゴサウルスは体長 9m の草食で、エドモントサウルス（11m）より少し安く、アロサウルスは肉食でティラノより少し安くした（仮）
   stegosaurus: { digWeight: 0.55, research: 7, restoreCost: 1400, restoreSec: 34, income: 38 },
   allosaurus: { digWeight: 0.45, research: 8, restoreCost: 2200, restoreSec: 42, income: 55 },
+  // 三畳紀の2種（2026-10-24）。地層ごとに1種なので、出る割合はどちらも 1（発掘場を選べばその種が出る）。
+  // コエロフィシスは体長 2m といちばん小さいので、いちばん安く早い。プラテオサウルスは 7m の草食で、マイアサウラ（9m）と同じくらい（仮）
+  coelophysis: { digWeight: 1, research: 5, restoreCost: 600, restoreSec: 20, income: 20 },
+  plateosaurus: { digWeight: 1, research: 7, restoreCost: 1200, restoreSec: 32, income: 33 },
 };
 
 // 仮の収入。来場者とお金（「進める順番」の3）を作ったら、来場者が払う入場料に置き換える

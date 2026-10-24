@@ -25,6 +25,9 @@ export const DIG_SITES: { habitat: HabitatId; scene: string }[] = [
   { habitat: "twoMedicine", scene: "草木の少ない丘の斜面" },
   // モリソン層の上の部分（ブラッシー・ベイスン部層）は、色とりどりの泥岩の地層（Trujillo & Kowallis 2015 の表紙の写真の説明）
   { habitat: "morrison", scene: "色とりどりのしまもようの崖" },
+  // 三畳紀の2つ（Schwartz & Gillette 1994 の「赤い泥の地層」、Schaeffer ら 2024 の「紫や茶色の泥の地層」）
+  { habitat: "ghostRanch", scene: "赤い泥の地層の崖" },
+  { habitat: "trossingen", scene: "紫や茶色の泥の地層の掘り場" },
 ];
 
 // その地層から出る種

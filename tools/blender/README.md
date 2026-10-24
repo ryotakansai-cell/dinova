@@ -7,11 +7,11 @@ Blender 5.2（`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`）�
 | --- | --- |
 | `decimate_glb.py` | GLB の面を減らし、絵を縮め、足の裏を高さ 0 にそろえる。面を減らす前に重なった頂点をまとめる（しないと、すき間だらけになる）。最後の引数で真上から見て回せる（ステゴサウルスは TRELLIS.2 が頭を +X に作ったので -90） |
 | `rig_quadruped.py` | 四足の恐竜に骨を入れ、動きを付けて GLB に書き出す。最初の引数で種を選ぶ（`species/<種>.py` に骨の位置と動き）。確認用の横からの連番画像も出せる |
-| `species/triceratops.py`・`edmontosaurus.py`・`maiasaura.py`・`einiosaurus.py`・`stegosaurus.py`（四足）、`trex.py`・`allosaurus.py`（二足） | 種ごとの骨の位置（輪切りで測った数字）。別の恐竜の数字で上書きしないよう分けた。マイアサウラとエイニオサウルスは `hadrosaur_motions.py` の数字（歩幅・1周期・食べる角度・寝る形）も種のファイルで書き換える（記録は `docs/two-medicine.md`） |
+| `species/triceratops.py`・`edmontosaurus.py`・`maiasaura.py`・`einiosaurus.py`・`stegosaurus.py`（四足）、`trex.py`・`allosaurus.py`・`plateosaurus.py`・`coelophysis.py`（二足） | 種ごとの骨の位置（輪切りで測った数字）。別の恐竜の数字で上書きしないよう分けた。マイアサウラとエイニオサウルスは `hadrosaur_motions.py` の数字（歩幅・1周期・食べる角度・寝る形）も種のファイルで書き換える（記録は `docs/two-medicine.md`） |
 | `hadrosaur_motions.py` | カモノハシ竜の動き（Walk・Idle・Eat・Drink・LieDown・Sleep・GetUp）。足先の位置から関節の角度を計算するので、足がすべらない。記録は `docs/edmontosaurus.md`。角竜のエイニオサウルスにも使う。種ごとの数字を書き換えたら `motions()` で動きの一覧を作り直す |
 | `quadruped_motions.py` | 四足の動きの数式（骨ごとの回転）。新しい動きは、ここに関数を足して `MOTIONS` に入れる |
 | `rig_biped.py` | 二足の恐竜に骨を入れ、動き（Walk・Idle・Drink・LieDown・Sleep・GetUp）を付ける。最初の引数で種を選ぶ（`species/trex.py`・`allosaurus.py`。2026-10-22 までティラノの数字をこのファイルに直接書いていた） |
-| `biped_motions.py` | 二足の動きの数式。足の角度は、骨の長さから左右それぞれ計算する。種ごとの数字（`WALK_FRAMES`・`SLEEP_DROP`・`SLEEP_ARM`・`STAND_RAISE`・`DRINK`）を種のファイルで書き換えたら `motions()` で作り直す |
+| `biped_motions.py` | 二足の動きの数式。足の角度は、骨の長さから左右それぞれ計算する。種ごとの数字（`WALK_FRAMES`・`SLEEP_DROP`・`SLEEP_ARM`・`SLEEP_ANKLE_Z`・`STAND_RAISE`・`DRINK`）を種のファイルで書き換えたら `motions()` で作り直す |
 | `rig_pterosaur.py` | 翼竜（プテラノドン）に骨を入れ、飛ぶ動き（Glide・Flap・TurnL・TurnR）を付ける。ぶら下がった形を起こして、首・頭・翼を直した姿勢を休みの姿勢に焼き込む。膜の辺の伸び縮みを数字で出す。記録は `docs/pteranodon.md` |
 | `pterosaur_motions.py` | 翼竜の飛ぶ動きの数式。翼の骨は X の + で「翼の先が上がる」（左右同じ） |
 | `rig_common.py` | 四足・二足・翼竜に共通の手順（読み込み・自動のウェイト・動きの焼き込み・地面のチェック・確認画像・書き出し）。`render_views` で横・上・前など何方向からも撮れる |
@@ -31,6 +31,7 @@ $B = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
 
 自動のウェイトが「Bone Heat Weighting: failed」で全部の頂点に失敗したときは、種のファイルに `HEAT_SCALE = 100.0` を書く
 （計算のときに拡大する倍率。初めは 10。アロサウルスは爪などの小さな部品が55個に分かれていて、10 倍では全部失敗し、100 倍で 77個だけになった）。
+首の長い二足で、首の付け根の皮ふが腕の骨に付いたときは、種のファイルに `ARM_ABOVE_SHOULDER = 0.03` を書く（肩より上の頂点を腕から外す。`docs/triassic.md`）。
 
 翼竜（3つ目のフォルダに `<動き>_<向き>_<フレーム>.png` が出る）と、確認の GIF（横・上・前を並べる。Pillow が要るので Anaconda の Python）:
 

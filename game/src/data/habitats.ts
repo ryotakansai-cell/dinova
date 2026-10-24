@@ -228,6 +228,62 @@ export const HABITATS = {
       sources: ["npsMorrison", "turnerPeterson2004"],
     },
   },
+  // コエロフィシスの地層。DINOVA で初めての三畳紀（docs/triassic.md）。
+  // 化石の場所の地層の名前は研究で分かれている（チンル層とする古い研究と、その上のロック・ポイント層とする研究がある）ので、まとめた「チンル層群」と場所の名前で書く
+  ghostRanch: {
+    name: "チンル層群（ゴースト・ランチ）",
+    place: "北アメリカの西部（アメリカのニューメキシコ州）",
+    // 三畳紀のいちばん最後のレーティアン期（Bugos & McDavid 2024）を、国際年代層序表 v2026/06 の年代に直した。
+    // ノーリアン期の終わりかもしれない、とする研究もある。火山灰などで年代を測った数字は見つけていない
+    eraMa: { min: 201.4, max: 205.7, sources: ["bugosMcDavid2024", "icsChart"] },
+    facts: [
+      {
+        text: "三畳紀のいちばん最後（レーティアン期）の、赤い泥の地層。1947年に恐竜の骨の層が見つかり、約30立方mを掘っただけで、少なくとも1,000頭ぶんのコエロフィシスが出た。",
+        sources: ["schwartzGillette1994", "bugosMcDavid2024"],
+      },
+      {
+        text: "骨は、川があふれてできる平らな土地（氾濫原）の、使われなくなった川の跡にたまっていた。死体は川の流れで運ばれてきて、小さな川をふさぎ、泥にうまったと考えられている。食べ荒らされた跡は少ない。",
+        sources: ["schwartzGillette1994"],
+      },
+      {
+        text: "ほぼ1種類の恐竜ばかりなので、日照りのような、その地域の環境の危機でたくさん死んだと考えられている。",
+        sources: ["schwartzGillette1994"],
+      },
+    ],
+    conditions: {
+      // 植物は今回調べていない。水は、骨がたまった川の跡から
+      plants: [],
+      water: ["river"],
+      sources: ["schwartzGillette1994"],
+    },
+  },
+  // プラテオサウルスの地層。ヨーロッパの地層は DINOVA で初めて
+  trossingen: {
+    name: "トロッシンゲン層",
+    place: "ヨーロッパの中部（ドイツの南西部、トロッシンゲン）",
+    // ノーリアン期（Schaeffer ら 2024）を、国際年代層序表 v2026/06 の年代に直した。期の中のどのあたりかは確かめていない
+    eraMa: { min: 205.7, max: 227.3, sources: ["schaeffer2024", "icsChart"] },
+    facts: [
+      {
+        text: "三畳紀の後期（ノーリアン期）の、紫や茶色の泥の地層。トロッシンゲンからは、プラテオサウルスのかなりそろった骨格が80体より多く見つかっている。",
+        sources: ["schaeffer2024"],
+      },
+      {
+        text: "土の中の石灰のかたまりや、泥のひび割れの跡から、雨の季節と乾いた季節のある気候だったと考えられている。",
+        sources: ["schaeffer2024"],
+      },
+      {
+        text: "多くの骨格が、足をまっすぐ下へ立てた姿で見つかる。重いプラテオサウルスが、ぬかるみにはまって出られなくなった跡と考えられている。",
+        sources: ["schaeffer2024", "sander1992"],
+      },
+    ],
+    conditions: {
+      // 植物は今回調べていない。水は、雨の季節のぬかるみ（池や沼とまでは確かめていない）なので入れていない
+      plants: [],
+      water: [],
+      sources: ["schaeffer2024"],
+    },
+  },
 } satisfies Record<string, Habitat>;
 
 export type HabitatId = keyof typeof HABITATS;

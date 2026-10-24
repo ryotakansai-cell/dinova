@@ -23,6 +23,8 @@ import rig_common  # noqa: E402
 species = importlib.import_module(sys.argv[sys.argv.index("--") + 1])
 # 自動のウェイトのときに拡大する倍率。種のファイルに HEAT_SCALE があればそれを使う（rig_common.S の説明）
 rig_common.S = getattr(species, "HEAT_SCALE", rig_common.S)
+# 腕の骨が肩より上の頂点を持たないようにする（rig_common.bind の説明。首の長い種だけ）
+rig_common.ARM_ABOVE_SHOULDER = getattr(species, "ARM_ABOVE_SHOULDER", None)
 src, dst, preview_dir = rig_common.parse_args(skip=1)
 mesh_obj, verts = rig_common.load_mesh(src)
 BODY, TAIL, ARM, LEGS = species.BODY, species.TAIL, species.ARM, species.LEGS

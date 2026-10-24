@@ -56,7 +56,7 @@ def _crouch(side, drop, ankle_back=0.05):
     獣脚類がしゃがんで休んだ跡の化石は、足の甲と腰が地面についた形（Milner ら 2009）。"""
     g = _geom[side]
     hip = (g["hip"][0], g["hip"][1] - drop)
-    ankle = (hip[0] + ankle_back, 0.02)
+    ankle = (hip[0] + ankle_back, SLEEP_ANKLE_Z)
     l1, l2 = _length(g["hip"], g["knee"]), _length(g["knee"], g["ankle"])
     d = min(_length(hip, ankle), l1 + l2 - 1e-4)
     # 余弦定理: 太ももと「腰→かかと」の線がなす角
@@ -141,6 +141,8 @@ def idle(t):
 # 頭を前足の下に入れた姿の化石がある（Xu & Norell 2004）。獣脚類がしゃがんで休んだ跡の化石もある（Milner ら 2009）
 SLEEP_DROP = 0.15  # 腹（地面から約 0.20）が地面すれすれに来る量。0.17 では 2.2cm 沈んだ
 SLEEP_ARM = deg(-20)  # 伏せたときの腕の振り（- が前）。腕の長い種は、手が地面に刺さらないよう種のファイルで大きくする
+# 伏せたときに、かかと（足の甲の付け根）を置く高さ。かかとの肉が厚い種（プラテオサウルス）は、0.02 だとかかとが地面に沈む
+SLEEP_ANKLE_Z = 0.02
 LIE_FRAMES = 90
 SLEEP_FRAMES = 150
 GETUP_FRAMES = 90

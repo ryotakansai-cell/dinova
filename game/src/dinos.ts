@@ -6,7 +6,8 @@ import { cellAt, cellCenter, cellKey, type Cell } from "./grid";
 import { heightAt } from "./terrain";
 import { isWaterCell } from "./water";
 
-export type SpeciesId = "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus" | "stegosaurus" | "allosaurus";
+export type SpeciesId =
+  | "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus" | "stegosaurus" | "allosaurus" | "coelophysis" | "plateosaurus";
 
 type Species = {
   name: string;
@@ -24,6 +25,8 @@ type Species = {
   //   ステゴサウルス: 同じ動きの数式 → 0.0938/秒 × 9m ＝ 0.84m/秒（tools/blender/species/stegosaurus.py が出す値）
   //   アロサウルス: ティラノと同じ二足の動き。足の長さ 0.29 × 振り幅 ±18° → 1歩で 0.179、地面についている 1.26秒
   //   → 0.142/秒 × 体長 9.7m ＝ 1.38m/秒（1周期は Alexander 1976 の式で決めた。tools/blender/species/allosaurus.py）
+  //   プラテオサウルス・コエロフィシス: 同じ二足の動き。1歩 0.179・0.167、地面についている 1.08秒・0.56秒
+  //   → 0.166/秒 × 7m ＝ 1.16m/秒、0.298/秒 × 2m ＝ 0.60m/秒（tools/blender/species/plateosaurus.py・coelophysis.py）
   speed: number;
   restClips: string[]; // 着いたあとに、どれかをしばらく再生する
   // 水を飲むときの動き。トリケラトプスは食べる動き（頭を地面の近くまで下げる）を使い回す。
@@ -54,6 +57,12 @@ export const SPECIES: Record<SpeciesId, Species> = {
   },
   // 肉食なので食べる動きは無い（ティラノと同じ）
   allosaurus: { name: "アロサウルス", url: "/models/allosaurus.glb", length: 9.7, speed: 1.38, restClips: ["Idle"], drinkClip: "Drink" },
+  // 三畳紀の2種（docs/triassic.md）。体長はロンドン自然史博物館の値
+  coelophysis: { name: "コエロフィシス", url: "/models/coelophysis.glb", length: 2, speed: 0.6, restClips: ["Idle"], drinkClip: "Drink" },
+  // 二足の動きには食べる動きが無いので、頭を地面まで下げる Drink を、草を食べる動きにも使う
+  plateosaurus: {
+    name: "プラテオサウルス", url: "/models/plateosaurus.glb", length: 7, speed: 1.16, restClips: ["Idle", "Drink", "Drink"], drinkClip: "Drink",
+  },
 };
 
 // 種の一覧（並べる順番）。ボタンや保存など、全部の種をくり返す所はこれを使う
