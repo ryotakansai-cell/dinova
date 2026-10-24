@@ -104,50 +104,11 @@ export type Walk = {
   };
 };
 
-// 地図の外の地面（すそ）。目の高さで地図の端に立つと、地面がそこで切れて、その先に空しか無い崖のように見えたので、
-// 地図のふちから外へ地面を伸ばし、霧の中へ消えるようにする。見下ろしのときの見た目は変えないよう、歩いている間だけ出す。
-// 内側のふちは地形のふちの頂点（1m ごと）と同じ点・同じ高さにして、つなぎ目にすき間や段ができないようにする
-function createSkirt(): THREE.Mesh {
-  const N = 2 * HALF; // 1辺の点の数 − 1（1m ごと。terrain.ts の地形の細かさと同じ）
-  const RINGS = [0, 30, 1500]; // ふちからの距離（m）。30m までで高さを 0 へ近づけ、その先は平らに霧の向こうまで
-  const pos: number[] = [];
-  const index: number[] = [];
-  // 正方形のふちを1周する点（反時計回り）と、外向きの向き
-  const edge: { x: number; z: number; nx: number; nz: number }[] = [];
-  for (let k = 0; k < N; k++) edge.push({ x: -HALF + k, z: HALF, nx: 0, nz: 1 });
-  for (let k = 0; k < N; k++) edge.push({ x: HALF, z: HALF - k, nx: 1, nz: 0 });
-  for (let k = 0; k < N; k++) edge.push({ x: HALF - k, z: -HALF, nx: 0, nz: -1 });
-  for (let k = 0; k < N; k++) edge.push({ x: -HALF, z: -HALF + k, nx: -1, nz: 0 });
-  for (const e of edge) {
-    const h = heightAt(e.x, e.z);
-    for (const d of RINGS) {
-      // 角では外向きを斜めにして、となりの辺のすそとすき間ができないようにする
-      const cx = Math.abs(e.x) === HALF && Math.abs(e.z) === HALF ? Math.sign(e.x) : e.nx;
-      const cz = Math.abs(e.x) === HALF && Math.abs(e.z) === HALF ? Math.sign(e.z) : e.nz;
-      pos.push(e.x + cx * d, d === 0 ? h : d <= 30 ? h * 0.3 : 0, e.z + cz * d);
-    }
-  }
-  const R = RINGS.length;
-  for (let k = 0; k < edge.length; k++) {
-    const a = k * R;
-    const b = ((k + 1) % edge.length) * R;
-    for (let r = 0; r < R - 1; r++) index.push(a + r, a + r + 1, b + r, b + r, a + r + 1, b + r + 1);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
-  // 色は地形のコケとシダの色の間（terrain.ts の MOSS と FERN の中くらい）。表と裏のどちらからでも見えるようにする
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x465f28, roughness: 1, side: THREE.DoubleSide }));
-  mesh.receiveShadow = true;
-  mesh.visible = false;
-  return mesh;
-}
+// 地図の外の地面（すそ）は、2026-10-24 にまわりの景色（scenery.ts）を作ったので外した。
+// 前は、目の高さで地図の端に立つと先に空しか無い崖に見えたので、歩いている間だけ地図のふちから外へ平らな地面を伸ばしていた
 
 export function createWalk(deps: WalkDeps): Walk {
   const { camera, controls, scene, fences, dinos, flora } = deps;
-  const skirt = createSkirt();
-  scene.add(skirt);
 
   // --- 画面の部品: 入力を受ける透明な板、狙いの点、スマホのスティック、短いお知らせ
   const layer = document.createElement("div");
@@ -603,7 +564,6 @@ export function createWalk(deps: WalkDeps): Walk {
     camera.updateProjectionMatrix();
     fog.near = FOG.near;
     fog.far = FOG.far;
-    skirt.visible = true;
     active = true;
     layer.hidden = false;
     document.body.classList.add("walking");
@@ -628,7 +588,6 @@ export function createWalk(deps: WalkDeps): Walk {
     camera.updateProjectionMatrix();
     fog.near = saved.fogNear;
     fog.far = saved.fogFar;
-    skirt.visible = false;
     controls.enabled = true;
     controls.update();
     saved = null;

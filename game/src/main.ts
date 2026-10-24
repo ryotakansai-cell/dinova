@@ -20,6 +20,7 @@ import { createDaytime } from "./daytime";
 import { createCraft, type Craft } from "./craft/craft";
 import { createClock } from "./clock";
 import { createWalk } from "./walk";
+import { createScenery } from "./scenery";
 
 // --- 描画の準備
 // 画面の細かさ（setPixelRatio）は、下で作る画質の自動調整（quality.ts）が決める
@@ -32,19 +33,22 @@ document.getElementById("app")!.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9c4d8);
-// 遠くをかすませて、地図の端が目立たないようにする。
-// かすみ始め・真っ白になる距離は、いちばん引いたとき（330m）に地図の真ん中が2割ほどかすむくらい（160m 四方の地図のときは 180〜420m）
-scene.fog = new THREE.Fog(0xa9c4d8, 260, 600);
+// 遠くをかすませて、遠くの山（scenery.ts）が空に溶けるようにする。
+// 2026-10-24 に地図を 512m 四方にし、まわりに景色を置いたので、霧で地図の端を隠さなくてよくなった。
+// かすみ始めは、いちばん引いたとき（560m）でも地図の真ん中がかすまない所、真っ白になるのは景色の端（1600m）の少し外
+// （前の 256m 四方の地図のときは 260〜600m。地図の端の外に何も無いのを、霧で隠していた）
+scene.fog = new THREE.Fog(0xa9c4d8, 450, 2000);
 
 // パークを斜め上から見下ろすカメラ
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 1000);
+// 描く距離の上限は、霧で真っ白になる距離（2000m）より遠く
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 2500);
 camera.position.set(0, 70, 80);
 const controls = new MapControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.screenSpacePanning = false; // 左ドラッグで地面に沿って動く（上下には動かない）
 controls.maxPolarAngle = 1.3; // 地面より下に回り込まないように
 controls.minDistance = 12;
-controls.maxDistance = 330; // 地図全体（256m 四方）を見渡せるまで引ける。前の 160m 四方のときは 240
+controls.maxDistance = 560; // 地図全体（512m 四方）を見渡せるまで引ける。256m 四方のときは 330、160m 四方のときは 240
 
 // 光と空の色は、時間帯（daytime.ts）が決める。ここで入れる値は、時間帯を作る前の昼の見た目
 const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x4a5a2a, 1.1);
@@ -74,6 +78,8 @@ scene.add(ground);
 // 川と池の水面（地形のくぼみは terrain.ts の heightAt に入っている）
 const water = createWater();
 scene.add(water.mesh);
+// 地図のまわりの、見るだけの景色（遠くの山と森）
+scene.add(createScenery());
 
 // --- 柵と恐竜
 const fences = new FenceSystem();
@@ -651,6 +657,18 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   cancelTouchAction();
 });
 
+// 見ている所（カメラが回る中心）が地図の外へ出ないようにする。外は見るだけの景色なので、そこまで動けると迷子になるため
+function keepTargetInMap() {
+  const t = controls.target;
+  const dx = Math.max(-HALF, Math.min(HALF, t.x)) - t.x;
+  const dz = Math.max(-HALF, Math.min(HALF, t.z)) - t.z;
+  if (!dx && !dz) return;
+  t.x += dx;
+  t.z += dz;
+  camera.position.x += dx;
+  camera.position.z += dz;
+}
+
 // WASD で地面に沿って移動、Q/E で回転。カメラの向きに合わせて動かす
 const keys = new Set<string>();
 addEventListener("keydown", (e) => keys.add(e.key.toLowerCase()));
@@ -691,6 +709,7 @@ renderer.setAnimationLoop(() => {
   else {
     keyboardMove(dt);
     controls.update();
+    keepTargetInMap();
   }
   // ゲームの時計を進める。恐竜の歩き・動きは本物の秒（dt）、のどの渇きはゲームの時間（gameHours）で進める
   const gameHours = gameClock.update(dt);

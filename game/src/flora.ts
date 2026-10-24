@@ -579,7 +579,9 @@ function foliageMaterial(map: THREE.Texture): THREE.MeshStandardMaterial {
 // 画面のカメラの位置を自分で渡す（影も画面と同じ割合で入れ替わるように）。全部の材質で1つを共有し、Flora.update で毎フレーム更新する
 const lodCamera = { value: new THREE.Vector3() };
 
-function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod: number, band: number, key: string): M {
+function withLodFade<M extends THREE.Material>(
+  mat: M, role: "near" | "far", lod: number, band: number, key: string, cull?: { distance: number; band: number },
+): M {
   const before = mat.onBeforeCompile.bind(mat);
   // 葉は、カメラから 0.4〜1.3m の所を点の模様で少しずつ透かし、0.4m より近い所は描かない。
   // 歩くモードで、シダやソテツの葉が目の前に来たときや、うしろから見るカメラが木の枝の中に入ったときに、
@@ -590,17 +592,23 @@ function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod
     shader.uniforms.uLodStart = { value: lod - band / 2 };
     shader.uniforms.uLodBand = { value: band };
     shader.uniforms.uLodCamera = lodCamera;
+    // 遠くで消す距離。消さない種類は、とても遠く（1e6 m）にしておく（シェーダーの中身を種類ごとに変えずに済むように）
+    shader.uniforms.uCullStart = { value: cull ? cull.distance - cull.band / 2 : 1e6 };
+    shader.uniforms.uCullBand = { value: cull ? cull.band : 1 };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nuniform float uLodStart;\nuniform float uLodBand;\nuniform vec3 uLodCamera;\nvarying float vLodFade;\nvarying float vCamDist;",
+        "#include <common>\nuniform float uLodStart;\nuniform float uLodBand;\nuniform float uCullStart;\nuniform float uCullBand;\nuniform vec3 uLodCamera;\nvarying float vLodFade;\nvarying float vCull;\nvarying float vCamDist;",
       )
       .replace(
         "#include <begin_vertex>",
         // 1本ずつの根元の位置（インスタンスの行列の4列目）とカメラの距離。0 = 近い形だけ、1 = 遠い形だけ
         `#include <begin_vertex>
         vec3 lodOrigin = (modelMatrix * instanceMatrix[3]).xyz;
-        vLodFade = clamp((distance(lodOrigin, uLodCamera) - uLodStart) / uLodBand, 0.0, 1.0);
+        float lodDist = distance(lodOrigin, uLodCamera);
+        vLodFade = clamp((lodDist - uLodStart) / uLodBand, 0.0, 1.0);
+        // 0 = 描く、1 = 消す（遠くの小さな植物を、点の模様で少しずつ消す）
+        vCull = clamp((lodDist - uCullStart) / uCullBand, 0.0, 1.0);
         // この頂点とカメラの距離（葉をカメラのすぐ前で透かすため。下の fadeNearCamera）
         vCamDist = distance((modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz, uLodCamera);`,
       );
@@ -609,6 +617,7 @@ function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod
         "#include <common>",
         `#include <common>
         varying float vLodFade;
+        varying float vCull;
         varying float vCamDist;
         float lodDither(vec2 p) {
           // 4×4 のバイエル行列（となり合う点の値が離れるように並べた表）。画面の画素ごとに 0〜1 のしきい値を返す
@@ -620,7 +629,7 @@ function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod
       .replace(
         "#include <clipping_planes_fragment>",
         `#include <clipping_planes_fragment>
-        ${role === "near" ? "if (vLodFade > lodDither(gl_FragCoord.xy)) discard;" : "if (vLodFade <= lodDither(gl_FragCoord.xy)) discard;"}
+        ${role === "near" ? "if (vLodFade > lodDither(gl_FragCoord.xy)) discard;" : "if (vLodFade <= lodDither(gl_FragCoord.xy) || vCull > lodDither(gl_FragCoord.xy)) discard;"}
         ${fadeNearCamera ? "if (vCamDist < 0.4 + 0.9 * lodDither(gl_FragCoord.xy)) discard;" : ""}`,
       );
   };
@@ -659,7 +668,14 @@ type Kind = {
   solidTop?: number;
   // 植えたときの大きさの幅（m）。無ければ scale と同じ。針葉樹は若い木として植える（大きな木をいきなり植えると、パークが隠れるため）
   plantScale?: [number, number];
+  // これより遠いと描かない（m）。distance の前後 band/2 ずつで、点の模様で少しずつ消す。
+  // 地図を 512m 四方にしたときに足した（小さなシダや岩は、遠くでは数画素にしかならないのに、本数が多くて重いため）。無ければ消さない
+  cull?: { distance: number; band: number };
 };
+
+// 植物を並べ直す塊の大きさ（m）と、地図の1辺の塊の数
+const TILE = 16;
+const TILES = Math.ceil((2 * HALF) / TILE);
 
 // 1種類の植物。近い形と遠い形の2つのインスタンス描画を持ち、1本ずつの位置と行列は自分で覚えておく
 // （柵で消したり、近い・遠いを入れ替えたりするため）
@@ -692,11 +708,11 @@ class Layer {
     this.planted = new Uint8Array(cap);
   }
   private mesh(geo: THREE.BufferGeometry, cap: number, role: "near" | "far") {
-    const { lodDistance: lod, band, key } = this.kind;
-    const m = new THREE.InstancedMesh(geo, withLodFade(this.kind.material(), role, lod, band, key), cap);
+    const { lodDistance: lod, band, key, cull } = this.kind;
+    const m = new THREE.InstancedMesh(geo, withLodFade(this.kind.material(), role, lod, band, key, cull), cap);
     // 影を描くときの材質にも、同じ入れ替えを入れる（入れないと、入れ替えの幅の中では両方の形の影が重なって濃くなり、
     // 振り分け直すたびに影の形が変わった）。絵とアルファテストは three.js が本体の材質から写してくれる
-    m.customDepthMaterial = withLodFade(new THREE.MeshDepthMaterial(), role, lod, band, "depth");
+    m.customDepthMaterial = withLodFade(new THREE.MeshDepthMaterial(), role, lod, band, "depth", cull);
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); // カメラが動くと中身を入れ替えるため
     m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
     m.castShadow = this.kind.shadow;
@@ -713,6 +729,7 @@ class Layer {
     this.reach[k] = reach;
     matrix.toArray(this.matrices, k * 16);
     color.toArray(this.colors, k * 3);
+    this.ordered = false;
   }
   // k 番目を消す。最後の1本を空いた所へ移すので、ずらす手間が無い（並び順は関係ないため）
   removeAt(k: number) {
@@ -724,33 +741,96 @@ class Layer {
     this.planted[k] = this.planted[last];
     this.matrices.copyWithin(k * 16, last * 16, last * 16 + 16);
     this.colors.copyWithin(k * 3, last * 3, last * 3 + 3);
+    this.ordered = false;
   }
+
+  // --- 塊（TILE m 四方）ごとの並べ替え。
+  // 前は、カメラが 4m 動くたびに1本ずつ距離を測って写していた。地図を 512m 四方にすると約3万本になり、
+  // 1回に約10ms かかって画面が一瞬止まった（docs/field.md の「512m 四方の試し」）。
+  // 1本ずつの並びを塊ごとにまとめておけば、距離は塊ごとに1回測るだけで、塊の分をまとめて写せる
+  private ordered = false;
+  private tileStart = new Int32Array(TILES * TILES + 1);
+  private tileMinY = new Float32Array(TILES * TILES);
+  private tileMaxY = new Float32Array(TILES * TILES);
+  // 植物が増えた・減ったときだけ、塊の順に並べ直す（数え上げの並べ替え。本数に比例する時間で済む）
+  private reorder() {
+    const n = this.n;
+    const tileOf = new Int32Array(n);
+    const counts = new Int32Array(TILES * TILES + 1);
+    for (let k = 0; k < n; k++) {
+      const tx = Math.min(TILES - 1, Math.max(0, Math.floor((this.x[k] + HALF) / TILE)));
+      const tz = Math.min(TILES - 1, Math.max(0, Math.floor((this.z[k] + HALF) / TILE)));
+      tileOf[k] = tz * TILES + tx;
+      counts[tileOf[k] + 1]++;
+    }
+    for (let t = 0; t < TILES * TILES; t++) counts[t + 1] += counts[t];
+    this.tileStart.set(counts);
+    const next = counts.slice(0, TILES * TILES);
+    const x = this.x.slice(0, n), y = this.y.slice(0, n), z = this.z.slice(0, n);
+    const reach = this.reach.slice(0, n), planted = this.planted.slice(0, n);
+    const matrices = this.matrices.slice(0, n * 16), colors = this.colors.slice(0, n * 3);
+    this.tileMinY.fill(Infinity);
+    this.tileMaxY.fill(-Infinity);
+    for (let k = 0; k < n; k++) {
+      const t = tileOf[k];
+      const j = next[t]++;
+      this.x[j] = x[k];
+      this.y[j] = y[k];
+      this.z[j] = z[k];
+      this.reach[j] = reach[k];
+      this.planted[j] = planted[k];
+      this.matrices.set(matrices.subarray(k * 16, k * 16 + 16), j * 16);
+      this.colors.set(colors.subarray(k * 3, k * 3 + 3), j * 3);
+      this.tileMinY[t] = Math.min(this.tileMinY[t], y[k]);
+      // 高さは根元の位置。木のてっぺんまでは数えないが、距離の差は数 m なので、下の slack の中に入る
+      this.tileMaxY[t] = Math.max(this.tileMaxY[t], y[k]);
+    }
+    this.ordered = true;
+  }
+
   // カメラからの距離で、近い形と遠い形に振り分け直す。
   // 入れ替えの幅（band）の中にいる植物は両方に入れる。振り分け直すのはカメラが 4m 動いたときだけなので、
-  // その間に距離が 4m 変わっても幅からはみ出さないよう、少し広めに両方へ入れておく（どちらを描くかはシェーダーが決める）
+  // その間に距離が 4m 変わっても幅からはみ出さないよう、少し広めに両方へ入れておく（どちらを描くかはシェーダーが決める）。
+  // 塊の中で一番近い所が近い形の範囲に入れば、塊ごと近い形に入れる（塊の奥の植物は、シェーダーが遠い形にする）
   sort(cam: THREE.Vector3) {
+    if (!this.ordered) this.reorder();
     const slack = this.kind.band / 2 + 4.5;
-    const nearMax = (this.kind.lodDistance + slack) ** 2;
-    const farMin = Math.max(0, this.kind.lodDistance - slack) ** 2;
+    const nearMax = this.kind.lodDistance + slack;
+    const farMin = Math.max(0, this.kind.lodDistance - slack);
+    // これより遠い塊は、どちらの形でも描かない（シェーダーで消し終わる距離のさらに外）
+    const cullMax = this.kind.cull ? this.kind.cull.distance + this.kind.cull.band / 2 + 4.5 : Infinity;
     const nm = this.near.instanceMatrix.array as Float32Array;
     const fm = this.far.instanceMatrix.array as Float32Array;
     const nc = this.near.instanceColor!.array as Float32Array;
     const fc = this.far.instanceColor!.array as Float32Array;
     let a = 0;
     let b = 0;
-    for (let k = 0; k < this.n; k++) {
-      const dist = (this.x[k] - cam.x) ** 2 + (this.y[k] - cam.y) ** 2 + (this.z[k] - cam.z) ** 2;
-      const m = this.matrices.subarray(k * 16, k * 16 + 16);
-      const c = this.colors.subarray(k * 3, k * 3 + 3);
-      if (dist < nearMax) {
-        nm.set(m, a * 16);
-        nc.set(c, a * 3);
-        a++;
+    for (let t = 0; t < TILES * TILES; t++) {
+      const s = this.tileStart[t];
+      const e = this.tileStart[t + 1];
+      if (s === e) continue;
+      const x0 = (t % TILES) * TILE - HALF;
+      const z0 = Math.floor(t / TILES) * TILE - HALF;
+      const dx = Math.max(x0 - cam.x, 0, cam.x - x0 - TILE);
+      const dz = Math.max(z0 - cam.z, 0, cam.z - z0 - TILE);
+      const dy = Math.max(this.tileMinY[t] - cam.y, 0, cam.y - this.tileMaxY[t]);
+      const dMin = Math.hypot(dx, dy, dz);
+      const dMax = Math.hypot(
+        Math.max(Math.abs(cam.x - x0), Math.abs(cam.x - x0 - TILE)),
+        Math.max(Math.abs(cam.y - this.tileMinY[t]), Math.abs(cam.y - this.tileMaxY[t])),
+        Math.max(Math.abs(cam.z - z0), Math.abs(cam.z - z0 - TILE)),
+      );
+      if (dMin > cullMax) continue;
+      const len = e - s;
+      if (dMin < nearMax) {
+        nm.set(this.matrices.subarray(s * 16, e * 16), a * 16);
+        nc.set(this.colors.subarray(s * 3, e * 3), a * 3);
+        a += len;
       }
-      if (dist > farMin) {
-        fm.set(m, b * 16);
-        fc.set(c, b * 3);
-        b++;
+      if (dMax > farMin) {
+        fm.set(this.matrices.subarray(s * 16, e * 16), b * 16);
+        fc.set(this.colors.subarray(s * 3, e * 3), b * 3);
+        b += len;
       }
     }
     for (const [mesh, count] of [[this.near, a], [this.far, b]] as const) {
@@ -839,6 +919,7 @@ export class Flora {
         band: 20,
         count: perHectare(110),
         scale: [1.6, 3],
+        cull: { distance: 300, band: 50 },
         reach: 0.9, // 葉の先まで
         shadow: true,
         avoidFences: true,
@@ -855,6 +936,7 @@ export class Flora {
         band: 12,
         count: perHectare(55),
         scale: [0.6, 2.2],
+        cull: { distance: 260, band: 40 },
         reach: 1.2, // こぶの出っ張りまで
         shadow: true,
         avoidFences: true,
@@ -871,6 +953,8 @@ export class Flora {
         band: 12,
         count: perHectare(1000),
         scale: [0.8, 1.8],
+        // 200m 先のシダ（高さ 1〜2m）は、フル HD で十数画素。地面の色に溶けて目立たないので描かない
+        cull: { distance: 200, band: 40 },
         reach: 0.6,
         shadow: false,
         avoidFences: false,

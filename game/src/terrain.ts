@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CELL, GRID } from "./grid";
+import { HALF } from "./grid";
 import { carveWater, initWater, wetnessAt } from "./water";
 
 // 地形の高さ（m）。ゆるい波をいくつか重ねて丘を作る。
@@ -49,11 +49,44 @@ const DRY = new THREE.Color(0x7d7445);
 const MUD = new THREE.Color(0x4b3f2c);
 const BED = new THREE.Color(0x3a3324);
 
+// 頂点の間かく。真ん中（±FINE m。256m 四方の地図だったときの広さ）は 1m、その外は 2m。
+// 1m ごとのまま 512m 四方にすると 26万頂点になり、作るのに約0.7秒かかった（docs/field.md の「512m 四方の試し」）。
+// 外側だけ粗くして、真ん中の見た目は前と同じにする。縦と横の線の位置を両方の向きで同じにする（升目の表）ので、つなぎ目に隙間はできない
+const FINE = 128;
+function axisCoords(): number[] {
+  const out: number[] = [];
+  for (let v = -HALF; v < HALF; v += v < -FINE || v >= FINE ? 2 : 1) out.push(v);
+  out.push(HALF);
+  return out;
+}
+
 export function createTerrain(): THREE.Mesh {
-  const size = GRID * CELL;
-  const seg = GRID * 4; // 1m ごとに頂点（160×160）。細かすぎると重く、粗いと丘がカクカクする
-  const geo = new THREE.PlaneGeometry(size, size, seg, seg);
-  geo.rotateX(-Math.PI / 2); // 横向きの板を地面として寝かせる（y が高さ）
+  const axis = axisCoords();
+  const n = axis.length;
+  const positions = new Float32Array(n * n * 3);
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = (j * n + i) * 3;
+      positions[k] = axis[i];
+      positions[k + 2] = axis[j];
+    }
+  }
+  // 三角形の向きは、上（y の正）から見て表になるようにする（下から見た面は描かない）
+  const index = new Uint32Array((n - 1) * (n - 1) * 6);
+  let q = 0;
+  for (let j = 0; j < n - 1; j++) {
+    for (let i = 0; i < n - 1; i++) {
+      const a = j * n + i;
+      const b = a + 1;
+      const c = a + n;
+      const d = c + 1;
+      index.set([a, c, b, b, c, d], q);
+      q += 6;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
   const c = new THREE.Color();

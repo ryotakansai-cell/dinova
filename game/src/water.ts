@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { GRID, HALF, cellCenter, cellKey, type Cell } from "./grid";
+import { GRID, WORLD_R, cellCenter, cellKey, type Cell } from "./grid";
 
 // 水場（川と池）。白亜紀の終わりのヘル・クリーク層は、海に近い湿った低地で、川が流れ、沼や湖があった（地層と化石から）。
 // 地形の高さは terrain.ts の丘の数式に、ここで「ならす・くぼませる」を足して作る。
@@ -30,13 +30,27 @@ const PONDS: Pond[] = [
   { x: 16, z: 92, r: 7.5, seed: 4.7, level: 0 },
   { x: -78, z: 84, r: 5.5, seed: 0.9, level: 0 },
   { x: 96, z: 78, r: 6, seed: 2.2, level: 0 },
+  // 2026-10-24 に地図を 512m 四方に広げたときに足した、外側（真ん中から 128〜250m）の池。どの方角にも水場があるように
+  { x: -180, z: 60, r: 8, seed: 1.1, level: 0 },
+  { x: 172, z: 36, r: 7, seed: 3.8, level: 0 },
+  { x: -150, z: 172, r: 7.5, seed: 2.4, level: 0 },
+  { x: 58, z: 196, r: 9, seed: 5.2, level: 0 },
+  { x: 204, z: 178, r: 6.5, seed: 0.7, level: 0 },
+  { x: -212, z: -150, r: 7, seed: 4.4, level: 0 },
+  { x: 150, z: -172, r: 8, seed: 1.6, level: 0 },
+  { x: -58, z: -204, r: 7, seed: 3.1, level: 0 },
+  { x: 228, z: -40, r: 6, seed: 2.9, level: 0 },
+  { x: -228, z: 128, r: 6.5, seed: 5.6, level: 0 },
 ];
 
-// 川の道すじ（地図の奥を西から東へ）。地図の外から入って外へ出る。パークを作る真ん中は通らない。
-// 地図を広げたとき、両端を地図の外まで伸ばし、真ん中にパークを作る場所を広く取るため全体を 16m 奥へずらした
+// 川の道すじ（地図の奥を西から東へ）。パークを作る真ん中は通らない。
+// 2026-10-19 に地図を広げたとき、両端を地図の外まで伸ばし、真ん中にパークを作る場所を広く取るため全体を 16m 奥へずらした。
+// 2026-10-24 に 512m 四方にしたとき、まわりの景色（scenery.ts）の端まで伸ばした（遠くの山の間の谷を流れて、地図に入ってくる）
 const RIVER_POINTS: [number, number][] = [
+  [-1700, 40], [-1300, 0], [-950, -50], [-650, -90], [-430, -70], [-300, -44], [-210, -56],
   [-150, -60], [-122, -48], [-95, -54], [-70, -62], [-48, -52], [-28, -66], [-5, -74], [18, -66], [40, -72], [62, -76],
   [80, -86], [100, -92], [124, -86], [150, -96],
+  [200, -110], [262, -92], [400, -62], [650, -110], [1000, -80], [1350, -130], [1700, -100],
 ];
 const RIVER_WIDTH = 4.5; // 半分の幅（m）。川幅は約9m
 // 川の途中を広げて湖にする（流れのゆるい所に水がたまったもの）
@@ -179,6 +193,13 @@ function surfaceAt(x: number, z: number): number | null {
   return null;
 }
 
+// 川の中心線の点（約20m ごと）。まわりの景色（scenery.ts）が、川の谷では山を低くするのに使う
+export function riverPath(): { x: number; z: number }[] {
+  const out: { x: number; z: number }[] = [];
+  for (let k = 0; k < riverX.length; k += 10) out.push({ x: riverX[k], z: riverZ[k] });
+  return out;
+}
+
 // 池の中心・半径・水面の高さ（m）。空を飛ぶ翼竜（flyers.ts）が、水の上を低く飛ぶ行き先に使う。
 // 川は細く曲がっていて、低く飛ぶと岸の木に近づきすぎるので、広い池だけを渡す
 export function pondSpots(): { x: number; z: number; r: number; surface: number }[] {
@@ -266,8 +287,8 @@ export function createWater(): { mesh: THREE.Group; material: THREE.MeshStandard
     const nz = tx / len;
     const half = riverW[k] + 2;
     const y = riverV[k] - LIP;
-    // 川の道すじは地図の外から始まるので、水面は地図の端で切る（はみ出すと、地面の無い所に水が浮いて見えた）
-    const clip = (v: number) => Math.max(-HALF, Math.min(HALF, v));
+    // 川の道すじは景色の外から始まるので、水面は景色の端で切る（はみ出すと、地面の無い所に水が浮いて見えた）
+    const clip = (v: number) => Math.max(-WORLD_R, Math.min(WORLD_R, v));
     pos.push(
       clip(riverX[k] + nx * half), y, clip(riverZ[k] + nz * half),
       clip(riverX[k] - nx * half), y, clip(riverZ[k] - nz * half),

@@ -14,6 +14,7 @@ export type Mode = "manage" | "free";
 export { SPECIES_IDS };
 
 export type ManageState = {
+  grid: number; // 保存したときの地図のマスの数（grid.ts の GRID）。地図の広さを変えたときに、マスの番号をずらして読むため
   money: number;
   fossils: Record<SpeciesId, number>; // 持っている化石（骨のかけら）の数
   researched: SpeciesId[]; // 研究が終わった種。化石の数から計算もできるが、あとで「研究に時間がかかる」などにしやすいよう別に持つ
@@ -47,6 +48,7 @@ const newSeed = () => Math.floor(Math.random() * 2 ** 31);
 
 export function newManageState(): ManageState {
   return {
+    grid: GRID,
     money: START_MONEY,
     fossils: perSpecies(0),
     researched: [],
@@ -80,16 +82,24 @@ function sanitize(raw: unknown): ManageState {
   if (Array.isArray(r.researched)) s.researched = [...new Set(r.researched.filter(isSpecies))];
   const rest = r.restoring as Record<string, unknown> | null;
   if (rest && isSpecies(rest.species)) s.restoring = { species: rest.species, left: num(rest.left, 0) };
+  // 保存したときの地図のマスの数。grid が無い保存は、2026-10-24 に 512m 四方へ広げる前の 64×64 マスのもの。
+  // マスの番号は地図の左上（北西の角）から数えるので、地図を広げると同じ番号が北西へずれる。真ん中がそろうように番号をずらす
+  // （植えた植物は m の位置で持つので、ずらさなくてよい）
+  const shift = (GRID - (Number.isInteger(r.grid) ? (r.grid as number) : 64)) / 2;
   // 柵は "h:3:5" の形で、地図の中のものだけを受け取る（柵はマスの境目なので、番号は GRID まである）
   if (Array.isArray(r.fences)) {
-    s.fences = r.fences.filter((k): k is string => {
-      const m = typeof k === "string" ? /^[hv]:(\d+):(\d+)$/.exec(k) : null;
-      return !!m && inMap(Number(m[1]), GRID) && inMap(Number(m[2]), GRID);
-    });
+    for (const k of r.fences) {
+      const m = typeof k === "string" ? /^([hv]):(\d+):(\d+)$/.exec(k) : null;
+      const i = m ? Number(m[2]) + shift : NaN;
+      const j = m ? Number(m[3]) + shift : NaN;
+      if (m && inMap(i, GRID) && inMap(j, GRID)) s.fences.push(`${m[1]}:${i}:${j}`);
+    }
   }
   if (Array.isArray(r.dinos)) {
     for (const d of r.dinos as Record<string, unknown>[]) {
-      if (d && isSpecies(d.species) && inMap(d.i) && inMap(d.j)) s.dinos.push({ species: d.species, i: d.i as number, j: d.j as number });
+      const i = (d?.i as number) + shift;
+      const j = (d?.j as number) + shift;
+      if (d && isSpecies(d.species) && inMap(i) && inMap(j)) s.dinos.push({ species: d.species, i, j });
     }
   }
   if (Array.isArray(r.plants)) {
