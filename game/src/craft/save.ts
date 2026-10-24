@@ -4,7 +4,9 @@
 
 import { SPECIES_IDS, type SpeciesId } from "../dinos";
 import { START_MONEY } from "../data/economy";
-import { GRID } from "../grid";
+import type { PlantableKind, PlantedPlant } from "../flora";
+import { PLANTABLE } from "../genki";
+import { GRID, HALF } from "../grid";
 
 export type Mode = "manage" | "free";
 
@@ -19,6 +21,8 @@ export type ManageState = {
   ready: Record<SpeciesId, number>; // 復元が終わって、置くのを待っている数
   fences: string[]; // 柵の区間（fences.ts の EdgeKey）
   dinos: { species: SpeciesId; i: number; j: number }[]; // パークの恐竜（今いるマス）
+  // 植えた植物（2026-10-24）。最初から生えている植物は毎回同じに生えるので、植えた分だけを持つ。大きさや向きは位置から決まる（flora.ts の plant）
+  plants: PlantedPlant[];
   incomeTimer: number; // 次の収入までの秒
   digs: number; // 発掘した回数（記録用）
   // 「今日の発掘」。最後に無料で掘った日（端末の日付 "2026-10-22"）と、その日に使った回数。何日続けたかは持たない（economy.ts の DAILY_FREE_DIGS）
@@ -50,6 +54,7 @@ export function newManageState(): ManageState {
     ready: perSpecies(0),
     fences: [],
     dinos: [],
+    plants: [],
     incomeTimer: 0,
     digs: 0,
     freeDig: { date: "", used: 0 },
@@ -85,6 +90,14 @@ function sanitize(raw: unknown): ManageState {
   if (Array.isArray(r.dinos)) {
     for (const d of r.dinos as Record<string, unknown>[]) {
       if (d && isSpecies(d.species) && inMap(d.i) && inMap(d.j)) s.dinos.push({ species: d.species, i: d.i as number, j: d.j as number });
+    }
+  }
+  if (Array.isArray(r.plants)) {
+    for (const p of r.plants as Record<string, unknown>[]) {
+      const inside = (v: unknown) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < HALF;
+      if (p && PLANTABLE.includes(p.kind as PlantableKind) && inside(p.x) && inside(p.z)) {
+        s.plants.push({ kind: p.kind as PlantableKind, x: p.x as number, z: p.z as number });
+      }
     }
   }
   s.incomeTimer = num(r.incomeTimer, 0);

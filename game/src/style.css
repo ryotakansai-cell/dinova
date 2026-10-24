@@ -57,10 +57,11 @@ body {
   #toolbar {
     gap: 4px;
   }
-  /* クレジットのボタンは、あとの .credits-open の決まり（小さな文字）のまま */
+  /* クレジットのボタンは、あとの .credits-open の決まり（小さな文字）のまま。
+     左右の余白は 6px。2026-10-24 に「🌱 植える」を足したら、8px のままでは経営の道具の列が 375px で3段になった（測った） */
   #toolbar button {
     font-size: 13px;
-    padding: 8px;
+    padding: 8px 6px;
   }
   #toolbar .daytime-time {
     display: none;

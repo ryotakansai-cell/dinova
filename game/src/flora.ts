@@ -629,7 +629,17 @@ function withLodFade<M extends THREE.Material>(mat: M, role: "near" | "far", lod
   return mat;
 }
 
+// 植物の種類の名前。区画の中の植物を数える（genki.ts）・植える（main.ts）・保存する（craft/save.ts）ときに使う
+export type FloraKind = "conifer" | "cycad" | "rock" | "fern";
+// 植えられる種類（岩は植物ではないので植えない）
+export type PlantableKind = Exclude<FloraKind, "rock">;
+export type PlantedPlant = { kind: PlantableKind; x: number; z: number };
+
+// 植えられる数（1種類あたり）。InstancedMesh は作るときに入れ物の大きさを決めるので、最初の本数にこの分を足しておく
+const PLANT_CAP = 600;
+
 type Kind = {
+  id: FloraKind;
   near: THREE.BufferGeometry;
   far: THREE.BufferGeometry;
   material: () => THREE.Material; // 近い形と遠い形で別の材質にする（入れ替わりのディザの向きが逆のため）ので、作る関数を渡す
@@ -647,6 +657,8 @@ type Kind = {
   solid?: number;
   // 通り抜けられない部分の高さ（大きさに対する倍率）。うしろから見るカメラが、低い岩の上は越えられるように（walk.ts）
   solidTop?: number;
+  // 植えたときの大きさの幅（m）。無ければ scale と同じ。針葉樹は若い木として植える（大きな木をいきなり植えると、パークが隠れるため）
+  plantScale?: [number, number];
 };
 
 // 1種類の植物。近い形と遠い形の2つのインスタンス描画を持ち、1本ずつの位置と行列は自分で覚えておく
@@ -660,11 +672,15 @@ class Layer {
   readonly reach: Float32Array;
   readonly matrices: Float32Array;
   readonly colors: Float32Array;
+  // 1本ずつ、植えたものか（1）、最初から生えていたものか（0）。植えたものだけを保存し、遊び方を切り替えたときに片づけるため
+  readonly planted: Uint8Array;
   readonly kind: Kind;
+  readonly cap: number;
   n = 0;
   constructor(kind: Kind) {
     this.kind = kind;
-    const cap = kind.count;
+    const cap = kind.count + (kind.id === "rock" ? 0 : PLANT_CAP);
+    this.cap = cap;
     this.near = this.mesh(kind.near, cap, "near");
     this.far = this.mesh(kind.far, cap, "far");
     this.x = new Float32Array(cap);
@@ -673,6 +689,7 @@ class Layer {
     this.reach = new Float32Array(cap);
     this.matrices = new Float32Array(cap * 16);
     this.colors = new Float32Array(cap * 3);
+    this.planted = new Uint8Array(cap);
   }
   private mesh(geo: THREE.BufferGeometry, cap: number, role: "near" | "far") {
     const { lodDistance: lod, band, key } = this.kind;
@@ -687,8 +704,9 @@ class Layer {
     m.count = 0;
     return m;
   }
-  push(x: number, y: number, z: number, reach: number, matrix: THREE.Matrix4, color: THREE.Color) {
+  push(x: number, y: number, z: number, reach: number, matrix: THREE.Matrix4, color: THREE.Color, planted = false) {
     const k = this.n++;
+    this.planted[k] = planted ? 1 : 0;
     this.x[k] = x;
     this.y[k] = y;
     this.z[k] = z;
@@ -703,6 +721,7 @@ class Layer {
     this.y[k] = this.y[last];
     this.z[k] = this.z[last];
     this.reach[k] = this.reach[last];
+    this.planted[k] = this.planted[last];
     this.matrices.copyWithin(k * 16, last * 16, last * 16 + 16);
     this.colors.copyWithin(k * 3, last * 3, last * 3 + 3);
   }
@@ -745,12 +764,35 @@ class Layer {
 }
 
 // 点 (px, pz) から線分 (ax, az)-(bx, bz) までの水平の距離
-function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+export function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax;
   const dz = bz - az;
   const len2 = dx * dx + dz * dz;
   const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0;
   return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+// 1本を置く（最初に生やすときと、植えるときに使う）
+const tmpM = new THREE.Matrix4();
+const tmpQ = new THREE.Quaternion();
+const tmpS = new THREE.Vector3();
+const tmpP = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+const tmpTint = new THREE.Color();
+function placeOne(layer: Layer, x: number, z: number, scale: [number, number], rand: () => number, planted: boolean) {
+  const kind = layer.kind;
+  const size = scale[0] + rand() * (scale[1] - scale[0]);
+  const w = kind.width ? size * (kind.width[0] + rand() * (kind.width[1] - kind.width[0])) : size;
+  const y = heightAt(x, z) - 0.1;
+  tmpP.set(x, y, z);
+  tmpQ.setFromAxisAngle(UP, rand() * Math.PI * 2);
+  tmpS.set(w, size, w);
+  tmpM.compose(tmpP, tmpQ, tmpS);
+  // 1本ずつ色を少し変えて、同じ形が並んでいる感じを減らす
+  // （絵の色に掛け合わせる値なので、白に近い色で明るさと赤み・青みをわずかに揺らす）
+  const b = 0.8 + rand() * 0.4;
+  tmpTint.setRGB(b * (0.95 + rand() * 0.1), b, b * (0.9 + rand() * 0.1));
+  layer.push(x, y, z, kind.reach * w, tmpM, tmpTint, planted);
 }
 
 export class Flora {
@@ -769,6 +811,7 @@ export class Flora {
     const perHectare = (n: number) => Math.round((n * (2 * HALF) ** 2) / 10000);
     const kinds: Kind[] = [
       {
+        id: "conifer",
         near: coniferGeometry(11, 5, 6),
         far: coniferGeometry(6, 4, 4, 1.3),
         material: leaf,
@@ -782,10 +825,12 @@ export class Flora {
         shadow: true,
         avoidFences: true,
         forest: true,
+        plantScale: [8, 14],
         solid: 0.03, // 幹の根元の太さ 0.024 に、皮のでこぼこの分を少し足す
         solidTop: 0.95, // 幹のてっぺん
       },
       {
+        id: "cycad",
         near: cycadGeometry(14, 2, 7),
         far: cycadGeometry(7, 1, 5),
         material: leaf,
@@ -801,6 +846,7 @@ export class Flora {
         solidTop: 0.6, // 幹のてっぺん（その上の葉は通り抜けられる）
       },
       {
+        id: "rock",
         near: rockGeometry(1),
         far: rockGeometry(0),
         material: stone,
@@ -816,6 +862,7 @@ export class Flora {
         solidTop: 0.6, // 高さは横幅の 0.55 倍（こぶで最大 0.68 倍）で、根元を 0.1m 埋めている
       },
       {
+        id: "fern",
         near: fernGeometry(8, 3),
         far: fernGeometry(5, 1),
         material: leaf,
@@ -829,12 +876,6 @@ export class Flora {
         avoidFences: false,
       },
     ];
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const p = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
-    const tint = new THREE.Color();
     for (const kind of kinds) {
       const layer = new Layer(kind);
       for (let tries = 0; layer.n < kind.count && tries < kind.count * 20; tries++) {
@@ -852,22 +893,75 @@ export class Flora {
           if (r < 0.55 && rand() > r * r) continue;
           if (Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05 - 0.5) < 0.05 && rand() < 0.8) continue;
         }
-        const size = kind.scale[0] + rand() * (kind.scale[1] - kind.scale[0]);
-        const w = kind.width ? size * (kind.width[0] + rand() * (kind.width[1] - kind.width[0])) : size;
-        const y = heightAt(x, z) - 0.1;
-        p.set(x, y, z);
-        q.setFromAxisAngle(up, rand() * Math.PI * 2);
-        s.set(w, size, w);
-        m.compose(p, q, s);
-        // 1本ずつ色を少し変えて、同じ形が並んでいる感じを減らす
-        // （絵の色に掛け合わせる値なので、白に近い色で明るさと赤み・青みをわずかに揺らす）
-        const b = 0.8 + rand() * 0.4;
-        tint.setRGB(b * (0.95 + rand() * 0.1), b, b * (0.9 + rand() * 0.1));
-        layer.push(x, y, z, kind.reach * w, m, tint);
+        placeOne(layer, x, z, kind.scale, rand, false);
       }
       this.layers.push(layer);
       this.group.add(layer.near, layer.far);
     }
+  }
+
+  // 中身が変わるたびに1つ増える番号。区画の中の植物の数え直し（genki.ts）を、変わったときだけにするため
+  version = 0;
+
+  // (x, z) に1本植える。入れ物がいっぱいなら false。
+  // 大きさ・向き・色は位置から決める（保存は種類と位置だけにして、読み込み直しても同じ見た目にするため）
+  // ok を渡すと、枝や葉の届く広さ（reach、m）が決まったところで呼び、false なら植えない（柵の近くに植えないため）
+  plant(kind: PlantableKind, x: number, z: number, ok?: (reach: number) => boolean): boolean {
+    const layer = this.layers.find((l) => l.kind.id === kind)!;
+    if (layer.n >= layer.cap) return false;
+    const seed = (Math.round(x * 100) * 73856093) ^ (Math.round(z * 100) * 19349663);
+    const scale = layer.kind.plantScale ?? layer.kind.scale;
+    if (ok) {
+      // placeOne と同じ順番で乱数を引いて、横幅だけ先に出す
+      const r = seeded(seed);
+      const size = scale[0] + r() * (scale[1] - scale[0]);
+      const w = layer.kind.width ? size * (layer.kind.width[0] + r() * (layer.kind.width[1] - layer.kind.width[0])) : size;
+      if (!ok(layer.kind.reach * w)) return false;
+    }
+    placeOne(layer, x, z, scale, seeded(seed), true);
+    this.changed();
+    return true;
+  }
+
+  // 植えたものを全部取り除く（遊び方を切り替えて、パークを片づけるとき）
+  removePlanted() {
+    for (const layer of this.layers) {
+      for (let k = 0; k < layer.n; ) {
+        if (layer.planted[k]) layer.removeAt(k);
+        else k++;
+      }
+    }
+    this.changed();
+  }
+
+  // 植えたものの一覧（保存用）
+  plantedList(): PlantedPlant[] {
+    const out: PlantedPlant[] = [];
+    for (const layer of this.layers) {
+      const kind = layer.kind.id;
+      if (kind === "rock") continue;
+      for (let k = 0; k < layer.n; k++) {
+        if (layer.planted[k]) out.push({ kind, x: layer.x[k], z: layer.z[k] });
+      }
+    }
+    return out;
+  }
+
+  // 植物と岩を1本ずつ数える。group(x, z) が返す番号（区画の番号など）ごとに、種類ごとの数を足す。-1 は数えない
+  countBy(group: (x: number, z: number) => number, groups: number): Record<FloraKind, number>[] {
+    const out = Array.from({ length: groups }, () => ({ conifer: 0, cycad: 0, rock: 0, fern: 0 }));
+    for (const layer of this.layers) {
+      for (let k = 0; k < layer.n; k++) {
+        const g = group(layer.x[k], layer.z[k]);
+        if (g >= 0) out[g][layer.kind.id]++;
+      }
+    }
+    return out;
+  }
+
+  private changed() {
+    this.dirty = true;
+    this.version++;
   }
 
   // 線分（柵の1区間）から margin（m）以内に枝や葉がかかる植物と岩を取り除く。消した数を返す
@@ -883,7 +977,7 @@ export class Flora {
         }
       }
     }
-    if (removed) this.dirty = true;
+    if (removed) this.changed();
     return removed;
   }
 

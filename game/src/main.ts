@@ -4,11 +4,14 @@ import { MapControls } from "three/addons/controls/MapControls.js";
 import { Dino, SPECIES, SPECIES_IDS, type SpeciesId } from "./dinos";
 import { FLYER_SPECIES, Flyer, type FlyerSpeciesId } from "./flyers";
 import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
-import { createFlora } from "./flora";
+import { createFlora, distToSegment, type PlantableKind } from "./flora";
 import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
 import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, isDinoTool, setStatus, type Tool } from "./ui";
-import { createWater, isWaterCell } from "./water";
+import { createWater, isWaterAt, isWaterCell } from "./water";
+import { createGenki } from "./genki";
+import { createGenkiView, type GenkiView } from "./genki-view";
+import { PLANT } from "./data/economy";
 import { createZukan } from "./zukan/zukan";
 import { createCredits } from "./credits";
 import { fitShadowToView } from "./shadow";
@@ -113,16 +116,27 @@ async function spawnFlyer(species: FlyerSpeciesId, x: number, z: number) {
 
 // 経営モード（craft/）。下で作る。作る前に refreshStatus が呼ばれることがあるので undefined も許す
 let craft: Craft | undefined;
+// 元気の見せ方（genki-view.ts）。道具の列のあとで作るので、それまでは undefined
+let genkiView: GenkiView | undefined;
 
 function refreshStatus() {
   const count = (s: SpeciesId) => dinos.filter((d) => d.species === s).length;
   const escaped = dinos.filter((d) => d.isEscaped(fences)).length;
-  // 水場が無い区画。あとで「環境が合わないと元気が無くなる」につなげる
+  // 水場が無い区画
   const dry = fences.regionHasWater.filter((w) => !w).length;
   const parched = dinos.filter((d) => d.parched).length;
+  // 元気の顔ごとの頭数（😊3 😐1 のように）
+  const faces = new Map<string, number>();
+  for (const d of dinos) {
+    const f = genki.careOf(d, dinos).face;
+    faces.set(f, (faces.get(f) ?? 0) + 1);
+  }
+  const genkiLine = ["😊", "😐", "😢"].filter((f) => faces.has(f)).map((f) => `${f}${faces.get(f)}`).join(" ");
+  genkiView?.refresh();
   setStatus(
     (craft?.statusText() ?? "") +
     `区画: ${fences.regions.length}\n` +
+      (genkiLine ? `元気: ${genkiLine}（恐竜をクリックで様子）\n` : "") +
       SPECIES_IDS.map((s) => `${SPECIES[s].name}: ${count(s)}`).join(" / ") +
       (flyers.length ? `
 ${FLYER_SPECIES.pteranodon.name}: ${flyers.length}（空）` : "") +
@@ -174,6 +188,78 @@ function clearAroundFence(key: EdgeKey) {
   flora.clearAlongSegment(a.x, a.z, b.x, b.z);
 }
 for (const key of fences.edges) clearAroundFence(key);
+// 恐竜の元気（genki.ts）。区画の中の水と、食べる植物の数で決める
+const genki = createGenki(fences, flora);
+
+// 柵の区間（マス目の1辺）から、m より近いか。植物を植えるときに使う。
+// 柵を置いたときに植物を片づける決まり（clearAroundFence。枝や葉の先から 1.5m）と同じにして、植えたすぐあとに消えないようにする
+function nearFence(x: number, z: number, m: number): boolean {
+  const c = cellAt(x, z);
+  if (!c) return true;
+  // まわり 5×5 マスの柵だけを調べる（植える植物の枝は、いちばん大きな針葉樹でも約4.4m なので、2マス先まで見れば足りる）
+  for (let i = c.i - 2; i <= c.i + 3; i++) {
+    for (let j = c.j - 2; j <= c.j + 3; j++) {
+      const a = cornerPos(i, j);
+      if (fences.edges.has(edgeKey("h", i, j))) {
+        const b = cornerPos(i + 1, j);
+        if (distToSegment(x, z, a.x, a.z, b.x, b.z) < m) return true;
+      }
+      if (fences.edges.has(edgeKey("v", i, j))) {
+        const b = cornerPos(i, j + 1);
+        if (distToSegment(x, z, a.x, a.z, b.x, b.z) < m) return true;
+      }
+    }
+  }
+  return false;
+}
+// (x, z) が区画の中の陸か
+function inRegionLand(x: number, z: number): boolean {
+  const c = cellAt(x, z);
+  return !!c && fences.regionOf.has(cellKey(c)) && !isWaterAt(x, z);
+}
+// 1本植える。区画の外・水の中・柵の近くには植えない
+function tryPlant(kind: PlantableKind, x: number, z: number): boolean {
+  if (!inRegionLand(x, z)) return false;
+  return flora.plant(kind, x, z, (reach) => !nearFence(x, z, 1.5 + reach));
+}
+// 植える道具で、p をタップした。シダは5本をまわりに散らして植える。植えられた本数だけ払う
+function plantAt(p: THREE.Vector3) {
+  const kind = genkiView!.plantKind;
+  const want = PLANT[kind].perTap;
+  if (!inRegionLand(p.x, p.z)) return craft!.notify("区画の中の陸に植えよう");
+  // 先に置ける所を決めてから払う（払ったのに植えられない、が起きないように）
+  const spots: { x: number; z: number }[] = [];
+  for (let tries = 0; spots.length < want && tries < want * 6; tries++) {
+    const r = want > 1 ? 0.6 + Math.random() * 1.6 : 0;
+    const a = Math.random() * Math.PI * 2;
+    const s = { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r };
+    if (inRegionLand(s.x, s.z) && !nearFence(s.x, s.z, 1.5)) spots.push(s);
+  }
+  if (!spots.length) return craft!.notify("柵に近すぎて植えられない");
+  // 全部植えられるだけのお金があるかを先に確かめ、植えた本数だけ払う（枝が柵にかかって植えられない分は払わない）
+  if (!craft!.payPlants(kind, spots.length, true)) return;
+  let planted = 0;
+  for (const s of spots) if (tryPlant(kind, s.x, s.z)) planted++;
+  craft!.payPlants(kind, planted);
+  if (!planted) craft!.notify("柵に近すぎて植えられない（大きな植物ほど、柵から離して植える）");
+  craft!.changed();
+  refreshStatus();
+}
+// w×h マスの四角の中に、真ん中に近いマスから n 本植える（「自由に作る」の最初のパーク用）
+function plantInRect(kind: PlantableKind, n: number, i0: number, j0: number, i1: number, j1: number) {
+  const ci = (i0 + i1) / 2;
+  const cj = (j0 + j1) / 2;
+  const cells: { i: number; j: number }[] = [];
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) cells.push({ i, j });
+  cells.sort((a, b) => Math.hypot(a.i - ci, a.j - cj) - Math.hypot(b.i - ci, b.j - cj));
+  let done = 0;
+  for (const c of cells) {
+    if (done >= n) break;
+    const q = cellCenter(c);
+    if (tryPlant(kind, q.x, q.z)) done++;
+  }
+}
+
 // 「自由に作る」の最初のパーク。経営モードでは使わず、保存した柵と恐竜を組み立てる（craft/craft.ts）
 function buildFreeLayout() {
   addFreeRects();
@@ -194,6 +280,11 @@ function buildFreeLayout() {
   spawn("coelophysis", mid - 22, mid - 12);
   spawn("coelophysis", mid - 19, mid - 12);
   spawn("plateosaurus", mid - 16, mid + 6);
+  // トゥー・メディスン層の2種は針葉樹しか食べない（ふんの化石の中身から。species.ts の needs）が、
+  // 地図の真ん中には針葉樹が生えていない（パークが隠れないよう、森に集めたため）。植えて、最初から元気にしておく。
+  // マイアサウラ2頭の食べ物は約27、エイニオサウルス1頭は約7（genki.ts）で、針葉樹は1本 10
+  plantInRect("conifer", 3, mid - 8, mid + 5, mid + 1, mid + 11);
+  plantInRect("conifer", 1, mid + 5, mid + 6, mid + 13, mid + 12);
   // 空を飛ぶプテラノドンも1頭。空にも生き物がいると分かるように（ボタンで何頭でも足せる）
   spawnFlyer("pteranodon", 0, 10);
 }
@@ -206,6 +297,8 @@ function clearWorld() {
   dinos.length = 0;
   for (const f of flyers) scene.remove(f.object);
   flyers.length = 0;
+  flora.removePlanted();
+  genkiView?.close();
 }
 
 // --- 操作
@@ -314,6 +407,7 @@ const selectTool = createToolbar((t) => {
   cancelTouchAction();
   setTapFenceStart(null);
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
+  genkiView?.showPicker(t === "plant", craft?.mode === "manage");
 });
 selectTool("view");
 
@@ -340,6 +434,14 @@ craft = createCraft({
     fences.updateRegions();
     refreshStatus();
   },
+  genki: (d) => genki.careOf(d, dinos).genki,
+});
+genkiView = createGenkiView({
+  scene,
+  careOf: (d) => genki.careOf(d, dinos),
+  incomeRate: (g) => craft!.incomeRate(g),
+  openZukan: (id) => zukan.open(id),
+  selectPlantTool: () => selectTool("plant"),
 });
 refreshStatus(); // 作っている途中の refreshStatus では、まだ craft が入っていないため
 
@@ -358,7 +460,11 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const hit = raycaster.intersectObjects([...dinos, ...flyers].map((d) => d.object), true)[0];
   // 当たったのは恐竜の中の部品（メッシュ）なので、どの恐竜の部品かを探す
   const dino = hit && [...dinos, ...flyers].find((d) => d.object.getObjectById(hit.object.id));
-  if (dino) zukan.open(dino.species);
+  // 区画の恐竜は、まず様子（元気・水・食べ物）のカードを出す。図鑑はカードのボタンから開く。
+  // 空を飛ぶ翼竜は区画に住まない（元気を測らない）ので、今までどおり図鑑を開く
+  if (dino instanceof Dino) genkiView!.open(dino);
+  else if (dino) zukan.open(dino.species);
+  else genkiView!.close();
 });
 
 // 地面の点に一番近い柵の辺（マス目の線）。線から 0.3 マス以内なら返す
@@ -432,6 +538,8 @@ function applyTool(p: THREE.Vector3) {
       craft!.changed();
       refreshStatus();
     }
+  } else if (tool === "plant") {
+    plantAt(p);
   } else if (tool === "pteranodon") {
     // 空を飛ぶので、区画の外でも水の上でも放せる
     spawnFlyer(tool, p.x, p.z);
@@ -520,14 +628,16 @@ renderer.domElement.addEventListener("pointermove", (e) => {
       eraseMarker.position.set(mx, heightAt(mx, mz) + 2, mz);
       eraseMarker.rotation.y = dir === "v" ? Math.PI / 2 : 0;
     }
-  } else if (isDinoTool(tool)) {
+  } else if (isDinoTool(tool) || tool === "plant") {
     const cell = cellAt(p.x, p.z);
     cellMarker.visible = !!cell;
     if (cell) {
       const c = cellCenter(cell);
       cellMarker.position.set(c.x, heightAt(c.x, c.z) + 0.3, c.z);
-      // 区画の中の陸なら緑、外か水の中なら赤（置けない）
-      const ok = fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell) && craft!.canPlace(tool);
+      // 区画の中の陸なら緑、外か水の中なら赤（置けない）。植えるときは、柵の近くも赤
+      const ok = tool === "plant"
+        ? inRegionLand(p.x, p.z) && !nearFence(p.x, p.z, 1.5)
+        : fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell) && craft!.canPlace(tool);
       (cellMarker.material as THREE.MeshBasicMaterial).color.set(ok ? 0x66ff66 : 0xff4444);
     }
   }
@@ -585,6 +695,8 @@ renderer.setAnimationLoop(() => {
   // ゲームの時計を進める。恐竜の歩き・動きは本物の秒（dt）、のどの渇きはゲームの時間（gameHours）で進める
   const gameHours = gameClock.update(dt);
   for (const d of dinos) d.update(dt, fences, gameHours);
+  // 頭の上の元気の顔。歩くモードでは出さない（人の目の高さで見るときは、景色に集中できるように）
+  genkiView!.syncFaces(dinos, !walk.active);
   const sky = { flora, version: fences.version };
   for (const f of flyers) f.update(dt, sky);
   flora.update(camera);
@@ -603,4 +715,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk, quality } });
+Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk, quality, genki, genkiView } });

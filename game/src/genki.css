@@ -1,0 +1,104 @@
+/* 恐竜の様子のカードと、植える植物を選ぶ列（genki-view.ts）。色は経営の画面（craft.css）にそろえる。
+   どちらも道具の列のすぐ上に出す（下の位置は、道具の列の高さを測って JS が決める。スマホでは列が2段になるため） */
+#care-card,
+#plant-picker {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  border: 1px solid #ffffff33;
+  border-radius: 12px;
+  background: #1b1e17f2;
+  color: #ece9df;
+  font-size: 14px;
+  line-height: 1.5;
+}
+#care-card[hidden],
+#plant-picker[hidden] {
+  display: none;
+}
+#care-card {
+  width: min(400px, calc(100vw - 32px));
+  padding: 10px 12px;
+}
+#care-card .cc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#care-card .cc-face {
+  font-size: 26px;
+}
+#care-card h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+}
+#care-card .cc-genki {
+  font-variant-numeric: tabular-nums;
+}
+#care-card ul {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+#care-card li {
+  margin: 4px 0;
+}
+#care-card small {
+  display: block;
+  margin-left: 1.6em;
+  color: #c9c4b4;
+  font-size: 12px;
+}
+#care-card button,
+#plant-picker button {
+  font: inherit;
+  min-height: 40px; /* 指で押しやすい大きさ */
+  padding: 6px 12px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+  color: #ece9df;
+  cursor: pointer;
+}
+#care-card .cc-close {
+  min-height: 32px;
+  padding: 2px 10px;
+}
+#care-card .cc-actions {
+  display: flex;
+  gap: 8px;
+}
+#plant-picker {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  /* left: 50% だけだと、折り返す幅が画面の右半分しか無いと計算され、ボタンの文字が折り返した（道具の列と同じ。style.css の #toolbar） */
+  width: max-content;
+  max-width: calc(100vw - 32px);
+}
+#plant-picker button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+#plant-picker small {
+  font-size: 12px;
+  color: #c9c4b4;
+}
+#plant-picker button[aria-pressed="true"] {
+  background: #6b8f3a;
+  border-color: #a6c96a;
+}
+@media (max-width: 640px) {
+  #plant-picker {
+    gap: 4px;
+  }
+  #plant-picker button {
+    font-size: 13px;
+    padding: 6px 8px;
+  }
+}

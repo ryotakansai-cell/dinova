@@ -5,10 +5,10 @@
 import "./craft.css";
 import * as THREE from "three";
 import type { Clock } from "../clock";
-import { DAILY_FREE_DIGS, FENCE_COST, FENCE_REFUND, INCOME, MARKET, MUSEUM_BONE_PRICE, SPECIES_ECONOMY } from "../data/economy";
+import { DAILY_FREE_DIGS, FENCE_COST, FENCE_REFUND, INCOME, MARKET, MUSEUM_BONE_PRICE, PLANT, SPECIES_ECONOMY } from "../data/economy";
 import { SPECIES, type Dino, type SpeciesId } from "../dinos";
 import type { FenceSystem } from "../fences";
-import type { Flora } from "../flora";
+import type { Flora, PlantableKind } from "../flora";
 import type { Quality } from "../quality";
 import { isDinoTool, setHintExtra, setToolsVisible, type Tool } from "../ui";
 import type { Zukan } from "../zukan/zukan";
@@ -35,6 +35,7 @@ export type World = {
   buildFreeLayout(): void; // 「自由に作る」の最初の区画と恐竜
   selectTool(t: Tool): void;
   refresh(): void; // 区画を数え直して、左上の状態を書き直す
+  genki(d: Dino): number; // 恐竜の元気（0〜1。genki.ts）。収入に掛ける
 };
 
 export type Craft = ReturnType<typeof createCraft>;
@@ -433,6 +434,7 @@ export function createCraft(world: World) {
       const c = d.cell;
       return c ? [{ species: d.species, i: c.i, j: c.j }] : [];
     });
+    state.plants = world.flora.plantedList();
   }
   function save() {
     if (mode !== "manage" || pending > 0) return;
@@ -454,6 +456,8 @@ export function createCraft(world: World) {
   // 経営の状態から、パーク（柵と恐竜）を組み立てる
   function build() {
     for (const k of state.fences) world.addFence(k);
+    // 植えた植物は、柵のあとに植える（柵を置くと、まわりの植物が片づけられるため）
+    for (const p of state.plants) world.flora.plant(p.kind, p.x, p.z);
     world.refresh();
     const list = state.dinos;
     for (const d of list) spawnTracked(d.species, d.i, d.j);
@@ -471,7 +475,7 @@ export function createCraft(world: World) {
     site.visible = mode === "manage";
     // 経営では、恐竜は研究所で復元してから置くので、恐竜を直接置くボタンは出さない。
     // 翼竜（プテラノドン）はまだ経営（発掘・研究・復元）に入れていないので、自由に作るときだけ置ける（docs/pteranodon.md）
-    setToolsVisible(mode === "manage" ? ["view", "fence", "erase"] : ["view", "fence", "erase", ...SPECIES_IDS, "pteranodon"]);
+    setToolsVisible(mode === "manage" ? ["view", "fence", "erase", "plant"] : ["view", "fence", "erase", "plant", ...SPECIES_IDS, "pteranodon"]);
     // 経営で研究する種だけを「？」にする。翼竜（プテラノドン）は、まだ発掘・研究に入れていないので、いつでも読める
     world.zukan.setLocked(mode === "manage" ? (id) => (SPECIES_IDS as readonly string[]).includes(id) && !researched(id as SpeciesId) : () => false);
     document.body.dataset.mode = mode;
@@ -505,11 +509,14 @@ export function createCraft(world: World) {
     notify("最初からやり直した");
   }
 
-  // 今の様子を、恐竜1頭ずつ集計する（区画の外＝脱走中の恐竜は数えない）
+  // 元気（0〜1）から、収入の倍率
+  const incomeRate = (genki: number) => INCOME.genki.min + (INCOME.genki.max - INCOME.genki.min) * genki;
+
+  // 今の様子を、恐竜1頭ずつ集計する（区画の外＝脱走中の恐竜は数えない）。1頭ずつ、元気で収入が変わる
   function incomePerTick(): number {
     const inside = world.dinos.filter((d) => !d.isEscaped(world.fences));
     const kinds = new Set(inside.map((d) => d.species)).size;
-    const base = inside.reduce((sum, d) => sum + SPECIES_ECONOMY[d.species].income, 0);
+    const base = inside.reduce((sum, d) => sum + SPECIES_ECONOMY[d.species].income * incomeRate(world.genki(d)), 0);
     return Math.round(base * (1 + INCOME.perExtraSpecies * Math.max(0, kinds - 1)));
   }
 
@@ -527,6 +534,7 @@ export function createCraft(world: World) {
     }
     if (state.restoring) return "復元が終わるまで待とう（その間に柵を作れる）";
     if (world.dinos.length === 0) return "🧪 研究所で恐竜を復元しよう";
+    if (world.dinos.some((d) => world.genki(d) < 0.85)) return "元気の無い恐竜（😐 😢）をクリックして、足りないものを見よう";
     return "恐竜を増やす・種類を増やすと、お金がたくさん入る";
   }
 
@@ -542,6 +550,7 @@ export function createCraft(world: World) {
     if (mode !== "manage") return "";
     if (tool === "fence") return `\n柵1区間 ${yen(FENCE_COST)}`;
     if (tool === "erase") return `\n壊すと ${yen(FENCE_REFUND)} 戻る`;
+    if (tool === "plant") return `\n値段は下の列（シダ1本 ${yen(PLANT.fern.cost)}・ソテツ ${yen(PLANT.cycad.cost)}・針葉樹 ${yen(PLANT.conifer.cost)}）`;
     if (isDinoTool(tool)) return `\n復元した${SPECIES[tool].name}: あと${state.ready[tool]}頭`;
     return "";
   });
@@ -570,6 +579,7 @@ export function createCraft(world: World) {
     sellBone,
     sellPrice,
     freeToday,
+    notify,
 
     // 左上の状態に足す行
     statusText(): string {
@@ -599,6 +609,20 @@ export function createCraft(world: World) {
         return false;
       }
       return true;
+    },
+    // 植物を n 本植える。お金が足りなければ植えない（false）。checkOnly なら、足りるかだけを見て払わない
+    payPlants(kind: PlantableKind, n: number, checkOnly = false): boolean {
+      if (mode === "free" || n === 0) return true;
+      const cost = n * PLANT[kind].cost;
+      if (checkOnly ? state.money < cost : !spend(cost)) {
+        notify(`お金が足りない（${n}本で ${yen(cost)}、持っているのは ${yen(state.money)}）`);
+        return false;
+      }
+      return true;
+    },
+    // 元気から収入の倍率（恐竜の様子のカードに出す）。自由に作るではお金が無いので null
+    incomeRate(genki: number): number | null {
+      return mode === "manage" ? incomeRate(genki) : null;
     },
     canAffordFences(n: number): boolean {
       return mode === "free" || state.money >= n * FENCE_COST;
