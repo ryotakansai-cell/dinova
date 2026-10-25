@@ -118,6 +118,17 @@ export function epochLabel(r: { min: number; max: number }): string {
   return first.period === last.period ? `${name(first)}〜${last.epoch.ja}` : `${name(first)}〜${name(last)}`;
 }
 
+// 期（紀の中の細かい区切り）。パークのフィールドを期でくくる（2026-10-25。data/field.ts・docs/safari.md）。
+// 数字は国際年代層序表 v2026/06。まだ使う期だけを書く（表の数字を確かめたもの。カンパニアン期の終わり 72.2 は habitats.ts のニオブララ層、
+// ノーリアン期とレーティアン期はトロッシンゲン層とチンル層群で、同じ表から確かめた）。新しいフィールドを作るときに足す
+export type Stage = { ja: string; en: string; start: Boundary; end: Boundary };
+export const STAGES = {
+  norian: { ja: "ノーリアン期", en: "Norian", start: { ma: 227.3 }, end: { ma: 205.7 } },
+  rhaetian: { ja: "レーティアン期", en: "Rhaetian", start: { ma: 205.7 }, end: { ma: 201.4, pm: 0.2 } },
+  campanian: { ja: "カンパニアン期", en: "Campanian", start: { ma: 83.6 }, end: { ma: 72.2 } },
+  maastrichtian: { ja: "マーストリヒチアン期", en: "Maastrichtian", start: { ma: 72.2 }, end: { ma: 66.0 } },
+} satisfies Record<string, Stage>;
+
 // 年表に出す目印（図鑑にいない生き物も、時代の距離を比べるために出す）。
 // 年代は出典で確かめたもの。図鑑の種は species.ts から出すので、ここには書かない
 export type TimeMark = { ja: string; eraMa: Range };

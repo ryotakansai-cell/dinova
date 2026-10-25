@@ -3,7 +3,8 @@
 // 今は「見る」「🛠 作る」「🦕 恐竜」の3つにまとめ、作る道具と恐竜は、押すと開く一覧（メニュー）から選ぶ
 
 import "./ui.css";
-import { HABITATS } from "./data/habitats";
+import { fieldTitle, inField } from "./data/field";
+import { epochLabel } from "./data/periods";
 import { DIET_LABEL, SPECIES_INFO } from "./data/species";
 import type { SpeciesId } from "./dinos";
 import type { FlyerSpeciesId } from "./flyers";
@@ -180,17 +181,19 @@ export function createToolbar(onChange: (tool: Tool) => void): (tool: Tool) => v
   function renderDinos() {
     dinoMenu.innerHTML = "";
     const ids = TOOLS.map((t) => t.id).filter((id) => (isDinoTool(id) || isFlyerTool(id)) && visible.has(id));
-    const byHabitat = new Map<string, Tool[]>();
+    // 時代ごとにまとめる。このフィールドの時代の種を先に、ほかは新しい時代から（「白亜紀後期」「ジュラ紀後期」など）
+    const groups = new Map<string, { list: Tool[]; age: number }>();
     for (const id of ids) {
-      const h = SPECIES_INFO.find((s) => s.id === id)?.habitat ?? "";
-      byHabitat.set(h, [...(byHabitat.get(h) ?? []), id]);
+      const s = SPECIES_INFO.find((x) => x.id === id)!;
+      const key = inField(id) ? `このフィールド: ${fieldTitle()}` : epochLabel(s.eraMa);
+      const g = groups.get(key) ?? { list: [], age: inField(id) ? -1 : (s.eraMa.min + s.eraMa.max) / 2 };
+      g.list.push(id);
+      groups.set(key, g);
     }
-    // 放せる種のある地層を先に
-    const groups = [...byHabitat].sort((a, b) => Number(b[1].some((id) => !toolInfo(id).disabled)) - Number(a[1].some((id) => !toolInfo(id).disabled)));
-    for (const [h, list] of groups) {
+    for (const [title, { list }] of [...groups].sort((a, b) => a[1].age - b[1].age)) {
       const head = document.createElement("h3");
       head.className = "menu-head";
-      head.textContent = h ? HABITATS[h as keyof typeof HABITATS].name : "";
+      head.textContent = title;
       dinoMenu.appendChild(head);
       const row = document.createElement("div");
       row.className = "menu-cards";

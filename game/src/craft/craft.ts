@@ -11,8 +11,7 @@ import type { FenceSystem } from "../fences";
 import type { Flora, PlantableKind } from "../flora";
 import type { Quality } from "../quality";
 import { isDinoTool, setHintExtra, setToolInfo, setToolsVisible, type Tool } from "../ui";
-import { FIELD, habitatName, inField, notInFieldShort, notInFieldText } from "../data/field";
-import { HABITATS } from "../data/habitats";
+import { fieldTitle, inField, notInFieldShort, notInFieldText, speciesEra } from "../data/field";
 import type { Zukan } from "../zukan/zukan";
 import { createDigPanel, type DigResult } from "./dig";
 import { DIG_SITE, createDigSite } from "./digsite";
@@ -339,7 +338,7 @@ export function createCraft(world: World) {
     }).join("");
     return `<header class="cp-head"><h2>🧪 研究所</h2><button type="button" class="cp-close" aria-label="閉じる">✕</button></header>
       <p class="lab-lead">発掘した化石（骨のかけら）を調べて、恐竜の体のつくりを研究する。研究が終わると、その恐竜を復元できる。
-        このパークは ${HABITATS[FIELD].name} なので、復元して放せるのは、同じ時代・同じ場所の生き物だけ。
+        このパークのフィールドは ${fieldTitle()}。復元して放せるのは、この時代に生きていた生き物だけ（世界中のどこの生き物でもよい）。
         ${yen(state.money)}</p>
       <p class="cp-actions"><button type="button" data-market>🏪 化石市場（骨を買う・売る）</button></p>
       <ul class="lab-list">${rows}</ul>
@@ -570,7 +569,7 @@ export function createCraft(world: World) {
   // 恐竜のカードに出す一言と、押せるか（ui.ts）。経営では、このフィールドの種で、復元が終わった恐竜だけを放せる
   setToolInfo((tool) => {
     if (!isDinoTool(tool) && tool !== "pteranodon") return {};
-    if (mode === "free") return { note: habitatName(tool) };
+    if (mode === "free") return { note: speciesEra(tool) };
     if (tool === "pteranodon" || !inField(tool)) return { disabled: true, note: notInFieldShort(tool), title: notInFieldText(tool) };
     if (state.ready[tool] > 0) return { note: `放せる: ${state.ready[tool]}頭` };
     return { disabled: true, note: researched(tool) ? "🧪 研究所で復元すると放せる" : "⛏ 化石を集めて研究すると、復元できる" };

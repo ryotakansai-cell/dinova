@@ -1,35 +1,69 @@
-// 今のフィールド（パークの場所）と、そこに放せる生き物（2026-10-25。サファリ形式。docs/safari.md）。
+// 今のフィールド（パークの時代）と、そこに放せる生き物（2026-10-25。サファリ形式。docs/safari.md）。
 // 時代のちがう生き物を一緒に放すと、食べる・食べられるの関係が研究とずれる（アロサウルスがトリケラトプスを食べる、など）。
-// 「白亜紀」でくくっても約7,900万年の幅があり、同じ白亜紀のマイアサウラとティラノでも約1,000万年はなれている。
-// そこで、同じ時代・同じ場所の仲間＝地層（habitats.ts）でくくる。最初のフィールドは、ヘル・クリーク層（白亜紀の終わり）
+// はじめは地層（habitats.ts）でくくったが、チンル層群やトロッシンゲン層のように1種ばかりの地層もあり、置ける種が少なくなりすぎた。
+// 「紀」（白亜紀など）では幅が数千万年あってずれすぎる。そこで、紀の中の細かい区切りの「期」（数百万〜1,000万年ほど）でくくり、
+// 全世界から同じ期の生き物を集める（オーナーと決定）。大陸のちがう生き物が出会うことはあるが、図鑑に住んでいた所を書いて学びにする
 
-import { HABITATS, type HabitatId } from "./habitats";
+import { HABITATS } from "./habitats";
+import { STAGES, type Stage } from "./periods";
 import { SPECIES_INFO } from "./species";
 import { era } from "../zukan/html";
 
-export const FIELD: HabitatId = "hellCreek";
+export type Field = {
+  name: string; // 子どもにも分かる名前
+  stages: Stage[]; // この期（古い順。2つ以上の期をまとめることもある）
+};
 
-// その生き物を、このフィールドに放せるか（同じ地層の生き物か）
-export function inField(id: string): boolean {
-  return SPECIES_INFO.find((s) => s.id === id)?.habitat === FIELD;
+export const FIELDS = {
+  maastrichtian: { name: "白亜紀の終わり", stages: [STAGES.maastrichtian] },
+} satisfies Record<string, Field>;
+
+// 今のフィールド
+export const FIELD: Field = FIELDS.maastrichtian;
+
+// フィールドの年代（100万年前）
+export function fieldRange(f: Field = FIELD): { min: number; max: number } {
+  return { min: f.stages[f.stages.length - 1].end.ma, max: f.stages[0].start.ma };
 }
 
-// その生き物がすんでいた地層の名前
+// 「白亜紀の終わり（マーストリヒチアン期・約7,220万〜6,600万年前）」
+export function fieldTitle(f: Field = FIELD): string {
+  return `${f.name}（${f.stages.map((s) => s.ja).join("〜")}・${era(fieldRange(f))}）`;
+}
+
+const info = (id: string) => SPECIES_INFO.find((s) => s.id === id);
+
+// その生き物を、このフィールドに放せるか。生きていた年代（図鑑の eraMa）が、フィールドの期と少しでも重なれば放せる
+// （プテラノドンのように、期の端にだけかかる生き物もいる。期をまたいで長く生きた生き物は、いくつものフィールドに出られる）。
+// 端がちょうど境目のとき（ティラノの 66.0 など）は、その外側には数えない
+export function inField(id: string, f: Field = FIELD): boolean {
+  const s = info(id);
+  if (!s) return false;
+  const r = fieldRange(f);
+  return s.eraMa.max > r.min && s.eraMa.min < r.max;
+}
+
+// その生き物がすんでいた地層の名前（どこで見つかったか）
 export function habitatName(id: string): string {
-  const h = SPECIES_INFO.find((s) => s.id === id)?.habitat;
+  const h = info(id)?.habitat;
   return h ? HABITATS[h].name : "";
 }
 
-// このフィールドに放せない理由を、ひとことで（恐竜のカードに出す。地層の名前は一覧の見出しにあるので、年代だけ）
+// その生き物の年代（「約8,500万〜8,000万年前」）
+export function speciesEra(id: string): string {
+  const s = info(id);
+  return s ? era(s.eraMa) : "";
+}
+
+// このフィールドに放せない理由を、ひとことで（恐竜のカードに出す）
 export function notInFieldShort(id: string): string {
-  const h = SPECIES_INFO.find((s) => s.id === id)?.habitat;
-  return h ? `放せない（${era(HABITATS[h].eraMa)}の生き物）` : "";
+  const e = speciesEra(id);
+  return e ? `放せない（${e}の生き物）` : "";
 }
 
 // このフィールドに放せない理由（子どもにも分かる文）
 export function notInFieldText(id: string): string {
-  const h = SPECIES_INFO.find((s) => s.id === id)?.habitat;
-  if (!h) return "";
-  const here = HABITATS[FIELD];
-  return `${HABITATS[h].name}（${era(HABITATS[h].eraMa)}）の生き物。このフィールド（${here.name}・${era(here.eraMa)}）とは時代や場所がちがうので、放せない`;
+  const e = speciesEra(id);
+  if (!e) return "";
+  return `${e}の生き物（見つかった所: ${habitatName(id)}）。このフィールド（${fieldTitle()}）とは時代がちがうので、放せない`;
 }
