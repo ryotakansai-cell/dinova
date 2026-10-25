@@ -17,13 +17,15 @@ npm run deploy   # ビルドして Cloudflare に送る（https://dinova.sukinot
 | ファイル | 役割 |
 | --- | --- |
 | `src/main.ts` | 画面・カメラ・光・地面の準備、マウスとキーの操作、毎フレームの処理 |
-| `src/grid.ts` | マス目（1マス4m・64×64）と、位置とマスの変換 |
+| `src/grid.ts` | マス目（1マス4m・256×256＝1km 四方が遊べる範囲）と、位置とマスの変換 |
 | `src/fences.ts` | 柵を置く・壊す、区画の判定（塗りつぶし）、区画の中の道のり（幅優先探索） |
 | `src/dinos.ts` | 恐竜の種類（大きさ・歩く速さ・動き）、区画の中を歩き回る動き方 |
 | `src/ui.ts` | 画面下の道具のボタンと、左上の状態・右上のヒント |
-| `src/terrain.ts` | 丘のある地形（高さの数式と、地面のメッシュ・色） |
-| `src/water.ts` | 川と池（地形のくぼみ・水面・水のマス・岸の湿り気）。くわしくは `docs/water.md` |
-| `src/flora.ts` | 白亜紀の植物（針葉樹・シダ・ソテツ・岩）。葉の絵を canvas で描いて板に貼り、近い・遠いで形を変える。柵のまわりを片付ける（詳しくは `docs/plants.md`。ちらつきの直しは `docs/field.md`） |
+| `src/world/land.ts`・`noise.ts` | 大地の数式（平原の高さ・大きな川・小川・沼・池・森の濃さ・地面の色）。どこを聞かれても同じ答えを返すので、どこまでも続く世界を、必要な所だけ作れる（`docs/field.md` の「地続きの世界」） |
+| `src/terrain.ts`・`terrain-worker.ts` | 地形の描画。カメラのまわりを、近くは細かく・遠くは粗い塊に分け、塊の中身は Web Worker で作る |
+| `src/water.ts` | 水面（カメラについて動く板1枚）と、水のマスの表。くわしくは `docs/water.md` |
+| `src/flora.ts` | 白亜紀の植物（針葉樹・シダ・ソテツ・岩）。64m の塊ごとにその場で作る。葉の絵を canvas で描いて板に貼り、近い・遠いで形を変え、遠くの針葉樹は1枚の絵にする。柵のまわりを片付ける・植える（詳しくは `docs/plants.md`・`docs/field.md`・`docs/genki.md`） |
+| `src/genki.ts`・`genki-view.ts` | 恐竜の元気（区画の水と食べる植物）と、その見せ方（様子のカード・植える植物を選ぶ列）。`docs/genki.md` |
 | `src/shadow.ts` | 太陽の影を描く範囲を、カメラに映っている所に毎フレーム合わせる（`docs/performance.md`） |
 | `src/quality.ts` | 画質の自動調整（重いときだけ影と画面の細かさを下げる）と、重さの表示（URL に `?fps`）。`docs/performance.md` |
 | `public/models/` | 恐竜の GLB（`models/trellis2/` の動き付きの版をコピーしたもの） |
