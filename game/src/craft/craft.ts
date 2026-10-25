@@ -1,4 +1,4 @@
-// 経営モード（化石を掘る → 研究する → 復元する → 区画に置く → お金が入る）と、「自由に作る」との切り替え。
+// 経営モード（化石を掘る → 研究する → 復元する → パークに放す → お金が入る）と、「自由に作る」との切り替え。
 // main.ts とは World（下の型）だけでつながる。main.ts の変更を小さくし、ほかの作業（時間帯・歩くモード）とぶつかりにくくするため。
 // 数字は全部 data/economy.ts（仮）。遊び方とデータの形は docs/craft.md
 
@@ -10,7 +10,9 @@ import { SPECIES, type Dino, type SpeciesId } from "../dinos";
 import type { FenceSystem } from "../fences";
 import type { Flora, PlantableKind } from "../flora";
 import type { Quality } from "../quality";
-import { isDinoTool, setHintExtra, setToolsVisible, type Tool } from "../ui";
+import { isDinoTool, setHintExtra, setToolInfo, setToolsVisible, type Tool } from "../ui";
+import { FIELD, habitatName, inField, notInFieldShort, notInFieldText } from "../data/field";
+import { HABITATS } from "../data/habitats";
 import type { Zukan } from "../zukan/zukan";
 import { createDigPanel, type DigResult } from "./dig";
 import { DIG_SITE, createDigSite } from "./digsite";
@@ -293,7 +295,7 @@ export function createCraft(world: World) {
     world.refresh();
   }
 
-  // 区画に置く道具を選ぶ（経営では、復元が終わった恐竜がいるときだけ）
+  // 恐竜を放す道具を選ぶ（経営では、復元が終わった恐竜がいるときだけ）
   function choosePlace(id: SpeciesId) {
     lab.close();
     world.selectTool(id);
@@ -312,6 +314,9 @@ export function createCraft(world: World) {
       const r = state.restoring;
       if (!known) {
         action = `<p class="lab-note">化石をあと <b>${Math.max(0, e.research - have)}個</b> 集めると研究が終わる</p>`;
+      } else if (!inField(id)) {
+        // 研究は図鑑のため。このフィールドの生き物ではないので、復元しない（復元しても放せないため）
+        action = `<p class="lab-note">🗺 ${notInFieldText(id)}。研究は図鑑で読める</p>`;
       } else if (r?.species === id) {
         const done = Math.round((1 - r.left / e.restoreSec) * 100);
         action = `<p class="lab-note">🧬 復元中… 残り <b>${Math.ceil(r.left)}秒</b></p>
@@ -323,7 +328,7 @@ export function createCraft(world: World) {
           復元する（${yen(e.restoreCost)}・${e.restoreSec}秒）</button> <small>${why}</small></p>`;
       }
       const ready = state.ready[id]
-        ? `<p class="cp-actions"><button type="button" class="cp-primary" data-place="${id}">🦕 区画に置く（${state.ready[id]}頭）</button></p>`
+        ? `<p class="cp-actions"><button type="button" class="cp-primary" data-place="${id}">🦕 パークに放す（${state.ready[id]}頭）</button></p>`
         : "";
       return `<li class="lab-row${known ? " known" : ""}">
         <h3>${name}${known ? ` <button type="button" class="lab-zukan" data-zukan="${id}">📖 図鑑</button>` : ""}</h3>
@@ -334,6 +339,7 @@ export function createCraft(world: World) {
     }).join("");
     return `<header class="cp-head"><h2>🧪 研究所</h2><button type="button" class="cp-close" aria-label="閉じる">✕</button></header>
       <p class="lab-lead">発掘した化石（骨のかけら）を調べて、恐竜の体のつくりを研究する。研究が終わると、その恐竜を復元できる。
+        このパークは ${HABITATS[FIELD].name} なので、復元して放せるのは、同じ時代・同じ場所の生き物だけ。
         ${yen(state.money)}</p>
       <p class="cp-actions"><button type="button" data-market>🏪 化石市場（骨を買う・売る）</button></p>
       <ul class="lab-list">${rows}</ul>
@@ -435,6 +441,7 @@ export function createCraft(world: World) {
       return c ? [{ species: d.species, i: c.i, j: c.j }] : [];
     });
     state.plants = world.flora.plantedList();
+    // 切った所（state.cuts）は、切ったときに足していく（recordCut）
   }
   function save() {
     if (mode !== "manage" || pending > 0) return;
@@ -458,6 +465,8 @@ export function createCraft(world: World) {
     for (const k of state.fences) world.addFence(k);
     // 植えた植物は、柵のあとに植える（柵を置くと、まわりの植物が片づけられるため）
     for (const p of state.plants) world.flora.plant(p.kind, p.x, p.z);
+    // 切った植物は、植えたあとに切る（植えた木を切ったことも残るように）
+    for (const c of state.cuts) world.flora.cutAt(c.x, c.z);
     world.refresh();
     const list = state.dinos;
     for (const d of list) spawnTracked(d.species, d.i, d.j);
@@ -475,7 +484,9 @@ export function createCraft(world: World) {
     site.visible = mode === "manage";
     // 経営では、恐竜は研究所で復元してから置くので、恐竜を直接置くボタンは出さない。
     // 翼竜（プテラノドン）はまだ経営（発掘・研究・復元）に入れていないので、自由に作るときだけ置ける（docs/pteranodon.md）
-    setToolsVisible(mode === "manage" ? ["view", "fence", "erase", "plant"] : ["view", "fence", "erase", "plant", ...SPECIES_IDS, "pteranodon"]);
+    // 経営はサファリ形式（2026-10-25）なので、柵の道具は出さない（自由に作るでは、試す用に残す）。
+    // 恐竜のカードは全部の種を出し、放せない種は理由つきで押せなくする（setToolInfo）
+    setToolsVisible(mode === "manage" ? ["view", "plant", "cut", ...SPECIES_IDS] : ["view", "fence", "erase", "plant", "cut", ...SPECIES_IDS, "pteranodon"]);
     // 経営で研究する種だけを「？」にする。翼竜（プテラノドン）は、まだ発掘・研究に入れていないので、いつでも読める
     world.zukan.setLocked(mode === "manage" ? (id) => (SPECIES_IDS as readonly string[]).includes(id) && !researched(id as SpeciesId) : () => false);
     document.body.dataset.mode = mode;
@@ -523,16 +534,17 @@ export function createCraft(world: World) {
   // 次に何をすればよいか（子どもも迷わないように、いつも1つだけ出す）
   function nextGoal(): string {
     const anyResearched = state.researched.length > 0;
-    const readyTotal = SPECIES_IDS.reduce((n, id) => n + state.ready[id], 0);
+    // 放せるのは、このフィールドの種だけ（前の保存に、ほかの地層の種が残っていることがある）
+    const readyTotal = SPECIES_IDS.reduce((n, id) => n + (inField(id) ? state.ready[id] : 0), 0);
     if (!anyResearched) {
       const id = SPECIES_IDS.reduce((a, b) => (state.fossils[a] / SPECIES_ECONOMY[a].research >= state.fossils[b] / SPECIES_ECONOMY[b].research ? a : b));
       const left = SPECIES_ECONOMY[id].research - state.fossils[id];
       return state.digs === 0 ? "⛏ 発掘で化石を集めよう" : `⛏ 発掘を続けよう（${state.fossils[id] ? SPECIES[id].name : "1種類"}の研究まで化石あと${left}個）`;
     }
     if (readyTotal > 0) {
-      return world.fences.regions.length === 0 ? "柵を置いて、4方を囲んだ区画を作ろう" : "🧪 研究所の「区画に置く」から恐竜を置こう";
+      return "🦕 恐竜のボタンから、復元した恐竜をパークに放そう（水辺の近くがよい）";
     }
-    if (state.restoring) return "復元が終わるまで待とう（その間に柵を作れる）";
+    if (state.restoring) return "復元が終わるまで待とう（その間に植物を植えて、放す所を整えられる）";
     if (world.dinos.length === 0) return "🧪 研究所で恐竜を復元しよう";
     if (world.dinos.some((d) => world.genki(d) < 0.85)) return "元気の無い恐竜（😐 😢）をクリックして、足りないものを見よう";
     return "恐竜を増やす・種類を増やすと、お金がたくさん入る";
@@ -553,6 +565,15 @@ export function createCraft(world: World) {
     if (tool === "plant") return `\n値段は下の列（シダ1本 ${yen(PLANT.fern.cost)}・ソテツ ${yen(PLANT.cycad.cost)}・針葉樹 ${yen(PLANT.conifer.cost)}）`;
     if (isDinoTool(tool)) return `\n復元した${SPECIES[tool].name}: あと${state.ready[tool]}頭`;
     return "";
+  });
+
+  // 恐竜のカードに出す一言と、押せるか（ui.ts）。経営では、このフィールドの種で、復元が終わった恐竜だけを放せる
+  setToolInfo((tool) => {
+    if (!isDinoTool(tool) && tool !== "pteranodon") return {};
+    if (mode === "free") return { note: habitatName(tool) };
+    if (tool === "pteranodon" || !inField(tool)) return { disabled: true, note: notInFieldShort(tool), title: notInFieldText(tool) };
+    if (state.ready[tool] > 0) return { note: `放せる: ${state.ready[tool]}頭` };
+    return { disabled: true, note: researched(tool) ? "🧪 研究所で復元すると放せる" : "⛏ 化石を集めて研究すると、復元できる" };
   });
 
   addEventListener("pagehide", save);
@@ -584,20 +605,25 @@ export function createCraft(world: World) {
     // 左上の状態に足す行
     statusText(): string {
       if (mode === "free") return "🛠 自由に作る\n";
-      const fossils = SPECIES_IDS.filter((id) => state.fossils[id] > 0 || researched(id))
-        .map((id) => `${SPECIES[id].name} ${state.fossils[id]}`)
-        .join("・");
       const r = state.restoring;
-      const ready = SPECIES_IDS.filter((id) => state.ready[id]).map((id) => `${SPECIES[id].name} ${state.ready[id]}頭`).join("・");
+      const ready = SPECIES_IDS.filter((id) => state.ready[id] && inField(id)).map((id) => `${SPECIES[id].name} ${state.ready[id]}頭`).join("・");
       const income = incomePerTick();
+      // 化石の数は研究所で見られるので、左上には出さない（種が増えるたびに長くなったため。2026-10-25）
       return (
         `${yen(state.money)}${income ? `（+${income} / ${INCOME.everySec}秒）` : ""}\n` +
-        `🦴 化石: ${fossils || "なし"}\n` +
         (r ? `🧬 復元中: ${SPECIES[r.species].name} 残り${Math.ceil(r.left)}秒\n` : "") +
-        (ready ? `🦕 置ける: ${ready}\n` : "") +
+        (ready ? `🦕 放せる: ${ready}\n` : "") +
         (freeToday() ? "🎁 今日の発掘: 1回 無料\n" : "") +
         `👉 ${nextGoal()}\n`
       );
+    },
+
+    // 植物を切った所を覚える（保存して、次に開いたときも切ったままにする）
+    recordCut(x: number, z: number) {
+      if (mode !== "manage") return;
+      // 位置は切った植物の位置そのまま（丸めると、読み込むときに同じ植物が見つからないため）
+      state.cuts.push({ x, z });
+      save();
     },
 
     // 柵を n 区間置く。お金が足りなければ置かない（false）
@@ -669,7 +695,7 @@ export function createCraft(world: World) {
         if (r.left <= 0) {
           state.ready[r.species]++;
           state.restoring = null;
-          notify(`🦕 ${SPECIES[r.species].name}の復元が終わった！ 研究所の「区画に置く」から置こう`);
+          notify(`🦕 ${SPECIES[r.species].name}の復元が終わった！ 「🦕 恐竜」のボタンから、パークに放そう`);
           save();
         }
       }

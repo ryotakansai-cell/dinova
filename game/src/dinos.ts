@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
-import type { FenceSystem } from "./fences";
-import { cellAt, cellCenter, cellKey, type Cell } from "./grid";
+import { SPECIES_INFO } from "./data/species";
+import type { Area, FenceSystem } from "./fences";
+import { CELL, GRID, cellAt, cellCenter, cellKey, type Cell } from "./grid";
 import { heightAt } from "./terrain";
 import { isWaterCell } from "./water";
 
@@ -76,6 +77,15 @@ const THIRST_PER_GAME_HOUR = 1 / 12;
 // これより渇いたら、休み終わったときに水を飲みに行く
 const THIRSTY = 0.6;
 
+// なわばりの半径（m）。放した場所（巣）を中心に、この中を歩き回り、水と食べ物をさがす（2026-10-25。サファリ形式。docs/safari.md）。
+// 恐竜のなわばりの広さは、化石からは分かっていない。ゲームの目安として、体が大きいほど広く（40m ＋ 体長の 3倍）、
+// 肉食は獲物を探して歩くので草食の 2倍にした（今の動物でも、肉食の方が行動する範囲が広い）
+export function homeRange(species: SpeciesId): number {
+  const diet = SPECIES_INFO.find((s) => s.id === species)?.diet;
+  const r = 40 + 3 * SPECIES[species].length;
+  return diet === "herbivore" ? r : r * 2;
+}
+
 const loader = new GLTFLoader();
 const cache = new Map<SpeciesId, Promise<GLTF>>();
 function loadSpecies(id: SpeciesId): Promise<GLTF> {
@@ -97,6 +107,8 @@ export class Dino {
   private wait = 0;
   // のどの渇き。1 になったまま飲めない恐竜は「のどが渇いている」と画面に出す（あとで元気が減る仕組みにつなげる）
   thirst = Math.random() * 0.5;
+  // 巣（放したマス）。なわばりの中心
+  readonly home: Cell;
   // 飲みに行く水のマス。水辺のマスに着いたら、このマスの方を向いてから飲む
   private drinkAt: Cell | null = null;
   private facingWater = false;
@@ -104,6 +116,7 @@ export class Dino {
 
   constructor(species: SpeciesId, gltf: GLTF, cell: Cell) {
     this.species = species;
+    this.home = { i: cell.i, j: cell.j };
     // SkeletonUtils.clone は骨付きのモデルを正しく複製できる（普通の clone だと骨のつながりが壊れる）
     this.object = SkeletonUtils.clone(gltf.scene);
     this.object.scale.setScalar(SPECIES[species].length);
@@ -128,9 +141,12 @@ export class Dino {
   }
 
   // 区画の外にいるか（柵を壊したすきに出ると、ふさいでも外に取り残される）。今いるマスで毎回判定する
+  // 柵の区画に放した恐竜だけが「脱走」する（巣の区画の外にいる）。区画の外に放した恐竜は、なわばりの中を自由に歩く
   isEscaped(fences: FenceSystem): boolean {
+    const home = fences.regionOf.get(cellKey(this.home));
+    if (home === undefined) return false;
     const c = this.cell;
-    return !c || !fences.regionOf.has(cellKey(c));
+    return !c || fences.regionOf.get(cellKey(c)) !== home;
   }
 
   // 飲めないまま、のどが渇ききっているか
@@ -160,12 +176,18 @@ export class Dino {
     this.wait = 3 + Math.random() * 5;
   }
 
+  // なわばり（巣を中心にした円）。道のりや水辺は、この中だけを探す（1km 四方の地図を全部探すと重いため）
+  territory(): Area {
+    return { center: this.home, r: Math.ceil(homeRange(this.species) / CELL) };
+  }
+
   private pickTarget(fences: FenceSystem) {
     const here = this.cell;
     if (!here) return;
+    const area = this.territory();
     // 渇いていたら、歩いて行けるいちばん近い水辺へ行く。行ける水辺が無ければ、ふだんどおり歩き回る
     if (this.thirst >= THIRSTY) {
-      const shore = fences.nearestShore(here);
+      const shore = fences.nearestShore(here, area);
       if (shore) {
         this.target = shore.shore;
         this.drinkAt = shore.water;
@@ -175,14 +197,21 @@ export class Dino {
     }
     this.drinkAt = null;
     const region = fences.regionOf.get(cellKey(here));
-    let target: Cell;
-    if (region === undefined) {
-      // 区画の外: 近くのマスへふらふら歩く（脱走している状態）
-      target = { i: here.i + Math.round((Math.random() - 0.5) * 8), j: here.j + Math.round((Math.random() - 0.5) * 8) };
-    } else {
-      // 行き先は陸のマスから選ぶ（水のマスは歩いて入れない）
+    let target: Cell = here;
+    if (region !== undefined && region === fences.regionOf.get(cellKey(this.home))) {
+      // 巣の区画の中: 区画の陸のマスから選ぶ（水のマスは歩いて入れない）
       const cells = fences.regions[region].filter((c) => !isWaterCell(c));
-      target = cells.length ? cells[Math.floor(Math.random() * cells.length)] : here;
+      if (cells.length) target = cells[Math.floor(Math.random() * cells.length)];
+    } else {
+      // なわばりの中の陸のマスから選ぶ（何回か試して、陸に当たったもの）。脱走した恐竜も、巣のまわりへ戻ろうとする
+      for (let k = 0; k < 8; k++) {
+        const a = Math.random() * Math.PI * 2;
+        const d = Math.sqrt(Math.random()) * area.r; // 円の中に、かたよりなく散らす
+        const c = { i: Math.round(this.home.i + Math.cos(a) * d), j: Math.round(this.home.j + Math.sin(a) * d) };
+        if (c.i < 0 || c.j < 0 || c.i >= GRID || c.j >= GRID || isWaterCell(c)) continue;
+        target = c;
+        break;
+      }
     }
     this.target = target;
     this.planPath(fences);
@@ -192,7 +221,10 @@ export class Dino {
   private planPath(fences: FenceSystem) {
     const here = this.cell;
     this.planVersion = fences.version;
-    this.path = here && this.target ? fences.path(here, this.target).slice(1) : [];
+    // 区画の中なら柵が道をさえぎるので、範囲は決めなくてよい。区画の外は、なわばりの中だけを探す（少し広めに）
+    const inRegion = here && fences.regionOf.has(cellKey(here));
+    const area = this.territory();
+    this.path = here && this.target ? fences.path(here, this.target, inRegion ? undefined : { center: area.center, r: area.r + 4 }).slice(1) : [];
     if (this.path.length) this.play("Walk");
     else this.arrive();
   }

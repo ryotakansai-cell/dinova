@@ -1,7 +1,7 @@
 import "./style.css";
 import * as THREE from "three";
 import { MapControls } from "three/addons/controls/MapControls.js";
-import { Dino, SPECIES, SPECIES_IDS, type SpeciesId } from "./dinos";
+import { Dino, type SpeciesId } from "./dinos";
 import { FLYER_SPECIES, Flyer, type FlyerSpeciesId } from "./flyers";
 import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
 import { createFlora, distToSegment, type PlantableKind } from "./flora";
@@ -123,8 +123,8 @@ let craft: Craft | undefined;
 // 元気の見せ方（genki-view.ts）。道具の列のあとで作るので、それまでは undefined
 let genkiView: GenkiView | undefined;
 
+// 左上の状態。2026-10-25 に短くした（前は種ごとの頭数を全部並べていて、種が増えるたびに長くなった。頭数は「🦕 恐竜」の一覧で見られる）
 function refreshStatus() {
-  const count = (s: SpeciesId) => dinos.filter((d) => d.species === s).length;
   const escaped = dinos.filter((d) => d.isEscaped(fences)).length;
   // 水場が無い区画
   const dry = fences.regionHasWater.filter((w) => !w).length;
@@ -139,11 +139,9 @@ function refreshStatus() {
   genkiView?.refresh();
   setStatus(
     (craft?.statusText() ?? "") +
-    `区画: ${fences.regions.length}\n` +
-      (genkiLine ? `元気: ${genkiLine}（恐竜をクリックで様子）\n` : "") +
-      SPECIES_IDS.map((s) => `${SPECIES[s].name}: ${count(s)}`).join(" / ") +
-      (flyers.length ? `
-${FLYER_SPECIES.pteranodon.name}: ${flyers.length}（空）` : "") +
+      `🦕 恐竜 ${dinos.length}頭` + (flyers.length ? `・${FLYER_SPECIES.pteranodon.name} ${flyers.length}（空）` : "") +
+      (fences.regions.length ? `・区画 ${fences.regions.length}` : "") +
+      (genkiLine ? `\n元気: ${genkiLine}（恐竜を${matchMedia("(pointer: coarse)").matches ? "タップ" : "クリック"}で様子）` : "") +
       (escaped ? `\n⚠ 脱走中: ${escaped}` : "") +
       (dry ? `\n⚠ 水場が無い区画: ${dry}` : "") +
       (parched ? `\n⚠ のどが渇いている: ${parched}` : ""),
@@ -218,28 +216,27 @@ function nearFence(x: number, z: number, m: number): boolean {
   }
   return false;
 }
-// (x, z) が区画の中の陸か
-function inRegionLand(x: number, z: number): boolean {
-  const c = cellAt(x, z);
-  return !!c && fences.regionOf.has(cellKey(c)) && !isWaterAt(x, z);
+// (x, z) が遊べる範囲（地図）の中の陸か。2026-10-25 にサファリ形式にしたので、区画の外にも植えられる
+function landInMap(x: number, z: number): boolean {
+  return !!cellAt(x, z) && !isWaterAt(x, z);
 }
 // 1本植える。区画の外・水の中・柵の近くには植えない
 function tryPlant(kind: PlantableKind, x: number, z: number): boolean {
-  if (!inRegionLand(x, z)) return false;
+  if (!landInMap(x, z)) return false;
   return flora.plant(kind, x, z, (reach) => !nearFence(x, z, 1.5 + reach));
 }
 // 植える道具で、p をタップした。シダは5本をまわりに散らして植える。植えられた本数だけ払う
 function plantAt(p: THREE.Vector3) {
   const kind = genkiView!.plantKind;
   const want = PLANT[kind].perTap;
-  if (!inRegionLand(p.x, p.z)) return craft!.notify("区画の中の陸に植えよう");
+  if (!landInMap(p.x, p.z)) return craft!.notify("水の中や、遊べる範囲の外には植えられない");
   // 先に置ける所を決めてから払う（払ったのに植えられない、が起きないように）
   const spots: { x: number; z: number }[] = [];
   for (let tries = 0; spots.length < want && tries < want * 6; tries++) {
     const r = want > 1 ? 0.6 + Math.random() * 1.6 : 0;
     const a = Math.random() * Math.PI * 2;
     const s = { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r };
-    if (inRegionLand(s.x, s.z) && !nearFence(s.x, s.z, 1.5)) spots.push(s);
+    if (landInMap(s.x, s.z) && !nearFence(s.x, s.z, 1.5)) spots.push(s);
   }
   if (!spots.length) return craft!.notify("柵に近すぎて植えられない");
   // 全部植えられるだけのお金があるかを先に確かめ、植えた本数だけ払う（枝が柵にかかって植えられない分は払わない）
@@ -547,12 +544,21 @@ function applyTool(p: THREE.Vector3) {
     }
   } else if (tool === "plant") {
     plantAt(p);
+  } else if (tool === "cut") {
+    // 押した光線にいちばん近い植物を1本切る（raycaster は、この押した点を出すときに groundPoint が合わせてある）
+    const hit = flora.pick(raycaster.ray.origin, raycaster.ray.direction, p);
+    if (!hit) return craft!.notify("ここには切る植物が無い（木・ソテツ・シダ・岩を押そう）");
+    if (!cellAt(hit.x, hit.z)) return craft!.notify("遊べる範囲の外は切れない");
+    flora.cutAt(hit.x, hit.z);
+    craft!.recordCut(hit.x, hit.z);
+    refreshStatus();
   } else if (tool === "pteranodon") {
     // 空を飛ぶので、区画の外でも水の上でも放せる
     spawnFlyer(tool, p.x, p.z);
   } else if (isDinoTool(tool)) {
     const cell = cellAt(p.x, p.z);
-    if (cell && fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell) && craft!.canPlace(tool)) craft!.place(tool, cell.i, cell.j);
+    // 2026-10-25 にサファリ形式にしたので、区画の外にも放せる（放した所が巣になる。dinos.ts の home）。区画の中に放すと、今までどおり区画の中で暮らす
+    if (cell && !isWaterCell(cell) && craft!.canPlace(tool)) craft!.place(tool, cell.i, cell.j);
   }
 }
 
@@ -635,17 +641,17 @@ renderer.domElement.addEventListener("pointermove", (e) => {
       eraseMarker.position.set(mx, heightAt(mx, mz) + 2, mz);
       eraseMarker.rotation.y = dir === "v" ? Math.PI / 2 : 0;
     }
-  } else if (isDinoTool(tool) || tool === "plant") {
+  } else if (isDinoTool(tool) || tool === "plant" || tool === "cut") {
     const cell = cellAt(p.x, p.z);
     cellMarker.visible = !!cell;
     if (cell) {
       const c = cellCenter(cell);
       cellMarker.position.set(c.x, heightAt(c.x, c.z) + 0.3, c.z);
-      // 区画の中の陸なら緑、外か水の中なら赤（置けない）。植えるときは、柵の近くも赤
+      // 陸なら緑、水の中なら赤（置けない）。植えるときは、柵の近くも赤。切るときは、いつも橙
       const ok = tool === "plant"
-        ? inRegionLand(p.x, p.z) && !nearFence(p.x, p.z, 1.5)
-        : fences.regionOf.has(cellKey(cell)) && !isWaterCell(cell) && craft!.canPlace(tool);
-      (cellMarker.material as THREE.MeshBasicMaterial).color.set(ok ? 0x66ff66 : 0xff4444);
+        ? landInMap(p.x, p.z) && !nearFence(p.x, p.z, 1.5)
+        : tool === "cut" || (!isWaterCell(cell) && craft!.canPlace(tool));
+      (cellMarker.material as THREE.MeshBasicMaterial).color.set(tool === "cut" ? 0xffaa33 : ok ? 0x66ff66 : 0xff4444);
     }
   }
 });

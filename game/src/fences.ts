@@ -212,18 +212,19 @@ export class FenceSystem {
     this.regionHasWater = this.regions.map((cells) => cells.some(isWaterCell));
   }
 
-  // 同じ区画の中で、from から to までマスをたどる道（幅優先探索。区画の形がへこんでいても柵をすり抜けない。水のマスは通らない）
-  path(from: Cell, to: Cell): Cell[] {
+  // from から to までマスをたどる道（幅優先探索。区画の形がへこんでいても柵をすり抜けない。水のマスは通らない）。
+  // area を渡すと、その円（中心のマスと半径のマス数）の中だけを探す。1km 四方の地図（6万5千マス）を毎回ぜんぶ探すと重いため（2026-10-25）
+  path(from: Cell, to: Cell, area?: Area): Cell[] {
     const prev = new Map<string, Cell | null>([[cellKey(from), null]]);
     const queue: Cell[] = [from];
-    while (queue.length) {
-      const c = queue.shift()!;
+    // 配列の先頭から取り出す（shift）と、取り出すたびに全体をずらすので、読む位置だけを進める
+    for (let q = 0; q < queue.length; q++) {
+      const c = queue[q];
       if (c.i === to.i && c.j === to.j) break;
       for (const n of this.walkNeighbors(c)) {
-        if (!prev.has(cellKey(n))) {
-          prev.set(cellKey(n), c);
-          queue.push(n);
-        }
+        if (prev.has(cellKey(n)) || !inArea(n, area)) continue;
+        prev.set(cellKey(n), c);
+        queue.push(n);
       }
     }
     if (!prev.has(cellKey(to))) return [];
@@ -233,21 +234,26 @@ export class FenceSystem {
   }
 
   // from から歩いて行ける、いちばん近い水辺のマス（柵をはさまずに水のマスととなり合う陸のマス）と、その水のマス。
-  // 幅優先探索なので、最初に見つかったものが一番近い。見つからなければ null（区画に水が無い・水まで行けない）
-  nearestShore(from: Cell): { shore: Cell; water: Cell } | null {
+  // 幅優先探索なので、最初に見つかったものが一番近い。見つからなければ null（区画に水が無い・なわばりの中に水が無い・水まで行けない）
+  nearestShore(from: Cell, area?: Area): { shore: Cell; water: Cell } | null {
     const seen = new Set<string>([cellKey(from)]);
     const queue: Cell[] = [from];
-    while (queue.length) {
-      const c = queue.shift()!;
+    for (let q = 0; q < queue.length; q++) {
+      const c = queue[q];
       const water = this.neighbors(c).find(isWaterCell);
       if (water) return { shore: c, water };
       for (const n of this.walkNeighbors(c)) {
-        if (!seen.has(cellKey(n))) {
-          seen.add(cellKey(n));
-          queue.push(n);
-        }
+        if (seen.has(cellKey(n)) || !inArea(n, area)) continue;
+        seen.add(cellKey(n));
+        queue.push(n);
       }
     }
     return null;
   }
+}
+
+// 探す範囲（なわばり）。中心のマスと、半径（マスの数）
+export type Area = { center: Cell; r: number };
+function inArea(c: Cell, area?: Area): boolean {
+  return !area || (c.i - area.center.i) ** 2 + (c.j - area.center.j) ** 2 <= area.r * area.r;
 }

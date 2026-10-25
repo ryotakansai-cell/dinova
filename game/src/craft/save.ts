@@ -24,6 +24,8 @@ export type ManageState = {
   dinos: { species: SpeciesId; i: number; j: number }[]; // パークの恐竜（今いるマス）
   // 植えた植物（2026-10-24）。最初から生えている植物は毎回同じに生えるので、植えた分だけを持つ。大きさや向きは位置から決まる（flora.ts の plant）
   plants: PlantedPlant[];
+  // 植物を切った所（2026-10-25）。最初から生えている植物は毎回同じに生えるので、切った所を覚えておき、読み込むときにまた切る
+  cuts: { x: number; z: number }[];
   incomeTimer: number; // 次の収入までの秒
   digs: number; // 発掘した回数（記録用）
   // 「今日の発掘」。最後に無料で掘った日（端末の日付 "2026-10-22"）と、その日に使った回数。何日続けたかは持たない（economy.ts の DAILY_FREE_DIGS）
@@ -57,6 +59,7 @@ export function newManageState(): ManageState {
     fences: [],
     dinos: [],
     plants: [],
+    cuts: [],
     incomeTimer: 0,
     digs: 0,
     freeDig: { date: "", used: 0 },
@@ -109,6 +112,10 @@ function sanitize(raw: unknown): ManageState {
         s.plants.push({ kind: p.kind as PlantableKind, x: p.x as number, z: p.z as number });
       }
     }
+  }
+  if (Array.isArray(r.cuts)) {
+    const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 100000;
+    for (const c of r.cuts as Record<string, unknown>[]) if (c && finite(c.x) && finite(c.z)) s.cuts.push({ x: c.x as number, z: c.z as number });
   }
   s.incomeTimer = num(r.incomeTimer, 0);
   s.digs = Math.floor(num(r.digs, 0));

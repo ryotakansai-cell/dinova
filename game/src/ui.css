@@ -1,0 +1,84 @@
+/* 「🛠 作る」「🦕 恐竜」を押すと開く一覧（ui.ts）。道具の列のすぐ上に出す（下の位置は JS が道具の列の高さを測って決める）。
+   色は経営の画面（craft.css）にそろえる */
+.tool-menu {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  /* left: 50% だけだと、折り返す幅が画面の右半分しか無いと計算されるので、中身の幅を先に決めてから画面の幅に収める */
+  width: max-content;
+  max-width: min(640px, calc(100vw - 32px));
+  max-height: 55dvh;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid #ffffff33;
+  border-radius: 12px;
+  background: #1b1e17f2;
+  color: #ece9df;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.tool-menu[hidden] {
+  display: none;
+}
+.tool-menu button {
+  font: inherit;
+  min-height: 40px; /* 指で押しやすい大きさ */
+  padding: 6px 12px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+  color: #ece9df;
+  cursor: pointer;
+}
+.tool-menu button[aria-pressed="true"] {
+  background: #6b8f3a;
+  border-color: #a6c96a;
+}
+.tool-menu button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.tool-menu .menu-tool {
+  margin: 2px;
+}
+.tool-menu .menu-head {
+  margin: 6px 4px 4px;
+  font-size: 13px;
+  color: #c9c4b4;
+}
+.tool-menu .menu-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+/* 恐竜のカード: 名前・食べ物（草食・肉食）・一言（放せる数や、放せない理由） */
+.tool-menu .menu-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+.tool-menu .menu-card small {
+  font-size: 12px;
+  color: #c9c4b4;
+}
+.tool-menu .menu-card .menu-note {
+  font-size: 11px;
+}
+/* 選んでいる恐竜の名前がボタンに入るので、長い名前で道具の列が広がりすぎないようにする */
+#toolbar button.tool {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .tool-menu .menu-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #toolbar button.tool {
+    max-width: 8.5em;
+  }
+}

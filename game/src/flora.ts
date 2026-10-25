@@ -1090,6 +1090,8 @@ export class Flora {
   private chunks = new Map<number, Chunk>();
   // 塊ごとの、片づける線分（線分のまわりの塊に入れておく。あとで作る塊にも当てはめるため）
   private clears = new Map<number, Clear[]>();
+  // 塊ごとの、切った植物の位置（🪓 切る。2026-10-25）。まだ作っていない塊を作るときにも、この位置の植物は生やさない
+  private cuts = new Map<number, { x: number; z: number }[]>();
   private lastCam = new THREE.Vector3(Infinity, 0, 0);
   private dirty = true;
   // まだ作っていない塊があれば true（次のフレームで続きを作る）
@@ -1241,6 +1243,8 @@ export class Flora {
       // 水の中には、どの種類も置かない
       if (land.h < WATER_Y - WET) continue;
       if (kind.density && r[2] * max > kind.density(x, z, forestAt(x, z, land.edge))) continue;
+      const cut = this.cuts.get(chunkKey(c.cx, c.cz));
+      if (cut && cut.some((p) => Math.abs(p.x - x) < 0.05 && Math.abs(p.z - z) < 0.05)) continue;
       if (clears) {
         const reach = reachOf(kind, kind.scale, r[3], r[4]);
         if (clears.some((s) => distToSegment(x, z, s.ax, s.az, s.bx, s.bz) < s.margin + reach)) continue;
@@ -1423,6 +1427,60 @@ export class Flora {
     }
   }
 
+
+  // マウスの光線（origin から dir の向き）が当たる植物を1本さがす（🪓 切る）。ground は光線が地面に当たった所。
+  // 高い木を押すと、光線は木の向こうの地面に当たるので、地面の点ではなく、光線にいちばん近い植物（の幹から枝先までの円柱）を選ぶ。
+  // いくつも当たるときは、カメラにいちばん近いもの。見つからなければ null
+  pick(origin: THREE.Vector3, dir: THREE.Vector3, ground: THREE.Vector3): { x: number; z: number } | null {
+    // 光線が地面から 30m の高さを通る所から、地面に当たる所までの範囲を調べる（それより上の植物は無いため）
+    const t30 = dir.y < -1e-3 ? Math.max(0, (origin.y - (ground.y + 30)) / -dir.y) : 0;
+    const sx = origin.x + dir.x * t30;
+    const sz = origin.z + dir.z * t30;
+    const pad = 8;
+    const all = this.kinds.map((_, k) => k);
+    let best: { x: number; z: number; t: number } | null = null;
+    const hd = Math.hypot(dir.x, dir.z);
+    for (const { patch: p, k } of this.patchesIn(Math.min(sx, ground.x) - pad, Math.min(sz, ground.z) - pad, Math.max(sx, ground.x) + pad, Math.max(sz, ground.z) + pad, all)) {
+      const geo = this.kinds[k].near;
+      if (!geo.boundingBox) geo.computeBoundingBox();
+      const h = geo.boundingBox!.max.y;
+      for (let i = 0; i < p.n; i++) {
+        // 光線を上から見た線と、植物の真ん中のいちばん近い所（光線の長さ t）
+        const t = hd > 1e-6 ? ((p.x[i] - origin.x) * dir.x + (p.z[i] - origin.z) * dir.z) / (hd * hd) : (p.y[i] - origin.y) / dir.y;
+        if (t < 0) continue;
+        const ax = origin.x + dir.x * t;
+        const az = origin.z + dir.z * t;
+        const ay = origin.y + dir.y * t;
+        // 枝や葉の広がりの 6割の円柱に入っていて、高さが根元からてっぺんの間なら当たり
+        const r = Math.max(0.4, p.reach[i] * 0.6);
+        const top = p.y[i] + h * p.matrices[i * 16 + 5];
+        if (Math.hypot(ax - p.x[i], az - p.z[i]) > r || ay < p.y[i] - 0.5 || ay > top + 0.5) continue;
+        if (!best || t < best.t) best = { x: p.x[i], z: p.z[i], t };
+      }
+    }
+    return best && { x: best.x, z: best.z };
+  }
+
+  // (x, z) に生えている植物を1本切る（植えたものも、最初から生えていたものも）。位置を覚えて、塊を作り直しても生やさない
+  cutAt(x: number, z: number): boolean {
+    const key = chunkKey(Math.floor(x / CHUNK), Math.floor(z / CHUNK));
+    const list = this.cuts.get(key);
+    if (list) list.push({ x, z });
+    else this.cuts.set(key, [{ x, z }]);
+    let removed = false;
+    for (const p of this.chunks.get(key)?.patches ?? []) {
+      if (!p) continue;
+      for (let i = 0; i < p.n; i++) {
+        if (Math.abs(p.x[i] - x) < 0.05 && Math.abs(p.z[i] - z) < 0.05) {
+          p.removeAt(i);
+          removed = true;
+          break;
+        }
+      }
+    }
+    if (removed) this.changed();
+    return removed;
+  }
 
   // (x, z) から range（m）以内にある、通り抜けられない幹と岩（歩くモードの当たり判定に使う）
   // top は、通り抜けられない部分の地面からの高さ（m）

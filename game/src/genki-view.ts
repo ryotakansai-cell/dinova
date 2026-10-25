@@ -124,11 +124,15 @@ export function createGenkiView(o: GenkiViewOptions) {
     const d = shown;
     const c = o.careOf(d);
     const rate = o.incomeRate(c.genki);
+    // 区画の外に放した恐竜は「なわばり」（巣を中心にした円）で数える。区画に放した恐竜は、今までどおり区画で数える
+    const place = c.range ? "なわばり" : "区画";
     const water = c.escaped
       ? "<li>⚠ 脱走中: 区画の外では、水も食べ物も数えない</li>"
       : c.water
-        ? "<li>💧 水: ✅ 区画に水場がある</li>"
-        : "<li>💧 水: ❌ 区画に水場が無い<small>池や川を柵で囲もう</small></li>";
+        ? `<li>💧 水: ✅ ${place}に水場がある${c.range ? `<small>なわばりは、放した所から半径 ${Math.round(c.range)}m</small>` : ""}</li>`
+        : c.range
+          ? `<li>💧 水: ❌ なわばりに水場が無い<small>なわばりは、放した所から半径 ${Math.round(c.range)}m。川や池の近くに放そう</small></li>`
+          : "<li>💧 水: ❌ 区画に水場が無い<small>池や川を柵で囲もう</small></li>";
     card.innerHTML =
       `<div class="cc-head"><span class="cc-face">${c.face}</span><h2>${SPECIES[d.species].name}</h2>` +
       `<span class="cc-genki">元気 ${Math.round(c.genki * 100)}%</span><button type="button" class="cc-close" aria-label="閉じる">✕</button></div>` +
