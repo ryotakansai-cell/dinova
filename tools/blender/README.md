@@ -7,7 +7,7 @@ Blender 5.2（`C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`）�
 | --- | --- |
 | `decimate_glb.py` | GLB の面を減らし、絵を縮め、足の裏を高さ 0 にそろえる。面を減らす前に重なった頂点をまとめる（しないと、すき間だらけになる）。最後の引数で真上から見て回せる（ステゴサウルスは TRELLIS.2 が頭を +X に作ったので -90） |
 | `rig_quadruped.py` | 四足の恐竜に骨を入れ、動きを付けて GLB に書き出す。最初の引数で種を選ぶ（`species/<種>.py` に骨の位置と動き）。確認用の横からの連番画像も出せる |
-| `species/triceratops.py`・`edmontosaurus.py`・`maiasaura.py`・`einiosaurus.py`・`stegosaurus.py`（四足）、`trex.py`・`allosaurus.py`・`plateosaurus.py`・`coelophysis.py`（二足） | 種ごとの骨の位置（輪切りで測った数字）。別の恐竜の数字で上書きしないよう分けた。マイアサウラとエイニオサウルスは `hadrosaur_motions.py` の数字（歩幅・1周期・食べる角度・寝る形）も種のファイルで書き換える（記録は `docs/two-medicine.md`） |
+| `species/triceratops.py`・`edmontosaurus.py`・`maiasaura.py`・`einiosaurus.py`・`stegosaurus.py`・`ankylosaurus.py`（四足）、`trex.py`・`allosaurus.py`・`plateosaurus.py`・`coelophysis.py`・`ornithomimus.py`（二足） | 種ごとの骨の位置（輪切りで測った数字）。別の恐竜の数字で上書きしないよう分けた。マイアサウラとエイニオサウルスは `hadrosaur_motions.py` の数字（歩幅・1周期・食べる角度・寝る形）も種のファイルで書き換える（記録は `docs/two-medicine.md`） |
 | `hadrosaur_motions.py` | カモノハシ竜の動き（Walk・Idle・Eat・Drink・LieDown・Sleep・GetUp）。足先の位置から関節の角度を計算するので、足がすべらない。記録は `docs/edmontosaurus.md`。角竜のエイニオサウルスにも使う。種ごとの数字を書き換えたら `motions()` で動きの一覧を作り直す |
 | `quadruped_motions.py` | 四足の動きの数式（骨ごとの回転）。新しい動きは、ここに関数を足して `MOTIONS` に入れる |
 | `rig_biped.py` | 二足の恐竜に骨を入れ、動き（Walk・Idle・Drink・LieDown・Sleep・GetUp）を付ける。最初の引数で種を選ぶ（`species/trex.py`・`allosaurus.py`。2026-10-22 までティラノの数字をこのファイルに直接書いていた） |
@@ -29,7 +29,9 @@ $B = "C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
 & $B -b -P tools\blender\rig_biped.py -- allosaurus models\trellis2\allosaurus\allosaurus-trellis2-f20k-t1024.glb models\trellis2\allosaurus\rigged\allosaurus-trellis2-anim.glb models\trellis2\allosaurus\preview
 ```
 
-自動のウェイトが「Bone Heat Weighting: failed」で全部の頂点に失敗したときは、種のファイルに `HEAT_SCALE = 100.0` を書く
+自動のウェイトが「Bone Heat Weighting: failed」で全部の頂点に失敗したときは、種のファイルに `HEAT_SCALE = 100.0` を書く。
+それでも全部失敗するとき（オルニトミムスの羽毛のように、離れた小さな塊が多いとき）は、種のファイルに `PROXY_VOXEL = 0.005` を書く。
+メッシュをすき間の無い形に作り直した「代わりの形」で重みを計算し、元のメッシュへ写す（`rig_common._bind_by_proxy`。今は `rig_biped.py` だけが読む）
 （計算のときに拡大する倍率。初めは 10。アロサウルスは爪などの小さな部品が55個に分かれていて、10 倍では全部失敗し、100 倍で 77個だけになった）。
 首の長い二足で、首の付け根の皮ふが腕の骨に付いたときは、種のファイルに `ARM_ABOVE_SHOULDER = 0.03` を書く（肩より上の頂点を腕から外す。`docs/triassic.md`）。
 

@@ -25,6 +25,8 @@ species = importlib.import_module(sys.argv[sys.argv.index("--") + 1])
 rig_common.S = getattr(species, "HEAT_SCALE", rig_common.S)
 # 腕の骨が肩より上の頂点を持たないようにする（rig_common.bind の説明。首の長い種だけ）
 rig_common.ARM_ABOVE_SHOULDER = getattr(species, "ARM_ABOVE_SHOULDER", None)
+# 重みを「代わりの形」で計算する（rig_common._bind_by_proxy の説明。羽毛のかけらが多い種だけ）
+rig_common.PROXY_VOXEL = getattr(species, "PROXY_VOXEL", None)
 src, dst, preview_dir = rig_common.parse_args(skip=1)
 mesh_obj, verts = rig_common.load_mesh(src)
 BODY, TAIL, ARM, LEGS = species.BODY, species.TAIL, species.ARM, species.LEGS

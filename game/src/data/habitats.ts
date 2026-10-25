@@ -284,6 +284,108 @@ export const HABITATS = {
       sources: ["schaeffer2024"],
     },
   },
+
+  // --- アンキロサウルスとオルニトミムスが見つかる、ヘル・クリーク層のほかの地層（2026-10-25。docs/maastrichtian.md）。
+  // 種が地層をいくつも持てるようにしたので（species.ts の habitats）、化石が出る地層を全部書く。
+  // 年代は、論文が「マーストリヒチアン期」とだけ書く地層は、期の全体（国際年代層序表 v2026/06 の 7,220万〜6,600万年前）にした。
+  // 本当はもっと狭いはずなので、くわしい年代を調べたら直す。環境（植物・水）をまだ調べていない地層は、conditions を空にする
+  scollard: {
+    name: "スコラード層",
+    place: "北アメリカの西部（カナダのアルバータ州）",
+    eraMa: { min: 66, max: 72.2, sources: ["arbourMallon2017", "icsChart"] },
+    facts: [
+      {
+        text: "白亜紀の最後（マーストリヒチアン期）の地層。アンキロサウルスのいちばん状態のよい頭の骨・しっぽのこぶと、いちばん大きな頭の骨が、白亜紀の終わりの境目より約44〜45m 下から見つかった。",
+        sources: ["arbourMallon2017"],
+      },
+      { text: "この地層の環境（植物・気温など）は、DINOVA ではまだ調べていない。", sources: [] },
+    ],
+    conditions: { plants: [], water: [], sources: [] },
+  },
+  lance: {
+    name: "ランス層",
+    place: "北アメリカの西部（アメリカのワイオミング州）",
+    eraMa: { min: 66, max: 72.2, sources: ["arbourMallon2017", "icsChart"] },
+    facts: [
+      {
+        text: "白亜紀の最後（マーストリヒチアン期）の地層。アンキロサウルスのよろいの骨70個あまりと、歯が見つかっている。",
+        sources: ["arbourMallon2017"],
+      },
+      { text: "この地層の環境（植物・気温など）は、DINOVA ではまだ調べていない。", sources: [] },
+    ],
+    conditions: { plants: [], water: [], sources: [] },
+  },
+  frenchman: {
+    name: "フレンチマン層",
+    place: "北アメリカの西部（カナダのサスカチュワン州）",
+    eraMa: { min: 66, max: 72.2, sources: ["arbourMallon2017", "icsChart"] },
+    facts: [
+      { text: "白亜紀の最後（マーストリヒチアン期）の地層。アンキロサウルスのよろいの骨が見つかっている。", sources: ["arbourMallon2017"] },
+      { text: "この地層の環境（植物・気温など）は、DINOVA ではまだ調べていない。", sources: [] },
+    ],
+    conditions: { plants: [], water: [], sources: [] },
+  },
+  ferris: {
+    name: "フェリス層",
+    place: "北アメリカの西部（アメリカのワイオミング州）",
+    eraMa: { min: 66, max: 72.2, sources: ["arbourMallon2017", "icsChart"] },
+    facts: [
+      {
+        text: "白亜紀の最後（マーストリヒチアン期）の部分から、アンキロサウルスの歯とよろいの骨が見つかっている。",
+        sources: ["arbourMallon2017"],
+      },
+      { text: "この地層の環境（植物・気温など）は、DINOVA ではまだ調べていない。", sources: [] },
+    ],
+    conditions: { plants: [], water: [], sources: [] },
+  },
+  denver: {
+    name: "デンバー層",
+    place: "北アメリカの西部（アメリカのコロラド州）",
+    // 論文は「マーストリヒチアン期の後半」と書く。後半の境目は表に無いので、期の全体にした
+    eraMa: { min: 66, max: 72.2, sources: ["claessensLoewen2015", "icsChart"] },
+    facts: [
+      {
+        text: "白亜紀の最後（マーストリヒチアン期の後半）の地層。オルニトミムスに初めて名前が付いた化石（ベロックスの足と手の一部）が見つかった。",
+        sources: ["claessensLoewen2015"],
+      },
+      { text: "この地層の環境（植物・気温など）は、DINOVA ではまだ調べていない。", sources: [] },
+    ],
+    conditions: { plants: [], water: [], sources: [] },
+  },
+  horseshoeCanyon: {
+    name: "ホースシュー・キャニオン層",
+    place: "北アメリカの西部（カナダのアルバータ州）",
+    eraMa: { min: 67, max: 73, sources: ["eberth2010"] },
+    facts: [
+      {
+        text: "約7,300万〜6,700万年前の、約600万年の間にたまった地層。海に近い低地で、下の半分には石炭の層（泥炭の沼の跡）が多い。途中には、季節によって乾いた時期もあった。",
+        sources: ["eberth2010"],
+      },
+      {
+        text: "羽毛の残ったオルニトミムスの化石が3体（子ども1体・大人2体）見つかった。",
+        sources: ["zelenitsky2012"],
+      },
+    ],
+    conditions: {
+      // 植物は調べていない。水は、石炭の層（泥炭の沼）と、海とまじわる所があることから
+      plants: [],
+      water: ["swamp", "seaCoast"],
+      sources: ["eberth2010"],
+    },
+  },
+  dinosaurPark: {
+    name: "ダイナソー・パーク層",
+    place: "北アメリカの西部（カナダのアルバータ州）",
+    eraMa: { min: 74.8, max: 76.5, sources: ["currie2010"] },
+    facts: [
+      {
+        text: "約7,650万〜7,480万年前にたまった、砂・細かい砂・泥の地層。40種より多い恐竜と、75種より多い恐竜でない生き物（魚・カエル・カメ・ワニ・翼竜・鳥・ほ乳類など）、500種より多い植物（多くは花粉。葉や木の幹もある）が見つかっている。",
+        sources: ["currie2010"],
+      },
+      { text: "しっぽまで羽毛の残ったオルニトミムスの化石が見つかった。", sources: ["vanDerReest2016"] },
+    ],
+    conditions: { plants: [], water: [], sources: [] },
+  },
 } satisfies Record<string, Habitat>;
 
 export type HabitatId = keyof typeof HABITATS;

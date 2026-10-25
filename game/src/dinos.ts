@@ -8,7 +8,8 @@ import { heightAt } from "./terrain";
 import { isWaterCell } from "./water";
 
 export type SpeciesId =
-  | "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus" | "stegosaurus" | "allosaurus" | "coelophysis" | "plateosaurus";
+  | "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus" | "stegosaurus" | "allosaurus" | "coelophysis" | "plateosaurus"
+  | "ankylosaurus" | "ornithomimus";
 
 type Species = {
   name: string;
@@ -28,6 +29,10 @@ type Species = {
   //   → 0.142/秒 × 体長 9.7m ＝ 1.38m/秒（1周期は Alexander 1976 の式で決めた。tools/blender/species/allosaurus.py）
   //   プラテオサウルス・コエロフィシス: 同じ二足の動き。1歩 0.179・0.167、地面についている 1.08秒・0.56秒
   //   → 0.166/秒 × 7m ＝ 1.16m/秒、0.298/秒 × 2m ＝ 0.60m/秒（tools/blender/species/plateosaurus.py・coelophysis.py）
+  //   アンキロサウルス: エドモントサウルスと同じ四足の動きの数式（歩幅は短い前足に合わせた）→ 0.0855/秒 × 7m ＝ 0.60m/秒
+  //   （tools/blender/species/ankylosaurus.py が出す値）
+  //   オルニトミムス: 同じ二足の動き。足の長さ 0.293 × 振り幅 ±18° → 1歩で 0.181、地面についている 0.82秒
+  //   → 0.221/秒 × 体長 4m ＝ 0.88m/秒（tools/blender/species/ornithomimus.py）
   speed: number;
   restClips: string[]; // 着いたあとに、どれかをしばらく再生する
   // 水を飲むときの動き。トリケラトプスは食べる動き（頭を地面の近くまで下げる）を使い回す。
@@ -63,6 +68,14 @@ export const SPECIES: Record<SpeciesId, Species> = {
   // 二足の動きには食べる動きが無いので、頭を地面まで下げる Drink を、草を食べる動きにも使う
   plateosaurus: {
     name: "プラテオサウルス", url: "/models/plateosaurus.glb", length: 7, speed: 1.16, restClips: ["Idle", "Drink", "Drink"], drinkClip: "Drink",
+  },
+  // 白亜紀の終わりの2種（docs/maastrichtian.md）。体長 7m は Arbour & Mallon 2017 の 6〜8m の真ん中、4m はロンドン自然史博物館の値
+  ankylosaurus: {
+    name: "アンキロサウルス", url: "/models/ankylosaurus.glb", length: 7, speed: 0.6, restClips: ["Idle", "Eat", "Eat"], drinkClip: "Drink",
+  },
+  // 二足の動きには食べる動きが無いので、プラテオサウルスと同じく、頭を地面まで下げる Drink を草を食べる動きにも使う
+  ornithomimus: {
+    name: "オルニトミムス", url: "/models/ornithomimus.glb", length: 4, speed: 0.88, restClips: ["Idle", "Drink", "Drink"], drinkClip: "Drink",
   },
 };
 

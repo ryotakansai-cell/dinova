@@ -18,7 +18,7 @@ DINOVA の売りの中心「研究に忠実な図鑑」の最初の版。今は�
 | ファイル | 役割 |
 | --- | --- |
 | `game/src/data/sources.ts` | 出典（論文・博物館）。id で参照する |
-| `game/src/data/habitats.ts` | すんでいた環境（地層ごと）。今はヘル・クリーク層だけ。ゲームで使う条件（気温・植物・水）も持つ |
+| `game/src/data/habitats.ts` | すんでいた環境（地層ごと）。ゲームで使う条件（気温・植物・水）も持つ。環境をまだ調べていない地層は条件を空にする |
 | `game/src/data/species.ts` | 恐竜のデータ。種を増やすときはここに1つ足す |
 | `game/src/data/periods.ts` | 三畳紀・ジュラ紀・白亜紀の年代（ICS v2026/06）と、年代から時代の名前を出す関数。年表の目印（ステゴサウルス・人間） |
 | `game/src/data/together.ts` | 2つの種が一緒に暮らしていたか（同じ地層か）と、「本当は一緒に暮らしていない」の文 |
@@ -42,7 +42,7 @@ type SpeciesInfo = {
   summary: string;       // ひとこと
   diet: "herbivore" | "carnivore";
   eraMa: Range;          // 何百万年前（Ma）
-  habitat: HabitatId;    // habitats.ts の id
+  habitats: HabitatId[]; // 化石が見つかる地層（habitats.ts の id）を全部。1つ目が「主な地層」（2026-10-25 に1つから変えた。下の説明）
   lengthM: Range; weightT: Range;
   food: Fact[]; known: Fact[]; debated: Fact[]; unknown: Fact[]; dinova: Fact[];
   needs: { food: { plants: PlantKind[] } | { prey: string[] } }; // ゲームの「生態に合わないと育たない」用（まだ使っていない）
@@ -56,6 +56,11 @@ type SpeciesInfo = {
   ゲームの条件（`conditions`: 年の平均気温の範囲・植物・水）は、文とは別のデータとして持つ
 - **ゲーム用の条件は図鑑の文と分けた**: 何を食べたかは研究で分からない所が多い（トリケラトプスはおなかの中身の化石が無い）。
   `needs` はゲームの目安で、図鑑の文（研究の話）とは混ぜない
+- **種は地層をいくつも持つ（2026-10-25 から）**: 前は1つだけで、図鑑の「見つかった所」が「ヘル・クリーク層」とだけ出て、
+  ほかの州やカナダからも見つかるアンキロサウルスが「ヘル・クリーク層にしかいない」と読めた（オーナーの指摘。研究に忠実にするため）。
+  1つ目の「主な地層」は、ゲームの環境（元気の植物 `genki.ts`）に使う。図鑑は全部の地層の環境を並べ、「一緒に暮らした仲間」は
+  どれか1つでも同じ地層があれば仲間にする。発掘場は、その地層から化石が出る種を全部掘れる。
+  前からいる種（ティラノ・トリケラトプス・エドモントサウルスなど）は、まだ1つ（ヘル・クリーク層など）だけ。ほかの地層は出典を確かめてから足す
 - 種を増やす手順: `species.ts` に1つ足す → 足りない出典を `sources.ts` に、ちがう地層なら `habitats.ts` に足す（地層の年代 `eraMa` と、分かっていれば出会っていた証拠 `encounters` も）→ 時代（白亜紀後期 など）は `eraMa` から自動で決まり、一覧の見出しも自動で分かれる →
   3Dモデルがあれば `public/models/` に置いて `model` を書く（無ければ `model` を書かない。3Dの表示が出ないだけ）
 - 多言語: 今は文が日本語だけ（名前だけ英語・学名あり）。英語版を作るときは、`text: string` を `{ ja: string; en: string }` にするか、
@@ -147,7 +152,7 @@ eraMa: Range;                                      // 地層がたまった年�
 encounters?: { species: string[]; facts: Fact[] }[]; // 同じ地層の種が出会っていた証拠
 
 // together.ts
-livedTogether(a, b)  // { together: true, habitat } | { together: false, reason: "differentTime", gapMyr, sameHabitat } | { together: false, reason: "differentPlace" }
+livedTogether(a, b)  // { together: true, habitats } | { together: false, reason: "differentTime", gapMyr, shared } | { together: false, reason: "differentPlace" }（habitats・shared は2種とも出る地層）
 companionsOf(id)     // 同じ地層で、年代も重なる種（2026-10-21 から。docs/two-medicine.md）
 encounterFacts(a, b) // 出会っていた証拠
 notTogetherText(a, b) // 「本当は一緒に暮らしていない」の文（一緒なら undefined）

@@ -38,7 +38,12 @@ export const MUSEUM_BONE_PRICE = 25;
 type SpeciesEconomy = {
   // 発掘で出る割合。発掘場は地層ごと（craft/dig.ts）なので、同じ地層の種の中で足して 1 にする。
   // ヘル・クリーク層: 見つかった骨格の数の調べ（Horner ら 2011、モンタナ州。地層全体でトリケラトプス 72体・ティラノ 44体・
-  // エドモントサウルス 36体）を、この3種の中の割合にした（2026-10-19）。
+  // エドモントサウルス 36体・オルニトミムス 9体・アンキロサウルス 2体）をもとにした（2026-10-19。2026-10-25 に2種を足した）。
+  // 5種の中の本当の割合は、トリケラトプス 44%・ティラノ 27%・エドモントサウルス 22%・オルニトミムス 5.5%・アンキロサウルス 1.2%。
+  // ただしアンキロサウルスを 1.2% のままにすると、ねらって掘っても1回で出るのは約5%で、研究が終わるまで平均 30回ほどかかる。
+  // 「めずらしい」ことは残しつつ遊べるように、アンキロサウルスは 6%・オルニトミムスは 8% に上げた（ゲームの都合。図鑑の数字は本当の割合のまま）。
+  // 2026-10-26 に3,000回ずつ測った研究までの平均の発掘の回数（ねらったとき）: アンキロサウルス 4% と研究 6個では 14.2回、
+  // 6% と研究 4個で 6.8回。オルニトミムス 6% と研究 5個では 8.2回、8% と研究 4個で 5.4回（ティラノ 4.1回・トリケラトプス 2.7回）
   // トゥー・メディスン層: 骨格の数を同じように数えた調べは見つけていないので仮。マイアサウラはボーンベッドから大量に見つかり
   // （骨の年輪の研究だけで、すねの骨 50本。Woodward ら 2015）、エイニオサウルスは少なくとも 15頭（Wilson & Scannella 2021）なので、
   // マイアサウラを多めにした（2026-10-21）
@@ -53,10 +58,10 @@ type SpeciesEconomy = {
 };
 
 export const SPECIES_ECONOMY: Record<SpeciesId, SpeciesEconomy> = {
-  triceratops: { digWeight: 0.47, research: 6, restoreCost: 1000, restoreSec: 30, income: 30 },
+  triceratops: { digWeight: 0.40, research: 6, restoreCost: 1000, restoreSec: 30, income: 30 },
   // 体の大きさはティラノと同じくらいだが、草食なので柵の心配が少なく、値段と収入はトリケラトプスとティラノの間にした（仮）
-  edmontosaurus: { digWeight: 0.24, research: 7, restoreCost: 1500, restoreSec: 35, income: 40 },
-  trex: { digWeight: 0.29, research: 8, restoreCost: 2500, restoreSec: 45, income: 60 },
+  edmontosaurus: { digWeight: 0.21, research: 7, restoreCost: 1500, restoreSec: 35, income: 40 },
+  trex: { digWeight: 0.25, research: 8, restoreCost: 2500, restoreSec: 45, income: 60 },
   // トゥー・メディスン層。体長 9m の草食なので、エドモントサウルス（11m）より少し安くした（仮）
   maiasaura: { digWeight: 0.6, research: 7, restoreCost: 1300, restoreSec: 33, income: 35 },
   // 体長 5m の草食。いちばん小さいので、いちばん安くした（仮）
@@ -69,6 +74,12 @@ export const SPECIES_ECONOMY: Record<SpeciesId, SpeciesEconomy> = {
   // コエロフィシスは体長 2m といちばん小さいので、いちばん安く早い。プラテオサウルスは 7m の草食で、マイアサウラ（9m）と同じくらい（仮）
   coelophysis: { digWeight: 1, research: 5, restoreCost: 600, restoreSec: 20, income: 20 },
   plateosaurus: { digWeight: 1, research: 7, restoreCost: 1200, restoreSec: 32, income: 33 },
+  // 白亜紀の終わりの2種（2026-10-25。docs/maastrichtian.md）。出る割合は上の説明。
+  // アンキロサウルスは体長 6〜8m・体重 5〜8トンの草食で、めずらしいので、ステゴサウルス（9m）より少し高くした。
+  // オルニトミムスは体重 170kg と小さいので、コエロフィシスとエイニオサウルスの間にした（仮）
+  // 研究に要る骨は、ほかの種より少ない 4個（めずらしい種ほど出にくいので、研究までの回数がふくらみすぎないように）
+  ankylosaurus: { digWeight: 0.06, research: 4, restoreCost: 1600, restoreSec: 36, income: 42 },
+  ornithomimus: { digWeight: 0.08, research: 4, restoreCost: 750, restoreSec: 22, income: 24 },
 };
 
 // 仮の収入。来場者とお金（「進める順番」の3）を作ったら、来場者が払う入場料に置き換える

@@ -579,6 +579,97 @@ export const SOURCES = {
     url: "https://doi.org/10.1371/journal.pone.0306819",
   },
 
+  // --- 白亜紀の終わりの2種（アンキロサウルス・オルニトミムス。2026-10-25。docs/maastrichtian.md）。
+  // 論文は Crossref で題名・著者・年を確かめ、中身は本文（Arbour & Mallon 2017 は CC BY の PDF）か要旨で確かめた
+  nhmAnkylosaurus: {
+    label: "ロンドン自然史博物館（アンキロサウルス）",
+    title: "Ankylosaurus（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/ankylosaurus.html",
+  },
+  nhmOrnithomimus: {
+    label: "ロンドン自然史博物館（オルニトミムス）",
+    title: "Ornithomimus（Dino Directory）",
+    where: "Natural History Museum, London",
+    url: "https://www.nhm.ac.uk/discover/dino-directory/ornithomimus.html",
+  },
+  arbourMallon2017: {
+    label: "Arbour & Mallon 2017",
+    title: "Unusual cranial and postcranial anatomy in the archetypal ankylosaur Ankylosaurus magniventris",
+    where: "FACETS",
+    url: "https://doi.org/10.1139/facets-2017-0063",
+  },
+  arbour2009: {
+    label: "Arbour 2009",
+    title: "Estimating Impact Forces of Tail Club Strikes by Ankylosaurid Dinosaurs",
+    where: "PLoS ONE",
+    url: "https://doi.org/10.1371/journal.pone.0006738",
+  },
+  arbour2022: {
+    label: "Arbour ら 2022",
+    title: "Palaeopathological evidence for intraspecific combat in ankylosaurid dinosaurs",
+    where: "Biology Letters",
+    url: "https://doi.org/10.1098/rsbl.2022.0404",
+  },
+  // よろいの恐竜（ノドサウルスの仲間）ボレアロペルタの色。アンキロサウルスの色を決める手がかりにした
+  brown2017: {
+    label: "Brown ら 2017",
+    title: "An Exceptionally Preserved Three-Dimensional Armored Dinosaur Reveals Insights into Coloration and Cretaceous Predator-Prey Dynamics",
+    where: "Current Biology",
+    url: "https://doi.org/10.1016/j.cub.2017.06.071",
+  },
+  // ヘル・クリーク層の恐竜の骨格を数えた調べ（economy.ts の発掘で出る割合にも使っている）
+  horner2011: {
+    label: "Horner ら 2011",
+    title: "Dinosaur Census Reveals Abundant Tyrannosaurus and Rare Ontogenetic Stages in the Upper Cretaceous Hell Creek Formation (Maastrichtian), Montana, USA",
+    where: "PLoS ONE",
+    url: "https://doi.org/10.1371/journal.pone.0016574",
+  },
+  zelenitsky2012: {
+    label: "Zelenitsky ら 2012",
+    title: "Feathered Non-Avian Dinosaurs from North America Provide Insight into Wing Origins",
+    where: "Science",
+    url: "https://doi.org/10.1126/science.1225376",
+  },
+  vanDerReest2016: {
+    label: "van der Reest ら 2016",
+    title: "A densely feathered ornithomimid (Dinosauria: Theropoda) from the Upper Cretaceous Dinosaur Park Formation, Alberta, Canada",
+    where: "Cretaceous Research",
+    url: "https://doi.org/10.1016/j.cretres.2015.10.004",
+  },
+  claessensLoewen2015: {
+    label: "Claessens & Loewen 2015",
+    title: "A redescription of Ornithomimus velox Marsh, 1890 (Dinosauria, Theropoda)",
+    where: "Journal of Vertebrate Paleontology",
+    url: "https://doi.org/10.1080/02724634.2015.1034593",
+  },
+  barrett2005: {
+    label: "Barrett 2005",
+    title: "The diet of ostrich dinosaurs (Theropoda: Ornithomimosauria)",
+    where: "Palaeontology",
+    url: "https://doi.org/10.1111/j.1475-4983.2005.00448.x",
+  },
+  // 地層の年代と環境（学会の要旨。本文の論文 Eberth & Braman 2012 は要旨だけ読んだので、くわしい数字はこちらを使う）
+  eberth2010: {
+    label: "Eberth 2010",
+    title: "A Revised Stratigraphic Architecture and History for the Horseshoe Canyon Formation (Upper Cretaceous), Southern Alberta Plains",
+    where: "GeoCanada 2010（学会の要旨）",
+    url: "https://old.cseg.ca/assets/files/resources/abstracts/2010/0699_GC2010_A_Revised_Stratigraphic_Architecture.pdf",
+  },
+  currie2010: {
+    label: "Currie 2010",
+    title: "Dinosaur Provincial Park, One of the Greatest Outdoor Laboratories for Understanding Late Cretaceous Ecosystems",
+    where: "GeoCanada 2010（学会の要旨）",
+    url: "https://old.cseg.ca/assets/files/resources/abstracts/2010/0875_GC2010_Dinosaur_Prov_Park_Understanding_Late_Cretaceous_Ecosystems.pdf",
+  },
+  // 体重の一次資料（Paul 2010 の本）は手元で確かめられなかったので、同じ値を書いている百科事典を出典にした
+  canEncOrnithomimus: {
+    label: "カナダ百科事典",
+    title: "Ornithomimus",
+    where: "The Canadian Encyclopedia",
+    url: "https://www.thecanadianencyclopedia.ca/en/article/ornithomimus",
+  },
+
   // --- 復元の話（どの恐竜にも当てはまる）
   allentoft2012: {
     label: "Allentoft ら 2012",

@@ -5,7 +5,7 @@ import "./genki.css";
 import * as THREE from "three";
 import { HABITATS } from "./data/habitats";
 import { PLANT } from "./data/economy";
-import { SPECIES_INFO } from "./data/species";
+import { SPECIES_INFO, mainHabitat } from "./data/species";
 import { SPECIES, type Dino } from "./dinos";
 import type { PlantableKind } from "./flora";
 import { PLANTABLE, plantNames, type Care } from "./genki";
@@ -108,7 +108,7 @@ export function createGenkiView(o: GenkiViewOptions) {
     const note = missing.length ? `<small>${plantNames(missing)}は、まだパークに生えていない</small>` : "";
     if (f.kind === "unknown") {
       return (
-        `<li>🌿 食べ物: ？ <small>${HABITATS[info.habitat].name}の植物は、まだ研究で調べていない（目安: ${plantNames(f.plants)}）。` +
+        `<li>🌿 食べ物: ？ <small>${HABITATS[mainHabitat(info)].name}の植物は、まだ研究で調べていない（目安: ${plantNames(f.plants)}）。` +
         `分からないので、元気は減らさない</small></li>`
       );
     }

@@ -25,6 +25,9 @@ FPS = 30
 S = 10.0
 # 腕の骨が持ってよい頂点の高さの上限（肩からの高さ）。None なら何もしない。種のファイルの ARM_ABOVE_SHOULDER で決める（bind() の説明）
 ARM_ABOVE_SHOULDER = None
+# 重みを「代わりの形」で計算するときの立方体の大きさ（体長 1 に対して）。None なら元のメッシュで計算する。
+# 種のファイルの PROXY_VOXEL で決める（_bind_by_proxy() の説明）
+PROXY_VOXEL = None
 
 
 def parse_args(skip=0):
@@ -85,6 +88,14 @@ def _apply_scale(objs, s):
 
 def bind(arm, mesh_obj, verts):
     """自動のウェイトで、メッシュを骨に結びつける。"""
+    if PROXY_VOXEL:
+        _bind_by_proxy(arm, mesh_obj)
+    else:
+        _bind_heat(arm, mesh_obj)
+    _fix_weights(arm, mesh_obj, verts)
+
+
+def _bind_heat(arm, mesh_obj):
     _apply_scale([arm, mesh_obj], S)
     bpy.ops.object.select_all(action="DESELECT")
     mesh_obj.select_set(True)
@@ -102,6 +113,55 @@ def bind(arm, mesh_obj, verts):
     mesh_obj.matrix_parent_inverse = arm.matrix_world.inverted()
     mesh_obj.modifiers["Armature"].object = arm
 
+
+def _bind_by_proxy(arm, mesh_obj):
+    """すき間の無い「代わりの形」で自動のウェイトを計算し、元のメッシュへ写す。
+    オルニトミムス（2026-10-25）は、羽毛のかけらがメッシュから離れた小さな塊（57個）になっていて、
+    倍率 S を 3〜1,000 にしても、自動のウェイトが全部の頂点で失敗した。羽毛は形として残したいので消さず、
+    メッシュを細かい立方体で作り直した（ボクセルのリメッシュ。すき間も離れた塊も無い1つの皮になる）形で重みを計算し、
+    元のメッシュの頂点に、いちばん近い面の重みを写す"""
+    proxy = mesh_obj.copy()
+    proxy.data = mesh_obj.data.copy()
+    proxy.name = "WeightProxy"
+    bpy.context.scene.collection.objects.link(proxy)
+    for m in list(proxy.modifiers):
+        proxy.modifiers.remove(m)
+    rm = proxy.modifiers.new("Remesh", "REMESH")
+    rm.mode = "VOXEL"
+    rm.voxel_size = PROXY_VOXEL
+    bpy.ops.object.select_all(action="DESELECT")
+    proxy.select_set(True)
+    bpy.context.view_layer.objects.active = proxy
+    bpy.ops.object.modifier_apply(modifier=rm.name)
+    print(f"[rig] weight proxy: voxel {PROXY_VOXEL} -> verts {len(proxy.data.vertices)}")
+    _bind_heat(arm, proxy)
+    # Armature の変形は元のメッシュだけに付ける（代わりの形は重みを写したら消す）
+    proxy.parent = None
+    for m in list(proxy.modifiers):
+        proxy.modifiers.remove(m)
+    # 全部の骨の頂点のグループを先に作っておく（代わりの形で重みが付かなかった骨も、あとで名前で探すため）
+    for b in arm.data.bones:
+        if b.use_deform and b.name not in mesh_obj.vertex_groups:
+            mesh_obj.vertex_groups.new(name=b.name)
+    dt = mesh_obj.modifiers.new("WeightsFromProxy", "DATA_TRANSFER")
+    dt.object = proxy
+    dt.use_vert_data = True
+    dt.data_types_verts = {"VGROUP_WEIGHTS"}
+    dt.vert_mapping = "POLYINTERP_NEAREST"
+    dt.layers_vgroup_select_src = "ALL"
+    dt.layers_vgroup_select_dst = "NAME"
+    bpy.ops.object.select_all(action="DESELECT")
+    mesh_obj.select_set(True)
+    bpy.context.view_layer.objects.active = mesh_obj
+    bpy.ops.object.modifier_apply(modifier=dt.name)
+    bpy.data.objects.remove(proxy, do_unlink=True)
+    mesh_obj.parent = arm
+    mesh_obj.matrix_parent_inverse = arm.matrix_world.inverted()
+    am = mesh_obj.modifiers.new("Armature", "ARMATURE")
+    am.object = arm
+
+
+def _fix_weights(arm, mesh_obj, verts):
     # 自動のウェイトは、穴のあるメッシュなどで一部の頂点に失敗することがある。
     # どの骨にも結びつかなかった頂点は、いちばん近い骨に付けて、動かずに伸びる部分が出ないようにする
     deform_bones = [b for b in arm.data.bones if b.use_deform]

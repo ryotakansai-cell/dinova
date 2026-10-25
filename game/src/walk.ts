@@ -67,6 +67,10 @@ const BODY: Record<SpeciesId, { front: number; back: number; radius: number; hei
   coelophysis: { front: 0.4, back: 0.4, radius: 0.07, height: 0.44 },
   // プラテオサウルス: GLB の胴の幅 ±0.13・高さ 0.46（頭のてっぺん）→ 太さ 0.12、線分は ±0.38
   plateosaurus: { front: 0.38, back: 0.38, radius: 0.12, height: 0.46 },
+  // アンキロサウルス: GLB の幅 ±0.138（胴）・高さ 0.338（背中）→ 太さ 0.14、線分は ±0.36（トリケラトプスと同じ形）
+  ankylosaurus: { front: 0.36, back: 0.36, radius: 0.14, height: 0.34 },
+  // オルニトミムス: GLB の胴の幅 ±0.06（たたんだ腕を入れて ±0.09）・高さ 0.54（頭のてっぺん）→ 太さ 0.07、線分は ±0.4
+  ornithomimus: { front: 0.4, back: 0.4, radius: 0.07, height: 0.54 },
 };
 
 type View = "third" | "first";

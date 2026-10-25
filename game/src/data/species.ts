@@ -29,7 +29,9 @@ export type SpeciesInfo = {
   group?: Group; // 省くと恐竜
   diet: Diet;
   eraMa: Range; // 何百万年前か（Ma は「100万年前」の単位）
-  habitat: HabitatId;
+  // 化石が見つかる地層（全部）。研究に忠実にするため、見つかった地層はすべて書く（2026-10-25 に1つから変えた）。
+  // 1つ目は「主な地層」で、ゲームの環境（元気の植物）と、経営の発掘場の代表に使う。主な地層には、環境（植物・水）を調べてある地層を選ぶ
+  habitats: HabitatId[];
   lengthM?: Range; // 体長。翼竜は体長の測り方が決まっておらず、ふつう翼幅で大きさを言うので、省いて wingspanM を書く
   wingspanM?: Range; // 翼幅（空を飛ぶ生き物）
   weightT: Range;
@@ -60,7 +62,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     summary: "大きな3本の角と、えりかざりを持つ草食の恐竜。",
     diet: "herbivore",
     eraMa: { min: 66, max: 68, sources: ["nhmTriceratops"] },
-    habitat: "hellCreek",
+    habitats: ["hellCreek"],
     lengthM: { min: 9, max: 9, sources: ["nhmTriceratops"] },
     weightT: { min: 10, max: 10, sources: ["nhmTriceratops"] },
     food: [
@@ -122,7 +124,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     summary: "大きな頭と強いあごを持つ、肉食の恐竜。",
     diet: "carnivore",
     eraMa: { min: 66, max: 68, sources: ["nhmTrex"] },
-    habitat: "hellCreek",
+    habitats: ["hellCreek"],
     // ふつうは約12m。いちばん大きな SUE は 40.5フィート（約12.3m）
     lengthM: { min: 12, max: 12.3, sources: ["nhmTrex", "fieldSue"] },
     // 博物館によって推定がちがう（ロンドン: 5〜7トン、大きいものは8トンより重い。シカゴ: SUE は約9トン）
@@ -210,7 +212,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     diet: "herbivore",
     // ヘル・クリーク層（約6,800万〜6,600万年前）の、白亜紀の最後の時代（マーストリヒチアン）の地層から見つかる
     eraMa: { min: 66, max: 68, sources: ["ullmann2017", "wosikEvans2022", "tholt2025"] },
-    habitat: "hellCreek",
+    habitats: ["hellCreek"],
     // 大人は約 9.8〜10.7m。大きなものは 11〜12m と推定された。ロンドン自然史博物館は、仲間全体（属）で 13m としている
     lengthM: { min: 10, max: 12, sources: ["wosikEvans2022"] },
     // 大人の平均は約5.6トン。大きな骨格では約6.6〜6.9トン
@@ -288,7 +290,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     diet: "herbivore",
     // トゥー・メディスン層の中で、マイアサウラのボーンベッド（約7,860万年前）から、巣の層（約7,790万年前より古い）まで
     eraMa: { min: 77.9, max: 78.6, sources: ["rogers2024"] },
-    habitat: "twoMedicine",
+    habitats: ["twoMedicine"],
     lengthM: { min: 9, max: 9, sources: ["nhmMaiasaura"] },
     // 博物館は 2,500kg。骨の年輪の研究では、3歳で大人の体重の 36%（約1,260kg）なので、大人は約3.5トンの計算になる
     weightT: { min: 2.5, max: 3.5, sources: ["nhmMaiasaura", "woodward2015"] },
@@ -354,7 +356,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     diet: "herbivore",
     // 化石の出る高さは、約7,524万年前の火山灰の層より上で、約7,443万年前の火山灰の層より下
     eraMa: { min: 74.4, max: 75.2, sources: ["rogers2024"] },
-    habitat: "twoMedicine",
+    habitats: ["twoMedicine"],
     // 体長 4.5m・体重 1.3トンは Paul 2010（本のページは見ておらず、Wikipedia の引用。sources.ts のコメント）。博物館は 6m
     lengthM: { min: 4.5, max: 6, sources: ["paul2010", "nhmEiniosaurus"] },
     weightT: { min: 1.3, max: 1.3, sources: ["paul2010"] },
@@ -409,7 +411,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     summary: "背中に大きな板が並び、しっぽの先にトゲを持つ、草食の恐竜。ジュラ紀の恐竜。",
     diet: "herbivore",
     eraMa: { min: 145, max: 152, sources: ["nhmStegosaurus"] },
-    habitat: "morrison",
+    habitats: ["morrison"],
     lengthM: { min: 9, max: 9, sources: ["nhmStegosaurus"] },
     // ほぼ全身の骨格「ソフィー」の体重。ソフィーは大人になりきる前の個体（Maidment ら 2015）なので、大人はもっと重かったはず。
     // 大人の体重を骨格から計算した値は、今回確かめていない
@@ -471,7 +473,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     summary: "ジュラ紀の北アメリカにいた、大きな肉食の恐竜。ふちがギザギザの、短剣のような歯を持つ。",
     diet: "carnivore",
     eraMa: { min: 145, max: 152, sources: ["nhmAllosaurus"] },
-    habitat: "morrison",
+    habitats: ["morrison"],
     lengthM: { min: 9.7, max: 9.7, sources: ["nhmAllosaurus"] },
     weightT: { min: 2.7, max: 2.7, sources: ["nhmAllosaurus"] },
     food: [
@@ -540,7 +542,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     summary: "細くて軽い体の、小さな肉食の恐竜。三畳紀の恐竜。",
     diet: "carnivore",
     eraMa: { min: 201.4, max: 205.7, sources: ["bugosMcDavid2024"] },
-    habitat: "ghostRanch",
+    habitats: ["ghostRanch"],
     lengthM: { min: 2, max: 2, sources: ["nhmCoelophysis"] },
     weightT: { min: 0.027, max: 0.027, sources: ["nhmCoelophysis"] },
     food: [
@@ -600,7 +602,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     summary: "長い首と小さな頭の、草食の恐竜。後ろ足の2本で歩いた。三畳紀の恐竜。",
     diet: "herbivore",
     eraMa: { min: 205.7, max: 227.3, sources: ["schaeffer2024"] },
-    habitat: "trossingen",
+    habitats: ["trossingen"],
     lengthM: { min: 7, max: 7, sources: ["nhmPlateosaurus"] },
     // 博物館のページの値。骨の年輪から、同じ大きさでも育ち方がばらばらだったと分かっている（Sander & Klein 2005）
     weightT: { min: 4, max: 4, sources: ["nhmPlateosaurus"] },
@@ -651,6 +653,188 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     needs: { food: { plants: ["fern", "conifer"] } },
     model: { url: "/models/plateosaurus.glb", clip: "Idle" },
   },
+  // 白亜紀の終わり（マーストリヒチアン期）の2種（2026-10-25。docs/maastrichtian.md）。
+  // 経営のフィールドに放せる種を増やすため。ティラノから「守る」役と「逃げる」役
+  {
+    id: "ankylosaurus",
+    name: {
+      ja: "アンキロサウルス",
+      en: "Ankylosaurus",
+      scientific: "Ankylosaurus magniventris",
+      meaning: { text: "「くっついたトカゲ」という意味。", sources: ["nhmAnkylosaurus"] },
+    },
+    summary: "体を骨のよろいでおおい、しっぽの先に骨のこぶを持つ、草食の恐竜。",
+    diet: "herbivore",
+    eraMa: { min: 66, max: 68, sources: ["nhmAnkylosaurus"] },
+    // 最初に名前が付いた化石はヘル・クリーク層。いちばん状態のよい頭の骨と、しっぽのこぶはスコラード層（Arbour & Mallon 2017）
+    habitats: ["hellCreek", "scollard", "lance", "frenchman", "ferris"],
+    // 頭の骨の大きさから、近い仲間の体の割合で計算した値。いちばん大きな頭の骨の個体は、計算では約10m になるが、
+    // 背骨は近い仲間と大きさが変わらないので「8m までなら考えられる」とした（Arbour & Mallon 2017）
+    lengthM: { min: 6, max: 8, sources: ["arbourMallon2017"] },
+    // 足の骨の太さからの推定。小さい方の骨格で約4.8トン、いちばん大きな頭の骨の個体で約8トン（大きい方は不確か）
+    weightT: { min: 4.8, max: 8, sources: ["arbourMallon2017"] },
+    food: [
+      {
+        text: "植物を食べた。低い体と幅の広いくちばしで、シダや低い木など、地面に近い植物を食べたと考えられている。",
+        sources: ["nhmAnkylosaurus", "arbourMallon2017"],
+      },
+    ],
+    known: [
+      {
+        text: "全身の骨格は、まだ見つかっていない。見つかっているのは、頭の骨・よろいの骨・背骨やしっぽの骨の一部など、数体分だけ。",
+        sources: ["arbourMallon2017", "nhmAnkylosaurus"],
+      },
+      {
+        text: "アメリカのモンタナ州・ワイオミング州と、カナダのアルバータ州・サスカチュワン州の、白亜紀の最後の地層から見つかる。",
+        sources: ["arbourMallon2017"],
+      },
+      {
+        text: "近い仲間より、ずっと大きい。いちばん大きな頭の骨は、目の上の幅が66cm あり、近い仲間のいちばん大きな頭より7割以上大きい。",
+        sources: ["arbourMallon2017"],
+      },
+      {
+        text: "鼻の穴は、鼻先の正面ではなく、横の下向きにあいていた。歯は、あごの大きさに比べてとても小さい。",
+        sources: ["arbourMallon2017"],
+      },
+      {
+        text: "しっぽの先に、骨のこぶがあった。こぶの幅は約45cm で、体の小さい近い仲間のこぶより大きくはなかった。",
+        sources: ["arbourMallon2017"],
+      },
+      {
+        text: "ヘル・クリーク層では、とてもめずらしい。見つかった骨格を数えた調べでは、全体の1%（2体）だった。",
+        sources: ["horner2011"],
+      },
+    ],
+    debated: [
+      {
+        text: "しっぽのこぶを何に使ったか。肉食の恐竜から身を守るためという考えと、仲間どうしの争いに使ったという考えがある。大きなこぶで打つと、相手の骨を折れたという計算がある。近い仲間のズールには、わき腹のトゲが折れて治った跡があり、仲間どうしで打ち合った跡と考えられている。",
+        sources: ["arbour2009", "arbour2022"],
+      },
+      {
+        text: "何を食べたか。歯がとても小さいので、やわらかい実や、ときには小さな虫も食べたかもしれない。鼻の形から、地面を掘って根を食べたという考えもある。今は、どれとも決められない。",
+        sources: ["arbourMallon2017"],
+      },
+      {
+        text: "なぜ化石がめずらしいのか。もともと数が少なかったのか、化石が残りやすい海に近い低地には、あまり来なかったのか、分かっていない。",
+        sources: ["arbourMallon2017"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      {
+        text: "よろいの骨の、全身での並び方。全身の骨格が無いので、近い仲間（エウオプロケファルス・ズールなど）にならって並べて復元されている。後ろ足によろいがあったかも分かっていない。",
+        sources: ["arbourMallon2017"],
+      },
+      { text: "しっぽの長さ。こぶと、その柄の一部しか見つかっていない。", sources: ["arbourMallon2017"] },
+      { text: "どうやって寝ていたか。", sources: [] },
+    ],
+    dinova: [
+      {
+        text: "体の色は想像。よろいの恐竜ボレアロペルタは、背中が濃く、おなかが淡い色だった。体の大きなよろいの恐竜でも、肉食の恐竜から隠れる必要があったと考えられているので、同じように背中を濃く、おなかを淡くした。",
+        sources: ["brown2017"],
+      },
+      {
+        text: "よろいの並び方・しっぽの長さ・体の形は、全身の骨格が無いので、近い仲間をもとにした2017年の復元に合わせた。分かっていない所は想像。",
+        sources: ["arbourMallon2017"],
+      },
+      {
+        text: "肩の大きなトゲは付けていない。昔の絵によくあるが、別のよろいの恐竜（エドモントニア）のトゲを取りちがえたもの。",
+        sources: ["arbourMallon2017"],
+      },
+      {
+        text: "寝るときは、足を体の下に折りたたんで伏せる。寝方は分からないので、近い仲間の鳥やワニに合わせた（トリケラトプスと同じ）。",
+        sources: [],
+      },
+    ],
+    // 低い体と幅の広いくちばしから、地面に近い植物（シダと、花の咲く低い木）を目安にした
+    needs: { food: { plants: ["fern", "flowering"] } },
+    model: { url: "/models/ankylosaurus.glb", clip: "Idle" },
+  },
+  {
+    id: "ornithomimus",
+    name: {
+      ja: "オルニトミムス",
+      en: "Ornithomimus",
+      scientific: "Ornithomimus",
+      meaning: { text: "「鳥に似たもの」という意味。", sources: ["nhmOrnithomimus"] },
+    },
+    summary: "ダチョウに似た、羽毛のある恐竜。歯の無いくちばしと長い足を持つ。",
+    // 何を食べたかは研究が分かれている（debated）。植物を食べたという研究に合わせて、ゲームでは草食にした
+    diet: "herbivore",
+    // 属（オルニトミムス全体）の年代。博物館は約7,400万〜6,600万年前とするが、しっぽまで羽毛の残った化石が出た
+    // ダイナソー・パーク層（約7,650万〜7,480万年前）はそれより古いので、古い方の端はその地層に合わせた
+    eraMa: { min: 66, max: 76.5, sources: ["nhmOrnithomimus", "vanDerReest2016", "currie2010"] },
+    // 主な地層はヘル・クリーク層（環境を調べてあり、白亜紀の終わりのフィールドの地層のため）。羽毛の化石はカナダの2つの地層
+    habitats: ["hellCreek", "horseshoeCanyon", "dinosaurPark", "denver"],
+    lengthM: { min: 3.8, max: 4, sources: ["canEncOrnithomimus", "nhmOrnithomimus"] },
+    weightT: { min: 0.17, max: 0.17, sources: ["canEncOrnithomimus"] },
+    food: [
+      {
+        text: "植物を中心に食べたと考えられている。歯の無いくちばしと、仲間の化石に見つかる胃の中の石（食べた物をすりつぶす）から。",
+        sources: ["barrett2005"],
+      },
+    ],
+    known: [
+      {
+        text: "全身が、短い毛のような羽毛でおおわれていた。カナダのアルバータ州で見つかった、子ども1体と大人2体の化石から分かった。オルニトミムスの仲間で、羽毛の化石が見つかったのは初めてだった。",
+        sources: ["zelenitsky2012"],
+      },
+      {
+        text: "大人だけ、前足に長い羽毛があり、翼のような形になっていた。子どもには無かった。",
+        sources: ["zelenitsky2012"],
+      },
+      {
+        text: "しっぽは、体の羽毛より少し長いふわふわの羽毛でおおわれていた。しっぽの下側と、ももの中ほどから下の足には、羽毛が無かった。",
+        sources: ["vanDerReest2016"],
+      },
+      {
+        text: "ヘル・クリーク層からも見つかる。見つかった骨格を数えた調べでは、全体の5%（9体）だった。",
+        sources: ["horner2011"],
+      },
+      {
+        text: "オルニトミムスという名前の種は2つ。アメリカのコロラド州の白亜紀の最後の地層から見つかったベロックス（足と手の一部だけ）と、カナダのエドモントニクス。",
+        sources: ["claessensLoewen2015"],
+      },
+    ],
+    debated: [
+      {
+        text: "何を食べたか。くちばしと胃の中の石から、植物を食べたという研究がある。博物館は、植物も動物も食べる「雑食」としている。",
+        sources: ["barrett2005", "nhmOrnithomimus"],
+      },
+      {
+        text: "前足の翼のような羽毛を何に使ったか。体が大きすぎて飛べず、大人になってから生えるので、仲間に見せる合図（求愛）や、卵を温めるためだったという考えがある。",
+        sources: ["zelenitsky2012"],
+      },
+      {
+        text: "種の分け方。ベロックスは化石が少なく、本当に別の種かを疑う研究者もいる。エドモントニクスも、いくつかの種が混じっているかもしれない。",
+        sources: ["claessensLoewen2015"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      {
+        text: "ヘル・クリーク層のオルニトミムスに羽毛があったか。羽毛の化石は、カナダの少し古い地層からしか見つかっていない。同じ仲間なので、あったと考えるのが自然（推測）。",
+        sources: ["zelenitsky2012", "vanDerReest2016"],
+      },
+      { text: "どれくらい速く走れたか。", sources: [] },
+      { text: "どうやって寝ていたか。", sources: [] },
+    ],
+    dinova: [
+      { text: "体の色は想像。", sources: [] },
+      {
+        text: "全身を短い羽毛でおおい、前足には大人の翼のような羽毛、しっぽにはふわふわの羽毛を付けた。ももの中ほどから下と、しっぽの下側は羽毛の無い皮ふにした。",
+        sources: ["zelenitsky2012", "vanDerReest2016"],
+      },
+      {
+        text: "ヘル・クリーク層の生き物として入れ、羽毛はカナダの化石に合わせた。",
+        sources: [],
+      },
+      { text: "寝るときは、足の甲を地面につけてしゃがむ（ティラノと同じ）。", sources: [] },
+    ],
+    // 植物を中心に食べたという研究から、低い所の植物を目安にした
+    needs: { food: { plants: ["flowering", "fern"] } },
+    model: { url: "/models/ornithomimus.glb", clip: "Idle" },
+  },
   {
     id: "pteranodon",
     name: {
@@ -669,7 +853,7 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     // サントニアンは 8,570万〜8,360万年前、カンパニアンは 8,360万〜7,220万年前。「後期」「前期」の境目は表に無いので、
     // 期を2つ・3つに分けたおおよその値（約8,500万〜8,000万年前）。アメリカ自然史博物館は「約8,500万年前」
     eraMa: { min: 80, max: 85, sources: ["bennett1994", "amnhPteranodon"] },
-    habitat: "smokyHill",
+    habitats: ["smokyHill"],
     // 大人のオス。博物館は「6m より大きい」、大きいものは約 7.25m（Witton & Habib 2010）
     wingspanM: { min: 6, max: 7.25, sources: ["amnhPteranodon", "wittonHabib2010"] },
     // 重く見積もっても 20〜35kg（Witton & Habib 2010）。93kg という推定もあるが、重すぎると考えられている
@@ -753,4 +937,9 @@ export const ABOUT_RESTORATION: Fact[] = [
 
 export function findSpecies(id: string): SpeciesInfo | undefined {
   return SPECIES_INFO.find((s) => s.id === id);
+}
+
+// 主な地層（habitats の1つ目）。ゲームの環境（元気の植物）は、この地層の研究で決める
+export function mainHabitat(s: SpeciesInfo): HabitatId {
+  return s.habitats[0];
 }

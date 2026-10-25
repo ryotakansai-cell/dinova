@@ -4,7 +4,7 @@
 // 決め方と数字の理由は docs/genki.md
 
 import { HABITATS, PLANT_LABEL, type PlantKind } from "./data/habitats";
-import { SPECIES_INFO } from "./data/species";
+import { SPECIES_INFO, mainHabitat } from "./data/species";
 import { homeRange, type Dino, type SpeciesId } from "./dinos";
 import type { FenceSystem } from "./fences";
 import type { Flora, FloraKind, PlantableKind } from "./flora";
@@ -61,7 +61,7 @@ export function edibleFlora(id: SpeciesId): PlantableKind[] | null {
 
 // すんでいた地層の植物を、まだ調べていないか（図鑑のデータの plants が空）
 function plantsUnknown(id: SpeciesId): boolean {
-  return HABITATS[info(id).habitat].conditions.plants.length === 0;
+  return HABITATS[mainHabitat(info(id))].conditions.plants.length === 0;
 }
 
 export function faceOf(genki: number): string {

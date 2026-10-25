@@ -17,7 +17,7 @@ export type DigTool = "brush" | "pick";
 export type DigCell = { layers: number; bone: boolean; state: "buried" | "found" | "cracked" };
 export type DigResult = { species: SpeciesId; found: number; cracked: number };
 
-// 発掘場。地層ごとに1つ。掘れるのは、その地層から化石が出る種だけ（図鑑の habitat で決まる）。
+// 発掘場。地層ごとに1つ。掘れるのは、その地層から化石が出る種だけ（図鑑の habitats で決まる。種は地層をいくつも持てる）。
 // 1つの発掘場から全部の種が出ると、「ヘル・クリーク層からマイアサウラが出た」のような、本当には無いことが起きるため
 export const DIG_SITES: { habitat: HabitatId; scene: string }[] = [
   { habitat: "hellCreek", scene: "川岸の崖" },
@@ -32,7 +32,7 @@ export const DIG_SITES: { habitat: HabitatId; scene: string }[] = [
 
 // その地層から出る種
 export function siteSpecies(habitat: HabitatId): SpeciesId[] {
-  return SPECIES_IDS.filter((id) => findSpecies(id)?.habitat === habitat);
+  return SPECIES_IDS.filter((id) => findSpecies(id)?.habitats.includes(habitat));
 }
 
 // 発掘で出る種の出やすさ。ねらう種（target）は DIG.targetBoost 倍にする。

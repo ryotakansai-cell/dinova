@@ -41,7 +41,7 @@ function groupTag(s: SpeciesInfo): string {
 
 // 解説で使った出典を、出てきた順に重ならないように集める
 function usedSources(s: SpeciesInfo): SourceId[] {
-  const h = HABITATS[s.habitat];
+  const hs: Habitat[] = s.habitats.map((id) => HABITATS[id]);
   const all: SourceId[] = [
     ...s.name.meaning.sources,
     ...s.eraMa.sources,
@@ -49,7 +49,7 @@ function usedSources(s: SpeciesInfo): SourceId[] {
     ...(s.lengthM?.sources ?? []),
     ...(s.wingspanM?.sources ?? []),
     ...s.weightT.sources,
-    ...h.facts.flatMap((f) => f.sources),
+    ...hs.flatMap((h) => [...h.facts.flatMap((f) => f.sources), ...h.eraMa.sources]),
     ...companionsOf(s.id).flatMap((c) => encounterFacts(s.id, c.id)).flatMap((f) => f.sources),
     ...[s.food, s.known, s.debated, s.unknown, s.dinova].flat().flatMap((f) => f.sources),
   ];
@@ -97,9 +97,22 @@ function periodSections(): string {
   }).join("");
 }
 
+// 地層1つの環境（気温・植物・水の目印と、分かっていること）
+function habitatHtml(h: Habitat): string {
+  const c = h.conditions;
+  const chips = [
+    c.annualMeanTempC ? `<li>年の平均気温 ${c.annualMeanTempC.min}〜${c.annualMeanTempC.max}℃</li>` : "",
+    ...c.plants.map((p) => `<li>${PLANT_LABEL[p]}</li>`),
+    ...c.water.map((w) => `<li>${WATER_LABEL[w]}</li>`),
+  ].join("");
+  return `${chips ? `<ul class="zk-chips">${chips}</ul>` : ""}${factList(h.facts)}`;
+}
+
 // 「同じ時代・同じ場所の仲間」。同じ地層から化石が出る種と、出会っていた証拠を出す
 function companionsHtml(s: SpeciesInfo): string {
-  const h = HABITATS[s.habitat];
+  // 化石が見つかる地層を全部出す（種は地層をいくつも持てる。species.ts の habitats）
+  const hs: Habitat[] = s.habitats.map((id) => HABITATS[id]);
+  const where = hs.map((h) => `${esc(h.name)}（${esc(epochLabel(h.eraMa))}、${esc(era(h.eraMa))}）`).join("・");
   const mates = companionsOf(s.id);
   // 同じ地層でも、年代がはなれていれば「一緒に暮らしていない」に入る（together.ts）。一緒に暮らしていた種は文が undefined になる
   const others = SPECIES_INFO.filter((o) => o.id !== s.id);
@@ -107,8 +120,8 @@ function companionsHtml(s: SpeciesInfo): string {
   return `
     <section class="zk-sec zk-mates">
       <h3>同じ時代・同じ場所の仲間</h3>
-      <p class="zk-note">${esc(h.name)}（${esc(epochLabel(h.eraMa))}、${esc(era(h.eraMa))}）から化石が見つかる生き物。
-        図鑑では、同じ地層の恐竜を「一緒に暮らしていた仲間」としている。ただし、同じ地層でも生きていた時代がはなれている種は入れない。${sourceLinks(h.eraMa.sources)}</p>
+      <p class="zk-note">${where}から化石が見つかる生き物。
+        図鑑では、同じ地層の恐竜を「一緒に暮らしていた仲間」としている。ただし、同じ地層でも生きていた時代がはなれている種は入れない。${sourceLinks([...new Set(hs.flatMap((h) => h.eraMa.sources))])}</p>
       ${
         mates.length
           ? `<ul class="zk-mate-list">${mates
@@ -185,9 +198,10 @@ export function createZukan(): Zukan {
     const s = findSpecies(id);
     if (!s) return showList();
     if (isLocked(s.id)) return showLocked();
-    // 地層ごとに書いてある項目が違う（海の地層には気温が無い）ので、共通の形（Habitat）として読む
-    const h: Habitat = HABITATS[s.habitat];
-    const c = h.conditions;
+    // 地層ごとに書いてある項目が違う（海の地層には気温が無い）ので、共通の形（Habitat）として読む。
+    // 化石が見つかる地層を全部出す（1つ目が主な地層）
+    const hs: Habitat[] = s.habitats.map((id) => HABITATS[id]);
+    const places = [...new Set(hs.map((h) => h.place))];
     back.hidden = false;
     body.innerHTML = `
       <div class="zk-title">
@@ -201,21 +215,20 @@ export function createZukan(): Zukan {
         <dl class="zk-data">
           <dt>名前の意味</dt><dd>${esc(s.name.meaning.text)}${sourceLinks(s.name.meaning.sources)}</dd>
           <dt>時代</dt><dd>${era(s.eraMa)}（${esc(epochLabel(s.eraMa))}）${sourceLinks([...s.eraMa.sources, ICS_SOURCE])}</dd>
-          <dt>すんでいた所</dt><dd>${esc(h.place)}</dd>
+          <dt>すんでいた所</dt><dd>${places.map(esc).join("<br>")}</dd>
+          <dt>見つかった地層</dt><dd>${hs.map((h) => esc(h.name)).join("・")}</dd>
           ${s.lengthM ? `<dt>体長</dt><dd>${range(s.lengthM, "m")}${sourceLinks(s.lengthM.sources)}</dd>` : ""}
           ${s.wingspanM ? `<dt>翼幅</dt><dd>${range(s.wingspanM, "m")}${sourceLinks(s.wingspanM.sources)}</dd>` : ""}
           <dt>体重</dt><dd>${weight(s.weightT)}（推定）${sourceLinks(s.weightT.sources)}</dd>
         </dl>
       </section>
-      <section class="zk-sec">
-        <h3>すんでいた環境（${esc(h.name)}）</h3>
-        <ul class="zk-chips">
-          ${c.annualMeanTempC ? `<li>年の平均気温 ${c.annualMeanTempC.min}〜${c.annualMeanTempC.max}℃</li>` : ""}
-          ${c.plants.map((p) => `<li>${PLANT_LABEL[p]}</li>`).join("")}
-          ${c.water.map((w) => `<li>${WATER_LABEL[w]}</li>`).join("")}
-        </ul>
-        ${factList(h.facts)}
-      </section>
+      ${
+        hs.length === 1
+          ? `<section class="zk-sec"><h3>すんでいた環境（${esc(hs[0].name)}）</h3>${habitatHtml(hs[0])}</section>`
+          : `<section class="zk-sec"><h3>すんでいた環境</h3>
+              <p class="zk-note">化石が ${hs.length} つの地層から見つかる。地層ごとに書く。</p>
+              ${hs.map((h) => `<h4>${esc(h.name)}</h4>${habitatHtml(h)}`).join("")}</section>`
+      }
       ${companionsHtml(s)}
       <section class="zk-sec"><h3>食べ物</h3>${factList(s.food)}</section>
       <section class="zk-sec"><h3>研究で分かっていること</h3>${factList(s.known)}</section>

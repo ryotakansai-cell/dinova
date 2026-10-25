@@ -43,10 +43,9 @@ export function inField(id: string, f: Field = FIELD): boolean {
   return s.eraMa.max > r.min && s.eraMa.min < r.max;
 }
 
-// その生き物がすんでいた地層の名前（どこで見つかったか）
+// その生き物の化石が見つかる地層の名前（どこで見つかったか）。いくつもあるときは「・」でつなぐ
 export function habitatName(id: string): string {
-  const h = info(id)?.habitat;
-  return h ? HABITATS[h].name : "";
+  return (info(id)?.habitats ?? []).map((h) => HABITATS[h].name).join("・");
 }
 
 // その生き物の年代（「約8,500万〜8,000万年前」）

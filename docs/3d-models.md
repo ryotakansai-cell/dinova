@@ -7,7 +7,7 @@
 ## 今の作り方（まとめ）
 
 Gemini（参考画像）→ rembg（背景を消す）→ TRELLIS.2 の公式デモ → Blender（面を減らす・骨入れ・動き）→ Three.js。お金は0円。
-2026-10-22 までに7種（トリケラトプス・ティラノ・エドモントサウルス・マイアサウラ・エイニオサウルス・ステゴサウルス・アロサウルス）と、翼竜のプテラノドンを作った。
+2026-10-25 までに11種（トリケラトプス・ティラノ・エドモントサウルス・マイアサウラ・エイニオサウルス・ステゴサウルス・アロサウルス・コエロフィシス・プラテオサウルス・アンキロサウルス・オルニトミムス）と、翼竜のプテラノドンを作った。
 
 | 段階 | 手順の書いてある所 | つまずきやすい所 |
 | --- | --- | --- |
@@ -16,9 +16,9 @@ Gemini（参考画像）→ rembg（背景を消す）→ TRELLIS.2 の公式デ
 | 3Dにする | `tools/trellis2/README.md` | Hugging Face の無料アカウントでログインする。1日2体ほどで枠が尽きる。seed 0・解像度 1024・面 30万 |
 | 面を減らす | `tools/blender/README.md`・`decimate_glb.py` | 2万面・絵 1024px（WebP）が目安。重なった頂点をまとめてから減らす（スクリプトがやる）。頭が +X に作られたら最後の引数 -90 で回す |
 | 色の明るさ | `tools/glb/texture_brightness.py` | TRELLIS.2 の色は参考画像より暗い。種によっては `--per-channel` で赤・緑・青を別々に合わせる（`docs/two-medicine.md`） |
-| 骨と動き | `tools/blender/README.md`・`rig_quadruped.py`・`rig_biped.py`・`rig_pterosaur.py` | `-- <種>` で種を選ぶ。骨の位置などの数字は `tools/blender/species/`。自動のウェイトが失敗したら種のファイルの `HEAT_SCALE` を上げる |
+| 骨と動き | `tools/blender/README.md`・`rig_quadruped.py`・`rig_biped.py`・`rig_pterosaur.py` | `-- <種>` で種を選ぶ。骨の位置などの数字は `tools/blender/species/`。自動のウェイトが失敗したら種のファイルの `HEAT_SCALE` を上げる。羽毛のかけらなどで倍率を変えても全部失敗するときは `PROXY_VOXEL`（すき間の無い代わりの形で重みを計算して写す。`docs/maastrichtian.md`） |
 
-種ごとの記録（数字・出典・確かめたこと）: `docs/edmontosaurus.md`・`docs/two-medicine.md`・`docs/morrison.md`・`docs/pteranodon.md`。
+種ごとの記録（数字・出典・確かめたこと）: `docs/edmontosaurus.md`・`docs/two-medicine.md`・`docs/morrison.md`・`docs/triassic.md`・`docs/maastrichtian.md`・`docs/pteranodon.md`。
 トリケラトプスとティラノは下の「実験の記録」。
 
 ## 恐竜の色
@@ -250,5 +250,11 @@ Gemini（参考画像）→ rembg（背景を消す）→ TRELLIS.2 の公式デ
      2種とも二足（プラテオサウルスは二足だけで歩いた。Mallison 2010）。首の長い二足は、首の付け根の皮ふが腕の骨に付くので
      `ARM_ABOVE_SHOULDER` で外した。寝るときのかかとの高さは `SLEEP_ANKLE_Z`。ゲームの体長はロンドン自然史博物館の 2m・7m。
      コエロフィシスの参考画像は、まだ歯が少し見える。作り方・数字・出典・確かめたことは **`docs/triassic.md`**
+   - **アンキロサウルスとオルニトミムス（2026-10-25〜26。10・11種目。白亜紀の終わり＝マーストリヒチアン期）**: パーク・図鑑・経営モードに入れた。
+     参考画像は Gemini のログインが要るのでオーナーが作った（Claude は頼み方の文と、研究と照らした選び方を出した）。
+     アンキロサウルスは 2×2 の4つともしっぽが上を向いていたので、1枚にするときに水平に直してもらった。オルニトミムスは腕を足から離してもらった。
+     オルニトミムスは羽毛のかけらが57個の離れた塊になり、自動のウェイトが全部失敗したので、代わりの形で重みを計算して写す方法を足した（`PROXY_VOXEL`）。
+     アンキロサウルスのしっぽの先の半分は曲げない（こぶの柄は固かった）。ゲームの体長は 7m・4m。
+     作り方・数字・出典・確かめたことは **`docs/maastrichtian.md`**
    - Blender（無料の3Dソフト。Python で操作できる）の使い道: Meshy のモデルの面を減らす、柵・建物・岩・木などパークの部品を
      プログラムで作る。生き物をプログラムだけで作るのは苦手なので、恐竜は Meshy のような生成 AI に任せる
