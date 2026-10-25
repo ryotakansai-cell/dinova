@@ -8,7 +8,7 @@ import { SPECIES_INFO } from "./data/species";
 import type { Dino, SpeciesId } from "./dinos";
 import type { FenceSystem } from "./fences";
 import type { Flora, FloraKind, PlantableKind } from "./flora";
-import { cellAt, cellKey } from "./grid";
+import { CELL, cellAt, cellCenter, cellKey } from "./grid";
 
 // 植物1本が、どれだけの食べ物になるか（シダ1本を 1 とする）。植物の大きさ（シダ 約1〜2m・ソテツ 約2〜3m・植えた針葉樹 約8〜14m）から
 // おおまかに決めた。研究の数字ではなく、ゲームの目安
@@ -77,7 +77,19 @@ export function createGenki(fences: FenceSystem, flora: Flora) {
         const c = cellAt(x, z);
         return c ? (fences.regionOf.get(cellKey(c)) ?? -1) : -1;
       };
-      counted = { regions: fences.regions, flora: flora.version, counts: flora.countBy(group, fences.regions.length) };
+      // 数える範囲は、全部の区画を囲む四角（植物はカメラの近くしか作っていないので、区画の所は作ってから数える。flora.ts）
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (const cells of fences.regions) {
+        for (const c of cells) {
+          const p = cellCenter(c);
+          x0 = Math.min(x0, p.x - CELL / 2);
+          z0 = Math.min(z0, p.z - CELL / 2);
+          x1 = Math.max(x1, p.x + CELL / 2);
+          z1 = Math.max(z1, p.z + CELL / 2);
+        }
+      }
+      const area = fences.regions.length ? { x0, z0, x1, z1 } : undefined;
+      counted = { regions: fences.regions, flora: flora.version, counts: flora.countBy(group, fences.regions.length, area) };
     }
     return counted.counts;
   }

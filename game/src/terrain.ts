@@ -1,114 +1,221 @@
+// 地形の見た目（2026-10-25 に作り直した）。高さや色の数式は world/land.ts、ここはそれを描くだけ。
+// 前は地図の広さぶんの1枚の板を作っていたので、地図の外には何も無く、まわりに作り物の景色を置いていた（オーナーの感想「いかにもちゃっちい」）。
+// 今は、カメラのまわりだけを、近くは細かく・遠くは粗い塊（四分木）に分けて、その場で作る。どこまで動いても、同じ数式の同じ大地が続く。
+// 塊の中身（頂点の高さ・色・向き）は Web Worker（terrain-worker.ts）が作る。画面の処理と同じスレッドで作ると、カメラを動かすたびに引っかかるため
+
 import * as THREE from "three";
-import { HALF } from "./grid";
-import { carveWater, initWater, wetnessAt } from "./water";
+import { heightAt } from "./world/land";
+import type { TileRequest, TileResult } from "./terrain-worker";
 
-// 地形の高さ（m）。ゆるい波をいくつか重ねて丘を作る。
-// 外部の部品（ノイズの道具）を使わず数式にしたのは、柵の柱や恐竜の足元の高さを、どこでもすぐ計算できるようにするため
-const WAVES = [
-  // [向き（度）, 波の長さ（m）, 高さ（m）, ずらし]
-  [20, 90, 2.2, 0.3],
-  [110, 70, 1.6, 1.7],
-  [65, 45, 0.9, 4.1],
-  [160, 33, 0.5, 2.6],
-  [-35, 21, 0.25, 5.3],
-] as const;
+// 柵・恐竜・植物の足元は、今までどおり terrain.ts から読む（数式は land.ts にある）
+export { heightAt };
 
-// 真ん中から何 m までを平らにするか。この内側は丘の高さを最大 35% まで下げ、外へ行くほど元の高さに戻す。
-// 前（160m 四方の地図）は地図の半分の幅の 1/1.4 ＝ 約57m だった。最初の区画（真ん中から約40m）のまわりに余裕を持たせて 70m にした
-const FLAT_RADIUS = 70;
+// 四分木のいちばん大きな塊（m）。真ん中から ±8km。霧で真っ白になる距離（main.ts）より十分に遠い
+const ROOT = 16384;
+// いちばん小さな塊（m）。64 に分けるので、頂点の間かくは 1m（前の地形の真ん中と同じ細かさ）
+const MIN = 64;
+// 塊の大きさを、カメラからの距離の 1/2 以下にする（遠いほど大きく粗い塊）。
+// 1/3 にすると、塊が約500個（描画命令も約500回）になったので 1/2 にした
+const Q = 2;
+// 塊を何等分するか。小さな塊は細かく、大きな塊（遠く）は粗く
+const segsFor = (size: number) => (size <= 128 ? 64 : 32);
 
-// 丘だけの高さ（水場をくぼませる前）
-function hillHeightAt(x: number, z: number): number {
-  let h = 0;
-  for (const [deg, len, amp, phase] of WAVES) {
-    const a = (deg * Math.PI) / 180;
-    const d = x * Math.cos(a) + z * Math.sin(a);
-    // sin を2つ掛け合わせると、まっすぐな波のうねではなく、こぶ状の丘になる
-    h += amp * Math.sin((d / len) * Math.PI * 2 + phase) * Math.cos((d / (len * 1.7)) * Math.PI * 2 - phase);
-  }
-  // 地図の真ん中あたり（最初の区画のある所）は少し平らにする。恐竜の体は坂に合わせて傾かないので、急な坂だと足が浮くため。
-  // 平らにする広さは地図の広さの割合ではなく m で決める（地図を広げても、パークを作る真ん中の広さの感じを変えず、外側の森だけを丘にする）
-  const r = Math.hypot(x, z) / FLAT_RADIUS;
-  return h * (0.35 + 0.65 * Math.min(1, r));
-}
-
-// 川の谷の高さや水のマスは、丘の高さから計算するので、丘の数式（上の WAVES）が用意できてから1回だけ準備する
-initWater(hillHeightAt);
-
-// 地形の高さ（m）。丘に、川と池のくぼみを足したもの。柵・恐竜・植物の足元は全部これで決まる
-export function heightAt(x: number, z: number): number {
-  return carveWater(x, z, hillHeightAt(x, z));
-}
-
-// 地面の色。白亜紀には芝生のような草原は無かったので、コケやシダの深い緑に、土の色を混ぜる
-const MOSS = new THREE.Color(0x4f6a2e);
-const FERN = new THREE.Color(0x3d5a24);
-const SOIL = new THREE.Color(0x6e5a3c);
-const DRY = new THREE.Color(0x7d7445);
-// 水辺の泥と、水の底。水際が緑のままだと、水が地面の上に置いた板に見えるため
-const MUD = new THREE.Color(0x4b3f2c);
-const BED = new THREE.Color(0x3a3324);
-
-// 頂点の間かく。真ん中（±FINE m。256m 四方の地図だったときの広さ）は 1m、その外は 2m。
-// 1m ごとのまま 512m 四方にすると 26万頂点になり、作るのに約0.7秒かかった（docs/field.md の「512m 四方の試し」）。
-// 外側だけ粗くして、真ん中の見た目は前と同じにする。縦と横の線の位置を両方の向きで同じにする（升目の表）ので、つなぎ目に隙間はできない
-const FINE = 128;
-function axisCoords(): number[] {
+// 三角形のつなぎ方は、同じ分け方の塊どうしで同じなので使い回す
+const indexCache = new Map<number, THREE.BufferAttribute>();
+function indexFor(segs: number): THREE.BufferAttribute {
+  let idx = indexCache.get(segs);
+  if (idx) return idx;
+  const n = segs + 1;
   const out: number[] = [];
-  for (let v = -HALF; v < HALF; v += v < -FINE || v >= FINE ? 2 : 1) out.push(v);
-  out.push(HALF);
-  return out;
+  for (let j = 0; j < segs; j++) {
+    for (let i = 0; i < segs; i++) {
+      const a = j * n + i;
+      // 上（y の正）から見て表になる向き
+      out.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+    }
+  }
+  // すそ: ふちの頂点と、その下の頂点をつなぐ帯。外からも内からも見えるよう、表と裏の両方の三角形を作る
+  const edge: number[] = [];
+  for (let i = 0; i < segs; i++) edge.push(i);
+  for (let j = 0; j < segs; j++) edge.push(j * n + segs);
+  for (let i = segs; i > 0; i--) edge.push(segs * n + i);
+  for (let j = segs; j > 0; j--) edge.push(j * n);
+  const base = n * n;
+  for (let k = 0; k < edge.length; k++) {
+    const a = edge[k];
+    const b = edge[(k + 1) % edge.length];
+    const sa = base + k;
+    const sb = base + ((k + 1) % edge.length);
+    out.push(a, sa, b, b, sa, sb, a, b, sa, b, sb, sa);
+  }
+  idx = new THREE.BufferAttribute(new Uint32Array(out), 1);
+  indexCache.set(segs, idx);
+  return idx;
 }
 
-export function createTerrain(): THREE.Mesh {
-  const axis = axisCoords();
-  const n = axis.length;
-  const positions = new Float32Array(n * n * 3);
-  for (let j = 0; j < n; j++) {
-    for (let i = 0; i < n; i++) {
-      const k = (j * n + i) * 3;
-      positions[k] = axis[i];
-      positions[k + 2] = axis[j];
+type Tile = { key: string; x0: number; z0: number; size: number; segs: number; mesh: THREE.Mesh | null; pending: boolean; used: number };
+
+export type Terrain = ReturnType<typeof createTerrain>;
+
+export function createTerrain() {
+  const group = new THREE.Group();
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  const tiles = new Map<string, Tile>();
+  const byId = new Map<number, Tile>();
+  let nextId = 1;
+  let shown: Tile[] = [];
+  let desired: Tile[] = [];
+  const lastCam = new THREE.Vector3(Infinity, 0, 0);
+  let frame = 0;
+
+  // Worker は、パソコンの CPU の数に合わせて 1〜3 本
+  const workerCount = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+  const workers: { w: Worker; busy: number }[] = [];
+  for (let k = 0; k < workerCount; k++) {
+    const w = new Worker(new URL("./terrain-worker.ts", import.meta.url), { type: "module" });
+    const slot = { w, busy: 0 };
+    w.onmessage = (e: MessageEvent<TileResult>) => {
+      slot.busy--;
+      receive(e.data);
+      pump();
+    };
+    workers.push(slot);
+  }
+  // まだ作っていない塊の順番待ち（近い＝小さい塊から）
+  let queue: Tile[] = [];
+  function pump() {
+    for (const slot of workers) {
+      // 1本の Worker に2つまで渡しておく（受け渡しの待ち時間を埋めるため）
+      while (slot.busy < 2 && queue.length) {
+        const t = queue.shift()!;
+        if (t.mesh || !t.pending) continue;
+        const req: TileRequest = { id: nextId, x0: t.x0, z0: t.z0, size: t.size, segs: t.segs };
+        byId.set(nextId++, t);
+        slot.w.postMessage(req);
+        slot.busy++;
+      }
     }
   }
-  // 三角形の向きは、上（y の正）から見て表になるようにする（下から見た面は描かない）
-  const index = new Uint32Array((n - 1) * (n - 1) * 6);
-  let q = 0;
-  for (let j = 0; j < n - 1; j++) {
-    for (let i = 0; i < n - 1; i++) {
-      const a = j * n + i;
-      const b = a + 1;
-      const c = a + n;
-      const d = c + 1;
-      index.set([a, c, b, b, c, d], q);
-      q += 6;
+  function receive(r: TileResult) {
+    const t = byId.get(r.id);
+    byId.delete(r.id);
+    if (!t) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(r.positions, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(r.normals, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(r.colors, 3));
+    geo.setIndex(indexFor(t.segs));
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.receiveShadow = true;
+    mesh.visible = false;
+    mesh.matrixAutoUpdate = false; // 動かさないので、毎フレーム行列を計算し直さない
+    group.add(mesh);
+    t.mesh = mesh;
+    t.pending = false;
+    trySwap();
+  }
+
+  // 欲しい塊が全部そろったら、見せる塊を入れかえる（そろう前に入れかえると、作っていない所が穴になるため）
+  function trySwap() {
+    if (!desired.length || desired.some((t) => !t.mesh)) return;
+    for (const t of shown) t.mesh!.visible = false;
+    for (const t of desired) t.mesh!.visible = true;
+    shown = desired;
+    evict();
+  }
+
+  // 使っていない塊が多くなったら、古いものから捨てる（GPU のメモリを使いすぎないように）
+  function evict() {
+    if (tiles.size < 700) return;
+    const keep = new Set([...shown, ...desired]);
+    const old = [...tiles.values()].filter((t) => !keep.has(t) && !t.pending).sort((a, b) => a.used - b.used);
+    for (const t of old.slice(0, tiles.size - 500)) {
+      if (t.mesh) {
+        group.remove(t.mesh);
+        t.mesh.geometry.dispose();
+      }
+      tiles.delete(t.key);
     }
   }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geo.setIndex(new THREE.BufferAttribute(index, 1));
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-  const c = new THREE.Color();
-  for (let k = 0; k < pos.count; k++) {
-    const x = pos.getX(k);
-    const z = pos.getZ(k);
-    const y = heightAt(x, z);
-    pos.setY(k, y);
-    // 色むら: 細かい波で、コケ・シダ・土・乾いた所を混ぜる（一色だと人工的に見えるため）
-    const n1 = Math.sin(x * 0.21 + z * 0.13) * Math.cos(z * 0.17 - x * 0.07);
-    const n2 = Math.sin(x * 0.05 - z * 0.06 + 1.3);
-    c.copy(MOSS).lerp(FERN, 0.5 + 0.5 * n1);
-    if (n2 > 0.45) c.lerp(SOIL, (n2 - 0.45) * 1.2);
-    if (y > 2.2) c.lerp(DRY, Math.min(0.5, (y - 2.2) * 0.4)); // 丘の上は少し乾いた色
-    const wet = wetnessAt(x, z);
-    if (wet > 0) c.lerp(MUD, wet * 0.85);
-    if (wet >= 1) c.lerp(BED, 0.6);
-    c.toArray(colors, k * 3);
+
+  // カメラの位置から、欲しい塊の一覧を作る（四分木を、カメラに近い塊ほど細かく分ける）
+  function plan(cam: THREE.Vector3): Tile[] {
+    const out: Tile[] = [];
+    // 地面の高さはだいたい 0〜80m（西の山地）。カメラが高いほど、どの塊も遠くなる
+    const dy = Math.max(0, cam.y - 20);
+    const visit = (x0: number, z0: number, size: number) => {
+      const dx = Math.max(x0 - cam.x, 0, cam.x - (x0 + size));
+      const dz = Math.max(z0 - cam.z, 0, cam.z - (z0 + size));
+      const d = Math.hypot(dx, dy, dz);
+      if (size > MIN && size > d / Q) {
+        const h = size / 2;
+        visit(x0, z0, h);
+        visit(x0 + h, z0, h);
+        visit(x0, z0 + h, h);
+        visit(x0 + h, z0 + h, h);
+        return;
+      }
+      const key = `${size}:${x0}:${z0}`;
+      let t = tiles.get(key);
+      if (!t) {
+        t = { key, x0, z0, size, segs: segsFor(size), mesh: null, pending: false, used: 0 };
+        tiles.set(key, t);
+      }
+      t.used = frame;
+      out.push(t);
+    };
+    visit(-ROOT / 2, -ROOT / 2, ROOT);
+    return out;
   }
-  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
-  mesh.receiveShadow = true;
-  return mesh;
+
+  return {
+    group,
+    // 毎フレーム呼ぶ。カメラが 12m 以上動いたときだけ、欲しい塊を考え直す
+    update(camera: THREE.Camera) {
+      frame++;
+      if (camera.position.distanceToSquared(lastCam) < 144) return;
+      lastCam.copy(camera.position);
+      desired = plan(camera.position);
+      const missing = desired.filter((t) => !t.mesh);
+      for (const t of missing) t.pending = true;
+      queue = missing.sort((a, b) => a.size - b.size);
+      pump();
+      trySwap();
+    },
+    // 最初の塊がそろったか（そろう前は地面が無く、水面だけが見えてしまうので、main.ts が水面を隠す）
+    get ready(): boolean {
+      return shown.length > 0;
+    },
+    // 見せている塊の数・作りかけの数（確かめる用）
+    stats() {
+      return { shown: shown.length, desired: desired.length, cached: tiles.size, queued: queue.length, workers: workerCount };
+    },
+    // マウスの光線が地面に当たる所。塊の形ではなく数式の高さで探す（塊は遠いほど粗く、見えていない作りかけの塊もあるため）
+    pick(ray: THREE.Ray, maxDist = 3000): THREE.Vector3 | null {
+      const p = new THREE.Vector3();
+      let t = 0;
+      let prev = 0;
+      for (let k = 0; k < 400 && t < maxDist; k++) {
+        ray.at(t, p);
+        const gap = p.y - heightAt(p.x, p.z);
+        if (gap < 0) {
+          // 通り過ぎたので、前の点との間を半分ずつ詰める
+          let lo = prev;
+          let hi = t;
+          for (let b = 0; b < 20; b++) {
+            const mid = (lo + hi) / 2;
+            ray.at(mid, p);
+            if (p.y - heightAt(p.x, p.z) < 0) hi = mid;
+            else lo = mid;
+          }
+          return ray.at(hi, p);
+        }
+        prev = t;
+        // 地面からの高さの半分ずつ進む（急な坂でも、地面を飛び越さないように）。近いときは 0.25m ずつ
+        t += Math.max(0.25, gap * 0.5);
+      }
+      return null;
+    },
+  };
 }

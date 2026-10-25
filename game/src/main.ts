@@ -20,7 +20,6 @@ import { createDaytime } from "./daytime";
 import { createCraft, type Craft } from "./craft/craft";
 import { createClock } from "./clock";
 import { createWalk } from "./walk";
-import { createScenery } from "./scenery";
 
 // --- 描画の準備
 // 画面の細かさ（setPixelRatio）は、下で作る画質の自動調整（quality.ts）が決める
@@ -33,22 +32,22 @@ document.getElementById("app")!.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9c4d8);
-// 遠くをかすませて、遠くの山（scenery.ts）が空に溶けるようにする。
-// 2026-10-24 に地図を 512m 四方にし、まわりに景色を置いたので、霧で地図の端を隠さなくてよくなった。
-// かすみ始めは、いちばん引いたとき（560m）でも地図の真ん中がかすまない所、真っ白になるのは景色の端（1600m）の少し外
-// （前の 256m 四方の地図のときは 260〜600m。地図の端の外に何も無いのを、霧で隠していた）
-scene.fog = new THREE.Fog(0xa9c4d8, 450, 2000);
+// 遠くをかすませて、地平線が空に溶けるようにする。
+// 2026-10-25 に、地形をカメラのまわりにどこまでも作るようにしたので、霧は端を隠すためではなく、遠くの空気のかすみ。
+// 平原がずっと遠くまで見えると気持ちがよいので、かすみ始めは遠め（600m）、真っ白になるのは 3.8km 先
+// （前は 256m 四方の地図で 260〜600m、512m 四方とまわりの景色で 450〜2000m。地図の端の外に何も無いのを、霧で隠していた）
+scene.fog = new THREE.Fog(0xa9c4d8, 600, 3800);
 
 // パークを斜め上から見下ろすカメラ
-// 描く距離の上限は、霧で真っ白になる距離（2000m）より遠く
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 2500);
+// 描く距離の上限は、霧で真っ白になる距離（3800m）より遠く
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 4500);
 camera.position.set(0, 70, 80);
 const controls = new MapControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.screenSpacePanning = false; // 左ドラッグで地面に沿って動く（上下には動かない）
 controls.maxPolarAngle = 1.3; // 地面より下に回り込まないように
 controls.minDistance = 12;
-controls.maxDistance = 560; // 地図全体（512m 四方）を見渡せるまで引ける。256m 四方のときは 330、160m 四方のときは 240
+controls.maxDistance = 800; // 遊べる範囲（1km 四方）の大部分を見渡せるまで引ける。512m 四方のときは 560、256m 四方のときは 330
 
 // 光と空の色は、時間帯（daytime.ts）が決める。ここで入れる値は、時間帯を作る前の昼の見た目
 const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x4a5a2a, 1.1);
@@ -72,14 +71,13 @@ function shadowDistance(): number {
 sun.shadow.bias = -0.0005;
 scene.add(sun);
 
-// 丘のある地形。マス目の線は普段は出さず、柵を置く・壊すときだけマウスの周りに出す（下の cursorGrid）
-const ground = createTerrain();
-scene.add(ground);
-// 川と池の水面（地形のくぼみは terrain.ts の heightAt に入っている）
+// 地形。カメラのまわりに、近くは細かく・遠くは粗い塊で、どこまでも作る（terrain.ts）。
+// マス目の線は普段は出さず、柵を置く・壊すときだけマウスの周りに出す（下の cursorGrid）
+const terrain = createTerrain();
+scene.add(terrain.group);
+// 水面（地形のくぼみは world/land.ts の heightAt に入っている。水面は1枚の板で、カメラについて動く）
 const water = createWater();
 scene.add(water.mesh);
-// 地図のまわりの、見るだけの景色（遠くの山と森）
-scene.add(createScenery());
 
 // --- 柵と恐竜
 const fences = new FenceSystem();
@@ -175,15 +173,17 @@ function addFreeRects() {
 }
 addFreeRects();
 fences.updateRegions();
+// 最初の区画の中と、そのまわり1マス以内（柵のそば）には、木・ソテツ・岩を生やさない。
+// 植物はカメラが近づいたときにその場で作るので、作るときの柵ではなく、ここで覚えた最初の区画で決める
+// （経営か自由に作るかや、遊んでいる間の柵で、生える場所が変わらないように）
+const noTrees = new Set<string>();
+for (const key of fences.regionOf.keys()) {
+  const [i, j] = key.split(",").map(Number);
+  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) noTrees.add(cellKey({ i: i + di, j: j + dj }));
+}
 const flora = createFlora((x, z) => {
-  // 区画の中か、そのまわり1マス以内（柵のそば）なら置かない
-  for (let di = -1; di <= 1; di++) {
-    for (let dj = -1; dj <= 1; dj++) {
-      const c = cellAt(x + di * CELL, z + dj * CELL);
-      if (c && fences.regionOf.has(cellKey(c))) return true;
-    }
-  }
-  return false;
+  const c = cellAt(x, z);
+  return !!c && noTrees.has(cellKey(c));
 });
 scene.add(flora.group);
 // 柵の1区間のまわりの植物と岩を取り除く（柵が岩や木を突き抜けて見えないように）
@@ -312,8 +312,8 @@ const raycaster = new THREE.Raycaster();
 function groundPoint(e: PointerEvent): THREE.Vector3 | null {
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  // 丘があるので、平らな面ではなく地形の形そのものにマウスの光線を当てる
-  return raycaster.intersectObject(ground, false)[0]?.point ?? null;
+  // 丘があるので、平らな面ではなく地形の高さの数式にマウスの光線を当てる（見えている地形の塊は、遠いほど粗いため）
+  return terrain.pick(raycaster.ray);
 }
 
 // 柵を置く・壊すときだけ、マウスのまわりに地形に沿ったマス目を出す（普段はマス目を見せず、自然な地面に見せるため）
@@ -719,8 +719,11 @@ renderer.setAnimationLoop(() => {
   genkiView!.syncFaces(dinos, !walk.active);
   const sky = { flora, version: fences.version };
   for (const f of flyers) f.update(dt, sky);
+  terrain.update(camera);
   flora.update(camera);
-  water.update(clock.elapsedTime);
+  water.update(clock.elapsedTime, camera);
+  // 読み込んだ直後、地形の塊がまだ届いていない間は、水面を隠す（地面が無い所に水面だけが広がって見えたため）
+  water.mesh.visible = terrain.ready;
   daytime.update();
   // 太陽とカメラを動かしたあとで、影の範囲を合わせる
   fitShadowToView(sun, camera, HALF, SHADOW_MIN_Y, SHADOW_MAX_Y, shadowDistance());
@@ -735,4 +738,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk, quality, genki, genkiView } });
+Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk, quality, genki, genkiView, terrain, water } });

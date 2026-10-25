@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { HALF } from "./grid";
 import { heightAt } from "./terrain";
-import { isWaterAt } from "./water";
+import { WATER_Y, WET, forestAt, landAt } from "./world/land";
 
 // 白亜紀の終わり（ティラノのいた北アメリカ西部、ヘル・クリーク層）の植物にならう。
 // 花粉と葉の化石から、針葉樹の森に、シダや花の咲く植物が下草として生えていたと分かっている。芝生のような草原は無かった。
@@ -644,9 +643,6 @@ export type FloraKind = "conifer" | "cycad" | "rock" | "fern";
 export type PlantableKind = Exclude<FloraKind, "rock">;
 export type PlantedPlant = { kind: PlantableKind; x: number; z: number };
 
-// 植えられる数（1種類あたり）。InstancedMesh は作るときに入れ物の大きさを決めるので、最初の本数にこの分を足しておく
-const PLANT_CAP = 600;
-
 type Kind = {
   id: FloraKind;
   near: THREE.BufferGeometry;
@@ -655,7 +651,10 @@ type Kind = {
   key: string; // シェーダーを使い回すための材質の名前
   lodDistance: number; // カメラからこれより遠いと、簡単な形にする（m）
   band: number; // 近い形と遠い形を混ぜて入れ替える幅（m）。lodDistance の前後 band/2 ずつ
-  count: number;
+  perHectare: number; // 1ha（100m 四方）あたりの本数のめやす（density が 1 の所）
+  // その場所の生えやすさ（0〜maxDensity）。森の濃さ（land.ts の forestAt）などから決める。無ければどこでも 1
+  density?: (x: number, z: number, forest: number) => number;
+  maxDensity?: number;
   scale: [number, number]; // 大きさの幅（m）
   width?: [number, number]; // 高さに対する横幅の倍率（針葉樹だけ。細いメタセコイア〜広がるヌマスギ）
   reach: number; // 柵を置いたときに片付ける広さ（大きさに対する倍率。根元から枝や葉の届く所まで）
@@ -669,43 +668,167 @@ type Kind = {
   // 植えたときの大きさの幅（m）。無ければ scale と同じ。針葉樹は若い木として植える（大きな木をいきなり植えると、パークが隠れるため）
   plantScale?: [number, number];
   // これより遠いと描かない（m）。distance の前後 band/2 ずつで、点の模様で少しずつ消す。
-  // 地図を 512m 四方にしたときに足した（小さなシダや岩は、遠くでは数画素にしかならないのに、本数が多くて重いため）。無ければ消さない
-  cull?: { distance: number; band: number };
+  // 小さなシダや岩は、遠くでは数画素にしかならないのに、本数が多くて重いため。針葉樹は、この先を1枚の絵（FarTrees）が引き継ぐ
+  cull: { distance: number; band: number };
 };
 
-// 植物を並べ直す塊の大きさ（m）と、地図の1辺の塊の数
-const TILE = 16;
-const TILES = Math.ceil((2 * HALF) / TILE);
+// --- 植物は、地面を 64m 四方の塊（チャンク）に分けて、カメラの近くの塊だけをその場で作る（2026-10-25）。
+// 前は地図の広さぶんを最初に全部作っていたが、どこまでも続く世界では全部は作れないため。
+// 塊の中の植物は、塊の場所から決まる乱数で作るので、作り直しても同じ森になる
+const CHUNK = 64;
+const chunkKey = (cx: number, cz: number) => (cx + 32768) * 65536 + (cz + 32768);
+// 1本ずつ乱数を9個ずつ使う（位置2・生えるか1・大きさ1・横幅1・向き1・色3）。生えなかった所でも同じ数だけ使うので、
+// 生える・生えないの決まりを変えても、ほかの植物の位置が変わらない
+const RANDS_PER_PLANT = 9;
+// 遠くの針葉樹の絵（FarTrees）を描く距離（m）。ここまでは針葉樹の位置を作っておく
+const FAR_TREES_END = 2400;
+// 近くの植物を写し直すのは、カメラがこれだけ動いたとき（m）。写すたびに行列を GPU へ送り直すので（1回 約3MB）、
+// 4m ごとだとカメラを動かしている間のフレームが 7ms 前後に重くなった（2026-10-25、手元の PC）
+const REFILL = 8;
+// 遠くの針葉樹の絵を写し直すのは、カメラがこれだけ動いたとき（m）。約10万本あり、4m ごとに写すと1回 5〜12ms かかったため
+const FAR_REFILL = 64;
 
-// 1種類の植物。近い形と遠い形の2つのインスタンス描画を持ち、1本ずつの位置と行列は自分で覚えておく
-// （柵で消したり、近い・遠いを入れ替えたりするため）
-class Layer {
-  readonly near: THREE.InstancedMesh;
-  readonly far: THREE.InstancedMesh;
-  readonly x: Float32Array;
-  readonly y: Float32Array;
-  readonly z: Float32Array;
-  readonly reach: Float32Array;
-  readonly matrices: Float32Array;
-  readonly colors: Float32Array;
-  // 1本ずつ、植えたものか（1）、最初から生えていたものか（0）。植えたものだけを保存し、遊び方を切り替えたときに片づけるため
-  readonly planted: Uint8Array;
-  readonly kind: Kind;
-  readonly cap: number;
+// 遠くの木の絵に渡す、1本あたりの数（位置 x・y・z、横幅、高さ）
+const FAR_STRIDE = 5;
+
+// 1つの塊の、1種類の植物
+class Patch {
+  x: Float32Array;
+  y: Float32Array;
+  z: Float32Array;
+  reach: Float32Array;
+  // 植えたものか（1）、最初から生えていたものか（0）。植えたものだけを保存し、遊び方を切り替えたときに片づけるため
+  planted: Uint8Array;
+  matrices: Float32Array;
+  colors: Float32Array;
   n = 0;
-  constructor(kind: Kind) {
-    this.kind = kind;
-    const cap = kind.count + (kind.id === "rock" ? 0 : PLANT_CAP);
-    this.cap = cap;
-    this.near = this.mesh(kind.near, cap, "near");
-    this.far = this.mesh(kind.far, cap, "far");
+  minY = Infinity;
+  maxY = -Infinity;
+  // 遠くの木の絵（FarTrees）に渡す、1本 5個（位置・横幅・高さ）の配列。植物が増えた・減ったら作り直す
+  private far: Float32Array | null = null;
+  constructor(cap: number) {
     this.x = new Float32Array(cap);
     this.y = new Float32Array(cap);
     this.z = new Float32Array(cap);
     this.reach = new Float32Array(cap);
+    this.planted = new Uint8Array(cap);
     this.matrices = new Float32Array(cap * 16);
     this.colors = new Float32Array(cap * 3);
-    this.planted = new Uint8Array(cap);
+  }
+  private grow() {
+    const cap = Math.max(8, this.x.length * 2);
+    const copy = <T extends Float32Array | Uint8Array>(a: T, per: number): T => {
+      const b = new (a.constructor as new (n: number) => T)(cap * per);
+      b.set(a);
+      return b;
+    };
+    this.x = copy(this.x, 1);
+    this.y = copy(this.y, 1);
+    this.z = copy(this.z, 1);
+    this.reach = copy(this.reach, 1);
+    this.planted = copy(this.planted, 1);
+    this.matrices = copy(this.matrices, 16);
+    this.colors = copy(this.colors, 3);
+  }
+  push(x: number, y: number, z: number, reach: number, matrix: THREE.Matrix4, color: THREE.Color, planted: boolean) {
+    if (this.n >= this.x.length) this.grow();
+    const k = this.n++;
+    this.x[k] = x;
+    this.y[k] = y;
+    this.z[k] = z;
+    this.reach[k] = reach;
+    this.planted[k] = planted ? 1 : 0;
+    matrix.toArray(this.matrices, k * 16);
+    color.toArray(this.colors, k * 3);
+    this.far = null;
+    this.minY = Math.min(this.minY, y);
+    this.maxY = Math.max(this.maxY, y);
+  }
+  // k 番目を消す。最後の1本を空いた所へ移すので、ずらす手間が無い（並び順は関係ないため）
+  removeAt(k: number) {
+    const last = --this.n;
+    this.x[k] = this.x[last];
+    this.y[k] = this.y[last];
+    this.z[k] = this.z[last];
+    this.reach[k] = this.reach[last];
+    this.planted[k] = this.planted[last];
+    this.matrices.copyWithin(k * 16, last * 16, last * 16 + 16);
+    this.colors.copyWithin(k * 3, last * 3, last * 3 + 3);
+    this.far = null;
+  }
+  farData(): Float32Array {
+    if (!this.far) {
+      const f = new Float32Array(this.n * FAR_STRIDE);
+      const m = this.matrices;
+      for (let k = 0; k < this.n; k++) {
+        const o = k * 16;
+        // 行列の4列目が位置、1列目と2列目の長さが横幅と高さ（Y 軸まわりの回転と拡大だけの行列）
+        f.set([m[o + 12], m[o + 13], m[o + 14], Math.hypot(m[o], m[o + 1], m[o + 2]), Math.hypot(m[o + 4], m[o + 5], m[o + 6])], k * FAR_STRIDE);
+      }
+      this.far = f;
+    }
+    return this.far;
+  }
+}
+
+type Chunk = { cx: number; cz: number; patches: (Patch | undefined)[] };
+
+// 1本を置く（最初に生やすときと、植えるときに使う）
+const tmpM = new THREE.Matrix4();
+const tmpQ = new THREE.Quaternion();
+const tmpS = new THREE.Vector3();
+const tmpP = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+const tmpTint = new THREE.Color();
+// r は乱数5つ（大きさ・横幅・向き・色3）
+// ground は根元の地面の高さ（もう計算してあれば渡す。地形の高さの計算は1回 約2µs で、植物を作る時間の大部分のため）
+function placeOne(patch: Patch, kind: Kind, x: number, z: number, scale: [number, number], r: number[], planted: boolean, ground = heightAt(x, z)) {
+  const size = scale[0] + r[0] * (scale[1] - scale[0]);
+  const w = kind.width ? size * (kind.width[0] + r[1] * (kind.width[1] - kind.width[0])) : size;
+  const y = ground - 0.1;
+  tmpP.set(x, y, z);
+  tmpQ.setFromAxisAngle(UP, r[2] * Math.PI * 2);
+  tmpS.set(w, size, w);
+  tmpM.compose(tmpP, tmpQ, tmpS);
+  // 1本ずつ色を少し変えて、同じ形が並んでいる感じを減らす
+  // （絵の色に掛け合わせる値なので、白に近い色で明るさと赤み・青みをわずかに揺らす）
+  const b = 0.8 + r[3] * 0.4;
+  tmpTint.setRGB(b * (0.95 + r[4] * 0.1), b, b * (0.9 + r[5] * 0.1));
+  patch.push(x, y, z, kind.reach * w, tmpM, tmpTint, planted);
+}
+// 枝や葉の届く広さ（大きさの乱数と横幅の乱数から）。植える前に、柵にかかるかを調べるため
+function reachOf(kind: Kind, scale: [number, number], r0: number, r1: number): number {
+  const size = scale[0] + r0 * (scale[1] - scale[0]);
+  const w = kind.width ? size * (kind.width[0] + r1 * (kind.width[1] - kind.width[0])) : size;
+  return kind.reach * w;
+}
+
+// 点 (px, pz) から線分 (ax, az)-(bx, bz) までの水平の距離
+export function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const len2 = dx * dx + dz * dz;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0;
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+}
+
+// 片づける線分（柵の1区間や発掘場のまわり）。margin は、枝や葉の先から線分までの距離
+type Clear = { ax: number; az: number; bx: number; bz: number; margin: number };
+
+// 1種類の植物の描画。近い形と遠い形の2つのインスタンス描画を持つ。中身はカメラが動いたときに、近くの塊から写す
+class Layer {
+  near: THREE.InstancedMesh;
+  far: THREE.InstancedMesh;
+  private cap = 0;
+  readonly kind: Kind;
+  private group: THREE.Group;
+  constructor(kind: Kind, group: THREE.Group) {
+    this.kind = kind;
+    this.group = group;
+    this.near = this.mesh(kind.near, 1024, "near");
+    this.far = this.mesh(kind.far, 1024, "far");
+    this.cap = 1024;
+    group.add(this.near, this.far);
   }
   private mesh(geo: THREE.BufferGeometry, cap: number, role: "near" | "far") {
     const { lodDistance: lod, band, key, cull } = this.kind;
@@ -718,178 +841,271 @@ class Layer {
     m.castShadow = this.kind.shadow;
     m.receiveShadow = true;
     m.count = 0;
+    m.frustumCulled = false; // 中身を入れ替えるたびに範囲を計算し直すより、いつも描く方が軽い（カメラのまわりの植物だけなので）
     return m;
   }
-  push(x: number, y: number, z: number, reach: number, matrix: THREE.Matrix4, color: THREE.Color, planted = false) {
-    const k = this.n++;
-    this.planted[k] = planted ? 1 : 0;
-    this.x[k] = x;
-    this.y[k] = y;
-    this.z[k] = z;
-    this.reach[k] = reach;
-    matrix.toArray(this.matrices, k * 16);
-    color.toArray(this.colors, k * 3);
-    this.ordered = false;
-  }
-  // k 番目を消す。最後の1本を空いた所へ移すので、ずらす手間が無い（並び順は関係ないため）
-  removeAt(k: number) {
-    const last = --this.n;
-    this.x[k] = this.x[last];
-    this.y[k] = this.y[last];
-    this.z[k] = this.z[last];
-    this.reach[k] = this.reach[last];
-    this.planted[k] = this.planted[last];
-    this.matrices.copyWithin(k * 16, last * 16, last * 16 + 16);
-    this.colors.copyWithin(k * 3, last * 3, last * 3 + 3);
-    this.ordered = false;
-  }
-
-  // --- 塊（TILE m 四方）ごとの並べ替え。
-  // 前は、カメラが 4m 動くたびに1本ずつ距離を測って写していた。地図を 512m 四方にすると約3万本になり、
-  // 1回に約10ms かかって画面が一瞬止まった（docs/field.md の「512m 四方の試し」）。
-  // 1本ずつの並びを塊ごとにまとめておけば、距離は塊ごとに1回測るだけで、塊の分をまとめて写せる
-  private ordered = false;
-  private tileStart = new Int32Array(TILES * TILES + 1);
-  private tileMinY = new Float32Array(TILES * TILES);
-  private tileMaxY = new Float32Array(TILES * TILES);
-  // 植物が増えた・減ったときだけ、塊の順に並べ直す（数え上げの並べ替え。本数に比例する時間で済む）
-  private reorder() {
-    const n = this.n;
-    const tileOf = new Int32Array(n);
-    const counts = new Int32Array(TILES * TILES + 1);
-    for (let k = 0; k < n; k++) {
-      const tx = Math.min(TILES - 1, Math.max(0, Math.floor((this.x[k] + HALF) / TILE)));
-      const tz = Math.min(TILES - 1, Math.max(0, Math.floor((this.z[k] + HALF) / TILE)));
-      tileOf[k] = tz * TILES + tx;
-      counts[tileOf[k] + 1]++;
+  // 入れ物が足りなければ、2倍の大きさで作り直す（InstancedMesh は作るときに大きさを決めるため）
+  private ensure(n: number) {
+    if (n <= this.cap) return;
+    let cap = this.cap;
+    while (cap < n) cap *= 2;
+    for (const role of ["near", "far"] as const) {
+      const old = this[role];
+      this.group.remove(old);
+      old.dispose();
+      this[role] = this.mesh(role === "near" ? this.kind.near : this.kind.far, cap, role);
+      this.group.add(this[role]);
     }
-    for (let t = 0; t < TILES * TILES; t++) counts[t + 1] += counts[t];
-    this.tileStart.set(counts);
-    const next = counts.slice(0, TILES * TILES);
-    const x = this.x.slice(0, n), y = this.y.slice(0, n), z = this.z.slice(0, n);
-    const reach = this.reach.slice(0, n), planted = this.planted.slice(0, n);
-    const matrices = this.matrices.slice(0, n * 16), colors = this.colors.slice(0, n * 3);
-    this.tileMinY.fill(Infinity);
-    this.tileMaxY.fill(-Infinity);
-    for (let k = 0; k < n; k++) {
-      const t = tileOf[k];
-      const j = next[t]++;
-      this.x[j] = x[k];
-      this.y[j] = y[k];
-      this.z[j] = z[k];
-      this.reach[j] = reach[k];
-      this.planted[j] = planted[k];
-      this.matrices.set(matrices.subarray(k * 16, k * 16 + 16), j * 16);
-      this.colors.set(colors.subarray(k * 3, k * 3 + 3), j * 3);
-      this.tileMinY[t] = Math.min(this.tileMinY[t], y[k]);
-      // 高さは根元の位置。木のてっぺんまでは数えないが、距離の差は数 m なので、下の slack の中に入る
-      this.tileMaxY[t] = Math.max(this.tileMaxY[t], y[k]);
-    }
-    this.ordered = true;
+    this.cap = cap;
   }
-
   // カメラからの距離で、近い形と遠い形に振り分け直す。
-  // 入れ替えの幅（band）の中にいる植物は両方に入れる。振り分け直すのはカメラが 4m 動いたときだけなので、
-  // その間に距離が 4m 変わっても幅からはみ出さないよう、少し広めに両方へ入れておく（どちらを描くかはシェーダーが決める）。
+  // 入れ替えの幅（band）の中にいる植物は両方に入れる。振り分け直すのはカメラが REFILL m 動いたときだけなので、
+  // その間に距離が変わっても幅からはみ出さないよう、少し広めに両方へ入れておく（どちらを描くかはシェーダーが決める）。
   // 塊の中で一番近い所が近い形の範囲に入れば、塊ごと近い形に入れる（塊の奥の植物は、シェーダーが遠い形にする）
-  sort(cam: THREE.Vector3) {
-    if (!this.ordered) this.reorder();
-    const slack = this.kind.band / 2 + 4.5;
+  fill(cam: THREE.Vector3, patches: { patch: Patch; x0: number; z0: number }[]) {
+    const slack = this.kind.band / 2 + REFILL + 0.5;
     const nearMax = this.kind.lodDistance + slack;
     const farMin = Math.max(0, this.kind.lodDistance - slack);
-    // これより遠い塊は、どちらの形でも描かない（シェーダーで消し終わる距離のさらに外）
-    const cullMax = this.kind.cull ? this.kind.cull.distance + this.kind.cull.band / 2 + 4.5 : Infinity;
-    const nm = this.near.instanceMatrix.array as Float32Array;
-    const fm = this.far.instanceMatrix.array as Float32Array;
-    const nc = this.near.instanceColor!.array as Float32Array;
-    const fc = this.far.instanceColor!.array as Float32Array;
+    const cullMax = this.kind.cull.distance + this.kind.cull.band / 2 + REFILL + 0.5;
+    const near: Patch[] = [];
+    const far: Patch[] = [];
     let a = 0;
     let b = 0;
-    for (let t = 0; t < TILES * TILES; t++) {
-      const s = this.tileStart[t];
-      const e = this.tileStart[t + 1];
-      if (s === e) continue;
-      const x0 = (t % TILES) * TILE - HALF;
-      const z0 = Math.floor(t / TILES) * TILE - HALF;
-      const dx = Math.max(x0 - cam.x, 0, cam.x - x0 - TILE);
-      const dz = Math.max(z0 - cam.z, 0, cam.z - z0 - TILE);
-      const dy = Math.max(this.tileMinY[t] - cam.y, 0, cam.y - this.tileMaxY[t]);
+    for (const { patch: p, x0, z0 } of patches) {
+      if (!p.n) continue;
+      const dx = Math.max(x0 - cam.x, 0, cam.x - x0 - CHUNK);
+      const dz = Math.max(z0 - cam.z, 0, cam.z - z0 - CHUNK);
+      const dy = Math.max(p.minY - cam.y, 0, cam.y - p.maxY);
       const dMin = Math.hypot(dx, dy, dz);
-      const dMax = Math.hypot(
-        Math.max(Math.abs(cam.x - x0), Math.abs(cam.x - x0 - TILE)),
-        Math.max(Math.abs(cam.y - this.tileMinY[t]), Math.abs(cam.y - this.tileMaxY[t])),
-        Math.max(Math.abs(cam.z - z0), Math.abs(cam.z - z0 - TILE)),
-      );
       if (dMin > cullMax) continue;
-      const len = e - s;
+      const dMax = Math.hypot(
+        Math.max(Math.abs(cam.x - x0), Math.abs(cam.x - x0 - CHUNK)),
+        Math.max(Math.abs(cam.y - p.minY), Math.abs(cam.y - p.maxY)),
+        Math.max(Math.abs(cam.z - z0), Math.abs(cam.z - z0 - CHUNK)),
+      );
       if (dMin < nearMax) {
-        nm.set(this.matrices.subarray(s * 16, e * 16), a * 16);
-        nc.set(this.colors.subarray(s * 3, e * 3), a * 3);
-        a += len;
+        near.push(p);
+        a += p.n;
       }
       if (dMax > farMin) {
-        fm.set(this.matrices.subarray(s * 16, e * 16), b * 16);
-        fc.set(this.colors.subarray(s * 3, e * 3), b * 3);
-        b += len;
+        far.push(p);
+        b += p.n;
       }
     }
-    for (const [mesh, count] of [[this.near, a], [this.far, b]] as const) {
-      mesh.count = count;
-      mesh.visible = count > 0;
+    this.ensure(Math.max(a, b));
+    for (const [mesh, list] of [[this.near, near], [this.far, far]] as const) {
+      const mm = mesh.instanceMatrix.array as Float32Array;
+      const cc = mesh.instanceColor!.array as Float32Array;
+      let k = 0;
+      for (const p of list) {
+        mm.set(p.matrices.subarray(0, p.n * 16), k * 16);
+        cc.set(p.colors.subarray(0, p.n * 3), k * 3);
+        k += p.n;
+      }
+      mesh.count = k;
+      mesh.visible = k > 0;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.needsUpdate = true;
-      mesh.boundingSphere = null; // 画面の外の判定に使う範囲を、入れ替えた後の中身で計算し直させる
     }
   }
 }
 
-// 点 (px, pz) から線分 (ax, az)-(bx, bz) までの水平の距離
-export function distToSegment(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
-  const dx = bx - ax;
-  const dz = bz - az;
-  const len2 = dx * dx + dz * dz;
-  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / len2)) : 0;
-  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
+// --- 遠くの針葉樹（2026-10-25）。近くの針葉樹が消える距離（cull）から先を、1枚の絵（いつもカメラの方を向く板）で描く。
+// 1本 2三角形なので、何万本でも軽い。位置と大きさは近くの針葉樹と同じ（同じ塊の乱数で作る）ので、入れかわっても森の形が変わらない
+// 絵は 128×128 の1枚。左半分（64×128）が横から見た木、右上（64×64）が真上から見た木
+function farTreeTexture(): THREE.Texture {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d")!;
+  // 幹
+  ctx.fillStyle = "#4a3222";
+  ctx.fillRect(29, 96, 6, 32);
+  // 枝の段（下ほど広い）。左を明るく、右を暗くして、丸みのある木に見せる
+  for (let s = 0; s < 6; s++) {
+    const top = 4 + s * 17;
+    const half = 8 + s * 4.6;
+    const g = ctx.createLinearGradient(32 - half, 0, 32 + half, 0);
+    g.addColorStop(0, "#4f6e35");
+    g.addColorStop(0.55, "#33502a");
+    g.addColorStop(1, "#22381c");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(32, top);
+    ctx.lineTo(32 + half, top + 26);
+    ctx.lineTo(32 - half, top + 26);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // 真上から見た木: 枝先がぎざぎざの丸。真ん中（てっぺん）を明るく
+  const g = ctx.createRadialGradient(96, 32, 2, 96, 32, 30);
+  g.addColorStop(0, "#4f6e35");
+  g.addColorStop(1, "#22381c");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  for (let k = 0; k <= 24; k++) {
+    const a = (k / 24) * Math.PI * 2;
+    const r = k % 2 ? 22 : 30;
+    ctx.lineTo(96 + Math.cos(a) * r, 32 + Math.sin(a) * r);
+  }
+  ctx.closePath();
+  ctx.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
-// 1本を置く（最初に生やすときと、植えるときに使う）
-const tmpM = new THREE.Matrix4();
-const tmpQ = new THREE.Quaternion();
-const tmpS = new THREE.Vector3();
-const tmpP = new THREE.Vector3();
-const UP = new THREE.Vector3(0, 1, 0);
-const tmpTint = new THREE.Color();
-function placeOne(layer: Layer, x: number, z: number, scale: [number, number], rand: () => number, planted: boolean) {
-  const kind = layer.kind;
-  const size = scale[0] + rand() * (scale[1] - scale[0]);
-  const w = kind.width ? size * (kind.width[0] + rand() * (kind.width[1] - kind.width[0])) : size;
-  const y = heightAt(x, z) - 0.1;
-  tmpP.set(x, y, z);
-  tmpQ.setFromAxisAngle(UP, rand() * Math.PI * 2);
-  tmpS.set(w, size, w);
-  tmpM.compose(tmpP, tmpQ, tmpS);
-  // 1本ずつ色を少し変えて、同じ形が並んでいる感じを減らす
-  // （絵の色に掛け合わせる値なので、白に近い色で明るさと赤み・青みをわずかに揺らす）
-  const b = 0.8 + rand() * 0.4;
-  tmpTint.setRGB(b * (0.95 + rand() * 0.1), b, b * (0.9 + rand() * 0.1));
-  layer.push(x, y, z, kind.reach * w, tmpM, tmpTint, planted);
+class FarTrees {
+  mesh: THREE.Mesh;
+  private cap = 4096;
+  private geo: THREE.BufferGeometry;
+  private data = new Float32Array(this.cap * FAR_STRIDE);
+  private mat: THREE.Material;
+  private group: THREE.Group;
+  private start: number;
+  constructor(group: THREE.Group, start: number, band: number) {
+    this.group = group;
+    this.start = start;
+    // 板は2枚。カメラの方を向く縦の板（横から見た木）と、木の高さの 6割の所に寝かせた横の板（真上から見た木）。
+    // 縦の板だけだと、真上から見下ろしたときに板を真横から見ることになり、森が消えた。横から見ると横の板は見えないので、両方置いてよい。
+    // 縦の板の幅は、木の横幅（行列の x の倍率）の 0.55 倍（枝の段の広がりがそのくらい）。根元を原点に
+    const geo = new THREE.BufferGeometry();
+    const h = 0.275;
+    const c = 0.27;
+    geo.setAttribute("position", new THREE.Float32BufferAttribute([
+      -h, 0, 0, h, 0, 0, -h, 1, 0, h, 1, 0,
+      -c, 0.62, -c, c, 0.62, -c, -c, 0.62, c, c, 0.62, c,
+    ], 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 0.5, 0, 0, 1, 0.5, 1, 0.5, 1, 1, 1, 0.5, 0.5, 1, 0.5], 2));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+    geo.setAttribute("aTop", new THREE.Float32BufferAttribute([0, 0, 0, 0, 1, 1, 1, 1], 1));
+    geo.setIndex([0, 1, 2, 2, 1, 3, 4, 6, 5, 5, 6, 7]);
+    this.geo = geo;
+    const mat = new THREE.MeshLambertMaterial({ map: farTreeTexture(), alphaTest: 0.5, side: THREE.DoubleSide });
+    const fadeStart = start - band / 2;
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uFadeStart = { value: fadeStart };
+      shader.uniforms.uFadeBand = { value: band };
+      shader.uniforms.uEnd = { value: FAR_TREES_END - 400 };
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute float aTop;\nattribute vec3 aTreePos;\nattribute vec2 aTreeSize;\nvarying float vFarIn;\nvarying float vFarOut;\nuniform float uFadeStart;\nuniform float uFadeBand;\nuniform float uEnd;")
+        // 光の向きは、上向きの面として受ける（板の向きで明るさが変わらないように。空と日の光の色は時間帯で変わる）
+        .replace("#include <defaultnormal_vertex>", "vec3 transformedNormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);")
+        .replace(
+          "#include <project_vertex>",
+          `vec3 treeBase = aTreePos;
+          float treeW = aTreeSize.x;
+          float treeH = aTreeSize.y;
+          vec3 toCam = cameraPosition - treeBase;
+          vec3 right = normalize(vec3(toCam.z, 0.0, -toCam.x));
+          vec3 wp = aTop > 0.5
+            ? treeBase + vec3(transformed.x * treeW, transformed.y * treeH, transformed.z * treeW)
+            : treeBase + right * transformed.x * treeW + vec3(0.0, transformed.y * treeH, 0.0);
+          float camDist = length(toCam);
+          vFarIn = clamp((camDist - uFadeStart) / uFadeBand, 0.0, 1.0);
+          vFarOut = clamp((camDist - uEnd) / 400.0, 0.0, 1.0);
+          vec4 mvPosition = viewMatrix * vec4(wp, 1.0);
+          gl_Position = projectionMatrix * mvPosition;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          `#include <common>
+          varying float vFarIn;
+          varying float vFarOut;
+          float farDither(vec2 p) {
+            const float m[16] = float[16](0., 8., 2., 10., 12., 4., 14., 6., 3., 11., 1., 9., 15., 7., 13., 5.);
+            ivec2 i = ivec2(mod(p, 4.0));
+            return (m[i.x + i.y * 4] + 0.5) / 16.0;
+          }`,
+        )
+        .replace(
+          "#include <clipping_planes_fragment>",
+          // 近くの針葉樹が消えていくのと同じ距離で、点の模様で少しずつ現れる。いちばん遠くでは、また少しずつ消える
+          `#include <clipping_planes_fragment>
+          if (vFarIn <= farDither(gl_FragCoord.xy) || vFarOut > farDither(gl_FragCoord.xy)) discard;`,
+        );
+    };
+    this.mat = mat;
+    this.mesh = this.make(this.cap);
+  }
+  // 板の形（2枚の板）を、木の本数ぶん描く。木ごとの位置と大きさは、5個ずつ並べた1本の配列から読む
+  private make(cap: number) {
+    const geo = new THREE.InstancedBufferGeometry();
+    for (const name of ["position", "uv", "normal", "aTop"]) geo.setAttribute(name, this.geo.getAttribute(name));
+    geo.setIndex(this.geo.getIndex());
+    this.data = new Float32Array(cap * FAR_STRIDE);
+    const buf = new THREE.InstancedInterleavedBuffer(this.data, FAR_STRIDE);
+    buf.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute("aTreePos", new THREE.InterleavedBufferAttribute(buf, 3, 0));
+    geo.setAttribute("aTreeSize", new THREE.InterleavedBufferAttribute(buf, 2, 3));
+    geo.instanceCount = 0;
+    const m = new THREE.Mesh(geo, this.mat);
+    m.frustumCulled = false;
+    this.group.add(m);
+    return m;
+  }
+  get count(): number {
+    return (this.mesh.geometry as THREE.InstancedBufferGeometry).instanceCount;
+  }
+  fill(cam: THREE.Vector3, patches: { patch: Patch; x0: number; z0: number }[]) {
+    const list: Patch[] = [];
+    let n = 0;
+    for (const { patch: p, x0, z0 } of patches) {
+      if (!p.n) continue;
+      const dx = Math.max(x0 - cam.x, 0, cam.x - x0 - CHUNK);
+      const dz = Math.max(z0 - cam.z, 0, cam.z - z0 - CHUNK);
+      const far = Math.hypot(Math.abs(cam.x - x0) + CHUNK, Math.abs(cam.z - z0) + CHUNK);
+      // 写し直すのはカメラが FAR_REFILL m 動いたときだけなので、そのぶん内側の塊も入れておく（どちらを描くかはシェーダーが距離で決める）
+      if (far < this.start - 60 - FAR_REFILL || Math.hypot(dx, dz) > FAR_TREES_END) continue;
+      list.push(p);
+      n += p.n;
+    }
+    if (n > this.cap) {
+      while (this.cap < n) this.cap *= 2;
+      this.group.remove(this.mesh);
+      this.mesh.geometry.dispose();
+      this.mesh = this.make(this.cap);
+    }
+    let k = 0;
+    for (const p of list) {
+      this.data.set(p.farData(), k * FAR_STRIDE);
+      k += p.n;
+    }
+    const geo = this.mesh.geometry as THREE.InstancedBufferGeometry;
+    geo.instanceCount = k;
+    const buf = (geo.getAttribute("aTreePos") as THREE.InterleavedBufferAttribute).data;
+    // 送るのは使っている所だけ（入れ物は大きめに作ってあるため）
+    buf.clearUpdateRanges();
+    buf.addUpdateRange(0, k * FAR_STRIDE);
+    buf.needsUpdate = true;
+  }
 }
 
 export class Flora {
   readonly group = new THREE.Group();
-  private layers: Layer[] = [];
+  private kinds: Kind[];
+  private layers: Layer[];
+  private farTrees: FarTrees;
+  private chunks = new Map<number, Chunk>();
+  // 塊ごとの、片づける線分（線分のまわりの塊に入れておく。あとで作る塊にも当てはめるため）
+  private clears = new Map<number, Clear[]>();
   private lastCam = new THREE.Vector3(Infinity, 0, 0);
   private dirty = true;
+  // まだ作っていない塊があれば true（次のフレームで続きを作る）
+  private behind = false;
+  // 遠くの針葉樹の塊に、まだ作っていないものがあれば true
+  private behindFar = false;
+  private lastFarCam = new THREE.Vector3(Infinity, 0, 0);
 
+  private blocked: (x: number, z: number) => boolean;
   constructor(blocked: (x: number, z: number) => boolean) {
-    const rand = seeded(20261018);
+    this.blocked = blocked;
     const atlas = createAtlas();
     const leaf = () => foliageMaterial(atlas);
     const stone = () => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-    // 本数は 1ha（100m 四方）あたりの数で決め、地図の面積を掛ける（地図を広げても、森やシダの混み具合が変わらないように）。
-    // 160m 四方の地図のときの本数（針葉樹 260・ソテツ 280・岩 140・シダ 2,600）を、その面積 2.56ha で割った値にした
-    const perHectare = (n: number) => Math.round((n * (2 * HALF) ** 2) / 10000);
-    const kinds: Kind[] = [
+    // 本数のめやすは、160m 四方の地図のときの本数（針葉樹 260・ソテツ 280・岩 140・シダ 2,600）を、その面積 2.56ha で割った値
+    this.kinds = [
       {
         id: "conifer",
         near: coniferGeometry(11, 5, 6),
@@ -898,10 +1114,15 @@ export class Flora {
         key: "leaf",
         lodDistance: 110,
         band: 20,
-        count: perHectare(100),
+        // 森の濃い所では、前の森の 1.6倍。開けた所（シダの原）にはほとんど生えない
+        perHectare: 100,
+        density: (_x, _z, forest) => 1.6 * forest,
+        maxDensity: 1.6,
         scale: [12, 24],
         width: [0.8, 1.25],
         reach: 0.25, // いちばん下の枝の先（垂れて柵の高さまで下がる）
+        // 420m より先は、遠くの針葉樹の絵（FarTrees）が引き継ぐ（520m にすると、1フレームの三角形が約250万になった）
+        cull: { distance: 420, band: 80 },
         shadow: true,
         avoidFences: true,
         forest: true,
@@ -915,9 +1136,12 @@ export class Flora {
         far: cycadGeometry(7, 1, 5),
         material: leaf,
         key: "leaf",
-        lodDistance: 130, // 遠い形は真上から見ると幹の黒い点が目立ったので、パーク全体を見る距離までは近い形にする（280本だけなので軽い）
+        lodDistance: 130, // 遠い形は真上から見ると幹の黒い点が目立ったので、パーク全体を見る距離までは近い形にする
         band: 20,
-        count: perHectare(110),
+        // 森のふちや開けた所に多く、森の奥には少ない
+        perHectare: 110,
+        density: (_x, _z, forest) => 0.5 + 0.9 * (1 - forest),
+        maxDensity: 1.4,
         scale: [1.6, 3],
         cull: { distance: 300, band: 50 },
         reach: 0.9, // 葉の先まで
@@ -934,7 +1158,7 @@ export class Flora {
         key: "stone",
         lodDistance: 60,
         band: 12,
-        count: perHectare(55),
+        perHectare: 55,
         scale: [0.6, 2.2],
         cull: { distance: 260, band: 40 },
         reach: 1.2, // こぶの出っ張りまで
@@ -951,68 +1175,123 @@ export class Flora {
         key: "leaf",
         lodDistance: 55,
         band: 12,
-        count: perHectare(1000),
+        perHectare: 1000,
         scale: [0.8, 1.8],
-        // 200m 先のシダ（高さ 1〜2m）は、フル HD で十数画素。地面の色に溶けて目立たないので描かない
+        // 200m 先のシダ（高さ 1〜2m）は、フル HD で 10画素前後。地面の色に溶けて目立たないので描かない
         cull: { distance: 200, band: 40 },
         reach: 0.6,
         shadow: false,
         avoidFences: false,
       },
     ];
-    for (const kind of kinds) {
-      const layer = new Layer(kind);
-      for (let tries = 0; layer.n < kind.count && tries < kind.count * 20; tries++) {
-        const x = (rand() * 2 - 1) * (HALF - 2);
-        const z = (rand() * 2 - 1) * (HALF - 2);
-        // 水の中には、どの種類も置かない（シダは柵のそばにも生やすので、下の blocked を呼ばない。そのため水の判定はここでする）
-        if (isWaterAt(x, z)) continue;
-        if (kind.avoidFences && blocked(x, z)) continue;
-        if (kind.forest) {
-          // 地図の真ん中（パークを作る所）は開けた土地にして、背の高い木はまわりの森に集める。
-          // 木が区画のそばにあると、斜め上から見たときにパークが隠れてしまったため。
-          // 木は群れて生えるほうが自然なので、森になりやすい所（大きな波が高い所）に多く置く
-          // 開けた土地は真ん中から OPEN_RADIUS m まで（地図の広さの割合ではなく m で決め、広げた分は森になる）
-          const r = (Math.hypot(x, z) / OPEN_RADIUS) * 0.55;
-          if (r < 0.55 && rand() > r * r) continue;
-          if (Math.sin(x * 0.045 + 1) * Math.cos(z * 0.05 - 0.5) < 0.05 && rand() < 0.8) continue;
-        }
-        placeOne(layer, x, z, kind.scale, rand, false);
-      }
-      this.layers.push(layer);
-      this.group.add(layer.near, layer.far);
-    }
+    this.layers = this.kinds.map((k) => new Layer(k, this.group));
+    const conifer = this.kinds[0];
+    this.farTrees = new FarTrees(this.group, conifer.cull.distance, conifer.cull.band);
   }
 
   // 中身が変わるたびに1つ増える番号。区画の中の植物の数え直し（genki.ts）を、変わったときだけにするため
   version = 0;
 
-  // (x, z) に1本植える。入れ物がいっぱいなら false。
-  // 大きさ・向き・色は位置から決める（保存は種類と位置だけにして、読み込み直しても同じ見た目にするため）
-  // ok を渡すと、枝や葉の届く広さ（reach、m）が決まったところで呼び、false なら植えない（柵の近くに植えないため）
-  plant(kind: PlantableKind, x: number, z: number, ok?: (reach: number) => boolean): boolean {
-    const layer = this.layers.find((l) => l.kind.id === kind)!;
-    if (layer.n >= layer.cap) return false;
-    const seed = (Math.round(x * 100) * 73856093) ^ (Math.round(z * 100) * 19349663);
-    const scale = layer.kind.plantScale ?? layer.kind.scale;
-    if (ok) {
-      // placeOne と同じ順番で乱数を引いて、横幅だけ先に出す
-      const r = seeded(seed);
-      const size = scale[0] + r() * (scale[1] - scale[0]);
-      const w = layer.kind.width ? size * (layer.kind.width[0] + r() * (layer.kind.width[1] - layer.kind.width[0])) : size;
-      if (!ok(layer.kind.reach * w)) return false;
+  private changed() {
+    this.dirty = true;
+    this.version++;
+  }
+
+  private chunk(cx: number, cz: number): Chunk {
+    const key = chunkKey(cx, cz);
+    let c = this.chunks.get(key);
+    if (!c) {
+      c = { cx, cz, patches: [] };
+      this.chunks.set(key, c);
     }
-    placeOne(layer, x, z, scale, seeded(seed), true);
+    return c;
+  }
+
+  // 塊の1種類の植物を作る（まだなら）。塊の場所と種類から決まる乱数で作るので、いつ作っても同じ
+  private patch(c: Chunk, k: number): Patch {
+    const have = c.patches[k];
+    if (have) return have;
+    const kind = this.kinds[k];
+    const max = kind.maxDensity ?? 1;
+    const tries = Math.round((kind.perHectare * max * CHUNK * CHUNK) / 10000);
+    const p = new Patch(Math.max(4, Math.round(tries * 0.7)));
+    const rand = seeded((Math.imul(c.cx, 73856093) ^ Math.imul(c.cz, 19349663) ^ Math.imul(k + 1, 83492791)) | 0);
+    const x0 = c.cx * CHUNK;
+    const z0 = c.cz * CHUNK;
+    const clears = this.clears.get(chunkKey(c.cx, c.cz));
+    const r = new Array<number>(RANDS_PER_PLANT);
+    for (let t = 0; t < tries; t++) {
+      for (let i = 0; i < RANDS_PER_PLANT; i++) r[i] = rand();
+      const x = x0 + r[0] * CHUNK;
+      const z = z0 + r[1] * CHUNK;
+      if (kind.avoidFences && this.blocked(x, z)) continue;
+      if (kind.forest) {
+        // 地図の真ん中（パークを作る所）は開けた土地にして、背の高い木はまわりの森に集める。
+        // 木が区画のそばにあると、斜め上から見たときにパークが隠れてしまったため
+        const rr = (Math.hypot(x, z) / OPEN_RADIUS) * 0.55;
+        if (rr < 0.55 && r[2] > rr * rr) continue;
+      }
+      // 森の濃さで生えない所は、地形の高さを計算する前に外す。水辺では森が最大 0.5 濃くなる（水辺かは高さの計算でしか分からない）ので、
+      // 濃くなる前と後の、生えやすい方で比べる（針葉樹は森が濃いほど、ソテツは薄いほど生える）
+      if (kind.density) {
+        const f = forestAt(x, z);
+        if (r[2] * max > Math.max(kind.density(x, z, f), kind.density(x, z, Math.min(1, f + 0.5)))) continue;
+      }
+      const land = landAt(x, z);
+      // 水の中には、どの種類も置かない
+      if (land.h < WATER_Y - WET) continue;
+      if (kind.density && r[2] * max > kind.density(x, z, forestAt(x, z, land.edge))) continue;
+      if (clears) {
+        const reach = reachOf(kind, kind.scale, r[3], r[4]);
+        if (clears.some((s) => distToSegment(x, z, s.ax, s.az, s.bx, s.bz) < s.margin + reach)) continue;
+      }
+      placeOne(p, kind, x, z, kind.scale, r.slice(3), false, land.h);
+    }
+    c.patches[k] = p;
+    this.version++;
+    return p;
+  }
+
+  // (x0, z0)-(x1, z1) にかかる塊を、kinds の種類だけ作ってから返す
+  private patchesIn(x0: number, z0: number, x1: number, z1: number, kinds: number[]): { patch: Patch; k: number }[] {
+    const out: { patch: Patch; k: number }[] = [];
+    for (let cx = Math.floor(x0 / CHUNK); cx <= Math.floor(x1 / CHUNK); cx++) {
+      for (let cz = Math.floor(z0 / CHUNK); cz <= Math.floor(z1 / CHUNK); cz++) {
+        const c = this.chunk(cx, cz);
+        for (const k of kinds) out.push({ patch: this.patch(c, k), k });
+      }
+    }
+    return out;
+  }
+
+  private kindIndex(kind: FloraKind): number {
+    return this.kinds.findIndex((k) => k.id === kind);
+  }
+
+  // (x, z) に1本植える。ok を渡すと、枝や葉の届く広さ（reach、m）が決まったところで呼び、false なら植えない（柵の近くに植えないため）。
+  // 大きさ・向き・色は位置から決める（保存は種類と位置だけにして、読み込み直しても同じ見た目にするため）
+  plant(kind: PlantableKind, x: number, z: number, ok?: (reach: number) => boolean): boolean {
+    const k = this.kindIndex(kind);
+    const def = this.kinds[k];
+    const rand = seeded((Math.round(x * 100) * 73856093) ^ (Math.round(z * 100) * 19349663));
+    const r = [rand(), rand(), rand(), rand(), rand(), rand()];
+    const scale = def.plantScale ?? def.scale;
+    if (ok && !ok(reachOf(def, scale, r[0], r[1]))) return false;
+    const c = this.chunk(Math.floor(x / CHUNK), Math.floor(z / CHUNK));
+    placeOne(this.patch(c, k), def, x, z, scale, r, true);
     this.changed();
     return true;
   }
 
   // 植えたものを全部取り除く（遊び方を切り替えて、パークを片づけるとき）
   removePlanted() {
-    for (const layer of this.layers) {
-      for (let k = 0; k < layer.n; ) {
-        if (layer.planted[k]) layer.removeAt(k);
-        else k++;
+    for (const c of this.chunks.values()) {
+      for (const p of c.patches) {
+        if (!p) continue;
+        for (let k = 0; k < p.n; ) {
+          if (p.planted[k]) p.removeAt(k);
+          else k++;
+        }
       }
     }
     this.changed();
@@ -1021,43 +1300,56 @@ export class Flora {
   // 植えたものの一覧（保存用）
   plantedList(): PlantedPlant[] {
     const out: PlantedPlant[] = [];
-    for (const layer of this.layers) {
-      const kind = layer.kind.id;
-      if (kind === "rock") continue;
-      for (let k = 0; k < layer.n; k++) {
-        if (layer.planted[k]) out.push({ kind, x: layer.x[k], z: layer.z[k] });
-      }
+    for (const c of this.chunks.values()) {
+      c.patches.forEach((p, k) => {
+        const kind = this.kinds[k].id;
+        if (!p || kind === "rock") return;
+        for (let i = 0; i < p.n; i++) if (p.planted[i]) out.push({ kind, x: p.x[i], z: p.z[i] });
+      });
     }
     return out;
   }
 
-  // 植物と岩を1本ずつ数える。group(x, z) が返す番号（区画の番号など）ごとに、種類ごとの数を足す。-1 は数えない
-  countBy(group: (x: number, z: number) => number, groups: number): Record<FloraKind, number>[] {
+  // 植物と岩を1本ずつ数える。group(x, z) が返す番号（区画の番号など）ごとに、種類ごとの数を足す。-1 は数えない。
+  // area は数える範囲（区画をすべて囲む四角）。その範囲の塊は、まだ作っていなければ作ってから数える
+  countBy(group: (x: number, z: number) => number, groups: number, area?: { x0: number; z0: number; x1: number; z1: number }): Record<FloraKind, number>[] {
     const out = Array.from({ length: groups }, () => ({ conifer: 0, cycad: 0, rock: 0, fern: 0 }));
-    for (const layer of this.layers) {
-      for (let k = 0; k < layer.n; k++) {
-        const g = group(layer.x[k], layer.z[k]);
-        if (g >= 0) out[g][layer.kind.id]++;
+    if (!area || !groups) return out;
+    for (const { patch: p, k } of this.patchesIn(area.x0, area.z0, area.x1, area.z1, [0, 1, 2, 3])) {
+      const id = this.kinds[k].id;
+      for (let i = 0; i < p.n; i++) {
+        const g = group(p.x[i], p.z[i]);
+        if (g >= 0) out[g][id]++;
       }
     }
     return out;
   }
 
-  private changed() {
-    this.dirty = true;
-    this.version++;
-  }
-
-  // 線分（柵の1区間）から margin（m）以内に枝や葉がかかる植物と岩を取り除く。消した数を返す
+  // 線分（柵の1区間）から margin（m）以内に枝や葉がかかる植物と岩を取り除く。消した数を返す。
+  // 線分は覚えておき、まだ作っていない塊を作るときにも当てはめる
   clearAlongSegment(ax: number, az: number, bx: number, bz: number, margin = 1.5): number {
+    const s: Clear = { ax, az, bx, bz, margin };
+    // 枝の届く広さは、いちばん大きな針葉樹でも約 7.5m（高さ 24m × 横幅 1.25 × 0.25）
+    const pad = margin + 8;
     let removed = 0;
-    for (const layer of this.layers) {
-      for (let k = 0; k < layer.n; ) {
-        if (distToSegment(layer.x[k], layer.z[k], ax, az, bx, bz) < margin + layer.reach[k]) {
-          layer.removeAt(k); // 最後の1本が k に来るので、k は進めずにもう一度調べる
-          removed++;
-        } else {
-          k++;
+    for (let cx = Math.floor((Math.min(ax, bx) - pad) / CHUNK); cx <= Math.floor((Math.max(ax, bx) + pad) / CHUNK); cx++) {
+      for (let cz = Math.floor((Math.min(az, bz) - pad) / CHUNK); cz <= Math.floor((Math.max(az, bz) + pad) / CHUNK); cz++) {
+        const key = chunkKey(cx, cz);
+        const list = this.clears.get(key);
+        if (list) list.push(s);
+        else this.clears.set(key, [s]);
+        const c = this.chunks.get(key);
+        if (!c) continue;
+        for (const p of c.patches) {
+          if (!p) continue;
+          for (let k = 0; k < p.n; ) {
+            if (distToSegment(p.x[k], p.z[k], ax, az, bx, bz) < margin + p.reach[k]) {
+              p.removeAt(k); // 最後の1本が k に来るので、k は進めずにもう一度調べる
+              removed++;
+            } else {
+              k++;
+            }
+          }
         }
       }
     }
@@ -1065,34 +1357,91 @@ export class Flora {
     return removed;
   }
 
-  // 毎フレーム呼ぶ。カメラが 4m 以上動いたときだけ、近い形・遠い形を振り分け直す
-  // （毎フレームやると、止まっていても植物の行列を GPU に送り直すことになるため）
+  // 毎フレーム呼ぶ。カメラが REFILL m 以上動いたとき（か、作りかけの塊が残っているとき）だけ、近くの塊を作って描く中身を写し直す
+  // （毎フレームやると、止まっていても植物の行列を GPU に送り直すことになるため）。
+  // 遠くの針葉樹の絵（約10万本）は、カメラが FAR_REFILL m 動いたときだけ写し直す
   update(camera: THREE.Camera) {
     lodCamera.value.copy(camera.position); // 入れ替えの割合はシェーダーが毎フレーム計算する
-    if (!this.dirty && camera.position.distanceToSquared(this.lastCam) < 16) return;
+    if (!this.dirty && !this.behind && camera.position.distanceToSquared(this.lastCam) < REFILL * REFILL) return;
     this.lastCam.copy(camera.position);
+    const cam = camera.position;
+    const needFar = this.dirty || this.behindFar || cam.distanceToSquared(this.lastFarCam) > FAR_REFILL * FAR_REFILL;
     this.dirty = false;
-    for (const layer of this.layers) layer.sort(camera.position);
+    // 1フレームで新しく塊を作るのは 6ms まで（足りなければ次のフレームで続ける。画面が止まらないように）
+    const deadline = performance.now() + 6;
+    const layerReach = (k: number) => this.kinds[k].cull.distance + this.kinds[k].cull.band / 2 + 8;
+    const nearReach = Math.max(...this.kinds.map((_, k) => layerReach(k)));
+    const reach = needFar ? FAR_TREES_END : nearReach;
+    // まだ作っていない塊は、種類に関係なくカメラに近い順に作る（遠くの針葉樹の塊を作るのに時間を使い切って、
+    // 足元のシダがいつまでも生えない、ということが起きないように）
+    const lists = this.kinds.map(() => [] as { patch: Patch; x0: number; z0: number }[]);
+    const far: { patch: Patch; x0: number; z0: number }[] = [];
+    const todo: { c: Chunk; k: number; d: number; layer: boolean }[] = [];
+    const r = Math.ceil(reach / CHUNK);
+    const ccx = Math.floor(cam.x / CHUNK);
+    const ccz = Math.floor(cam.z / CHUNK);
+    for (let cx = ccx - r; cx <= ccx + r; cx++) {
+      for (let cz = ccz - r; cz <= ccz + r; cz++) {
+        const dx = Math.max(cx * CHUNK - cam.x, 0, cam.x - (cx + 1) * CHUNK);
+        const dz = Math.max(cz * CHUNK - cam.z, 0, cam.z - (cz + 1) * CHUNK);
+        const d = Math.hypot(dx, dz);
+        if (d > reach) continue;
+        const key = chunkKey(cx, cz);
+        let c = this.chunks.get(key);
+        for (let k = 0; k < this.kinds.length; k++) {
+          const inLayer = d <= layerReach(k);
+          const inFar = k === 0 && needFar;
+          if (!inLayer && !inFar) continue;
+          const p = c?.patches[k];
+          const item = { patch: p!, x0: cx * CHUNK, z0: cz * CHUNK };
+          if (p) {
+            if (inLayer) lists[k].push(item);
+            if (inFar) far.push(item);
+          } else {
+            todo.push({ c: (c ??= this.chunk(cx, cz)), k, d, layer: inLayer });
+          }
+        }
+      }
+    }
+    todo.sort((a, b) => a.d - b.d);
+    this.behind = false;
+    this.behindFar = false;
+    for (const t of todo) {
+      if (performance.now() > deadline) {
+        this.behind = true;
+        if (!t.layer) this.behindFar = true;
+        continue;
+      }
+      const item = { patch: this.patch(t.c, t.k), x0: t.c.cx * CHUNK, z0: t.c.cz * CHUNK };
+      if (t.layer) lists[t.k].push(item);
+      if (t.k === 0 && needFar) far.push(item);
+    }
+    this.kinds.forEach((_, k) => this.layers[k].fill(cam, lists[k]));
+    if (needFar) {
+      this.farTrees.fill(cam, far);
+      this.lastFarCam.copy(cam);
+    }
   }
 
-  // (x, z) から range（m）以内にある、通り抜けられない幹と岩（歩くモードの当たり判定に使う）。
-  // 全部で千数百本なので、毎フレーム全部を調べても軽い（場所ごとの表は作らない）
+
+  // (x, z) から range（m）以内にある、通り抜けられない幹と岩（歩くモードの当たり判定に使う）
   // top は、通り抜けられない部分の地面からの高さ（m）
   obstaclesNear(x: number, z: number, range: number): { x: number; z: number; r: number; top: number }[] {
     const out: { x: number; z: number; r: number; top: number }[] = [];
-    for (const layer of this.layers) {
-      const solid = layer.kind.solid;
-      if (!solid) continue;
-      for (let k = 0; k < layer.n; k++) {
+    const solidKinds = this.kinds.map((k, i) => (k.solid ? i : -1)).filter((i) => i >= 0);
+    const pad = range + 8;
+    for (const { patch: p, k } of this.patchesIn(x - pad, z - pad, x + pad, z + pad, solidKinds)) {
+      const kind = this.kinds[k];
+      for (let i = 0; i < p.n; i++) {
         // 横幅 w は覚えていないが、reach ＝ kind.reach × w なので、そこから戻す
-        const r = (layer.reach[k] / layer.kind.reach) * solid;
-        const dx = layer.x[k] - x;
-        const dz = layer.z[k] - z;
+        const r = (p.reach[i] / kind.reach) * kind.solid!;
+        const dx = p.x[i] - x;
+        const dz = p.z[i] - z;
         if (dx * dx + dz * dz >= (range + r) ** 2) continue;
         // 大きさ（高さ）は、行列の2列目（y の向き）の長さ
-        const m = layer.matrices;
-        const size = Math.hypot(m[k * 16 + 4], m[k * 16 + 5], m[k * 16 + 6]);
-        out.push({ x: layer.x[k], z: layer.z[k], r, top: size * (layer.kind.solidTop ?? 1) });
+        const m = p.matrices;
+        const size = Math.hypot(m[i * 16 + 4], m[i * 16 + 5], m[i * 16 + 6]);
+        out.push({ x: p.x[i], z: p.z[i], r, top: size * (kind.solidTop ?? 1) });
       }
     }
     return out;
@@ -1102,25 +1451,36 @@ export class Flora {
   // 空を飛ぶ翼竜（flyers.ts）が、木に突っ込まないための高さに使う。シダは低いので数えない
   topNear(x: number, z: number, range: number): number {
     let top = -Infinity;
-    for (const layer of this.layers) {
-      if (!layer.kind.avoidFences) continue; // シダ（柵のそばにも生やす低い草）だけが false
-      const geo = layer.kind.near;
+    const tall = this.kinds.map((k, i) => (k.avoidFences ? i : -1)).filter((i) => i >= 0);
+    const pad = range + 8;
+    for (const { patch: p, k } of this.patchesIn(x - pad, z - pad, x + pad, z + pad, tall)) {
+      const geo = this.kinds[k].near;
       if (!geo.boundingBox) geo.computeBoundingBox();
       const h = geo.boundingBox!.max.y;
-      for (let k = 0; k < layer.n; k++) {
-        const dx = layer.x[k] - x;
-        const dz = layer.z[k] - z;
-        if (dx * dx + dz * dz > (range + layer.reach[k]) ** 2) continue;
+      for (let i = 0; i < p.n; i++) {
+        const dx = p.x[i] - x;
+        const dz = p.z[i] - z;
+        if (dx * dx + dz * dz > (range + p.reach[i]) ** 2) continue;
         // 置くときの行列は、Y 軸まわりの回転と拡大だけ。並びの 5 番目が高さの倍率
-        top = Math.max(top, layer.y[k] + h * layer.matrices[k * 16 + 5]);
+        top = Math.max(top, p.y[i] + h * p.matrices[i * 16 + 5]);
       }
     }
     return top;
   }
 
-  // 今の数（記録・確認用）
+  // 今の数（記録・確認用）。total は作ってある塊の本数、near・far は今描いている本数
   stats() {
-    return this.layers.map((l) => ({ total: l.n, near: l.near.count, far: l.far.count }));
+    const totals = this.kinds.map(() => 0);
+    let chunks = 0;
+    for (const c of this.chunks.values()) {
+      chunks++;
+      c.patches.forEach((p, k) => p && (totals[k] += p.n));
+    }
+    return {
+      chunks,
+      kinds: this.layers.map((l, k) => ({ id: this.kinds[k].id, total: totals[k], near: l.near.count, far: l.far.count })),
+      farTrees: this.farTrees.count,
+    };
   }
 }
 
