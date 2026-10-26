@@ -53,44 +53,85 @@ type SpeciesEconomy = {
   // 復元の値段と時間（ゲームの秒）。復元は1頭ずつ
   restoreCost: number;
   restoreSec: number;
-  // 区画の中にいる1頭が、収入の1回（INCOME.everySec ごと）に生むお金。来場者を作るまでの仮の収入
-  income: number;
+  // お客さんが見たときの満足（0〜1 に足す点。docs/guests.md）。見た種ごとに1回だけ足す。
+  // ティラノは子どもにいちばん人気（ゲームの都合）。アンキロサウルスはヘル・クリーク層の骨格の約 1%（Horner ら 2011）とめずらしいので、ティラノと同じ。
+  // ほかのフィールドの種は今は放せないので使わないが、2つ目のエリアを作ったときのために仮の値を入れておく
+  appeal: number;
 };
 
 export const SPECIES_ECONOMY: Record<SpeciesId, SpeciesEconomy> = {
-  triceratops: { digWeight: 0.40, research: 6, restoreCost: 1000, restoreSec: 30, income: 30 },
-  // 体の大きさはティラノと同じくらいだが、草食なので柵の心配が少なく、値段と収入はトリケラトプスとティラノの間にした（仮）
-  edmontosaurus: { digWeight: 0.21, research: 7, restoreCost: 1500, restoreSec: 35, income: 40 },
-  trex: { digWeight: 0.25, research: 8, restoreCost: 2500, restoreSec: 45, income: 60 },
+  triceratops: { digWeight: 0.40, research: 6, restoreCost: 1000, restoreSec: 30, appeal: 0.2 },
+  // 体の大きさはティラノと同じくらいだが、草食なので柵の心配が少なく、値段はトリケラトプスとティラノの間にした（仮）
+  edmontosaurus: { digWeight: 0.21, research: 7, restoreCost: 1500, restoreSec: 35, appeal: 0.15 },
+  trex: { digWeight: 0.25, research: 8, restoreCost: 2500, restoreSec: 45, appeal: 0.25 },
   // トゥー・メディスン層。体長 9m の草食なので、エドモントサウルス（11m）より少し安くした（仮）
-  maiasaura: { digWeight: 0.6, research: 7, restoreCost: 1300, restoreSec: 33, income: 35 },
+  maiasaura: { digWeight: 0.6, research: 7, restoreCost: 1300, restoreSec: 33, appeal: 0.15 },
   // 体長 5m の草食。いちばん小さいので、いちばん安くした（仮）
-  einiosaurus: { digWeight: 0.4, research: 6, restoreCost: 900, restoreSec: 25, income: 25 },
+  einiosaurus: { digWeight: 0.4, research: 6, restoreCost: 900, restoreSec: 25, appeal: 0.15 },
   // モリソン層（2026-10-22）。骨格の数を数えた調べは今回見ていないので、出る割合は仮。
   // ステゴサウルスは体長 9m の草食で、エドモントサウルス（11m）より少し安く、アロサウルスは肉食でティラノより少し安くした（仮）
-  stegosaurus: { digWeight: 0.55, research: 7, restoreCost: 1400, restoreSec: 34, income: 38 },
-  allosaurus: { digWeight: 0.45, research: 8, restoreCost: 2200, restoreSec: 42, income: 55 },
+  stegosaurus: { digWeight: 0.55, research: 7, restoreCost: 1400, restoreSec: 34, appeal: 0.2 },
+  allosaurus: { digWeight: 0.45, research: 8, restoreCost: 2200, restoreSec: 42, appeal: 0.2 },
   // 三畳紀の2種（2026-10-24）。地層ごとに1種なので、出る割合はどちらも 1（発掘場を選べばその種が出る）。
   // コエロフィシスは体長 2m といちばん小さいので、いちばん安く早い。プラテオサウルスは 7m の草食で、マイアサウラ（9m）と同じくらい（仮）
-  coelophysis: { digWeight: 1, research: 5, restoreCost: 600, restoreSec: 20, income: 20 },
-  plateosaurus: { digWeight: 1, research: 7, restoreCost: 1200, restoreSec: 32, income: 33 },
+  coelophysis: { digWeight: 1, research: 5, restoreCost: 600, restoreSec: 20, appeal: 0.1 },
+  plateosaurus: { digWeight: 1, research: 7, restoreCost: 1200, restoreSec: 32, appeal: 0.15 },
   // 白亜紀の終わりの2種（2026-10-25。docs/maastrichtian.md）。出る割合は上の説明。
   // アンキロサウルスは体長 6〜8m・体重 5〜8トンの草食で、めずらしいので、ステゴサウルス（9m）より少し高くした。
   // オルニトミムスは体重 170kg と小さいので、コエロフィシスとエイニオサウルスの間にした（仮）
   // 研究に要る骨は、ほかの種より少ない 4個（めずらしい種ほど出にくいので、研究までの回数がふくらみすぎないように）
-  ankylosaurus: { digWeight: 0.06, research: 4, restoreCost: 1600, restoreSec: 36, income: 42 },
-  ornithomimus: { digWeight: 0.08, research: 4, restoreCost: 750, restoreSec: 22, income: 24 },
+  ankylosaurus: { digWeight: 0.06, research: 4, restoreCost: 1600, restoreSec: 36, appeal: 0.25 },
+  ornithomimus: { digWeight: 0.08, research: 4, restoreCost: 750, restoreSec: 22, appeal: 0.15 },
 };
 
-// 仮の収入。来場者とお金（「進める順番」の3）を作ったら、来場者が払う入場料に置き換える
-export const INCOME = {
-  everySec: 10,
-  // パークにいる種類が多いほど増やす（2種類なら 1.25 倍）。いろいろな恐竜を見られるパークほど人が来る、という考え
-  perExtraSpecies: 0.25,
-  // 1頭の収入に、元気（genki.ts。0〜1）で掛ける倍率。元気 0 で半分、元気いっぱいで 1.2 倍（2026-10-24）。
-  // 0 にしないのは、環境を整える前でも少しは入らないと、お金が無くなって何もできなくなるため
-  genki: { min: 0.5, max: 1.2 },
+// お客さん（2026-10-26。docs/guests.md）。前の仮の収入（恐竜が生きているだけで10秒ごとにお金。INCOME）を置き換えた。
+// お金は「入場料」と、帰るときに満足したぶん買う「お土産」の2つで入る。何を見たかで満足が変わるので、どこに道を通すかが遊びになる
+export const GUESTS = {
+  // 入場料（1人）。ゲートを通るときに払う
+  fee: 20,
+  // お土産代の最大（満足 1 のとき）。満足 0.5 なら 30。見るものが無くても満足は 0.1 あるので、6 は入る
+  shopMax: 60,
+  // 1分に来る人数: (base ＋ 足した道 10マスごとに perTenPath ＋ 観察台1つ perLookout ＋ 道から見える種1つ perSpecies) × 評判の倍率。
+  // base を 0 にしないのは、恐竜のいない最初でも客が少し来て、お金が入る仕組みが目で見えるようにするため（オーナーと決定）
+  base: 2,
+  perTenPath: 0.5,
+  perLookout: 1,
+  perSpecies: 1,
+  // 評判（0〜1）の倍率。評判 0 で 0.5倍、1 で 1.5倍
+  repMult: { min: 0.5, max: 1.5 },
+  // 評判の最初の値と、帰った人の満足に近づく割合（1人ごとに 5%。20人ほどで入れかわる）
+  repStart: 0.5,
+  repFollow: 0.05,
+  // パークにいられる人数: base ＋ 道1マスごとに perPath ＋ 観察台1つ perLookout（max まで）。
+  // 道が短いのに大勢が来ないように。max は描く人形の数の上限でもある（軽さのため）
+  capacity: { base: 10, perPath: 0.5, perLookout: 5, max: 60 },
+  // 見える距離（m）。観察台は高さ 4m の台の上から見るので、道の2倍
+  viewPath: 35,
+  viewLookout: 70,
+  // 近くで見た、とみなす距離（m）
+  closeView: 15,
+  // 満足（0〜1）。見た種ごとの見どころ（SPECIES_ECONOMY の appeal）に、これを足す
+  satisfaction: {
+    base: 0.1, // 入っただけ（景色・ゲートの売店）
+    drink: 0.1, // 水を飲むところを見た（研究どおりの暮らし）
+    eat: 0.05, // 植物を食べるところを見た
+    close: 0.1, // 15m 以内で見た
+    sad: -0.1, // 元気の無い恐竜（😢）を見た。環境を整えると客も喜ぶ、とつなげる（前の「元気で収入の倍率」の代わり）
+    sadGenki: 0.5, // 元気がこれより下の恐竜を「元気が無い」とみなす（genki.ts の 😢 と同じ境目）
+  },
+  // 1人がパークで立ち止まる回数（道の先や観察台で止まって見る）と、止まる秒
+  stops: { min: 2, max: 4 },
+  stopSec: { path: [5, 10], lookout: [12, 20] },
+  // 歩く速さ（m/秒）。人のゆっくり歩き
+  speed: { min: 1.0, max: 1.4 },
 } as const;
+
+// 道（2026-10-26）。1マス（4m）の値段と、取り除いたときに戻る額
+export const PATH_COST = 20;
+export const PATH_REFUND = 10;
+// 観察台。道のとなりのマスに建てる
+export const LOOKOUT_COST = 400;
+export const LOOKOUT_REFUND = 200;
 
 // 区画に植物を植える（2026-10-24）。perTap は1回のタップで植える本数、cost は1本の値段。
 // 食べ物の量（genki.ts の FOOD_UNITS。シダ 1・ソテツ 4・針葉樹 10）あたりの値段を、どれも 💰10 にそろえた。

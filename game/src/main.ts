@@ -5,7 +5,7 @@ import { Dino, type SpeciesId } from "./dinos";
 import { FLYER_SPECIES, Flyer, type FlyerSpeciesId } from "./flyers";
 import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
 import { createFlora, distToSegment, type PlantableKind } from "./flora";
-import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
+import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner, type Cell } from "./grid";
 import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, isDinoTool, setStatus, type Tool } from "./ui";
 import { createWater, isWaterAt, isWaterCell } from "./water";
@@ -393,7 +393,12 @@ let dragStart: { i: number; j: number } | null = null;
 let dragPointer: number | null = null;
 // 指では、柵を壊す・恐竜を置くのを、離したとき（タップ）にする。触れた瞬間にすると、2本指の操作の1本目でも壊したり置いたりしてしまうため
 let pendingTap: { id: number; x: number; y: number } | null = null;
+// 道をなぞっている指（またはマウス）の id と、最後に通ったマス（2026-10-26。docs/guests.md）
+let pathStroke: { id: number; last: Cell | null } | null = null;
 function cancelTouchAction() {
+  // なぞっている途中で2本目の指が触れたら、そこまでの道は残して終わる（払ったお金と合うように）
+  if (pathStroke) craft?.changed();
+  pathStroke = null;
   dragStart = null;
   dragPointer = null;
   pendingTap = null;
@@ -429,7 +434,7 @@ const zukan = createZukan();
 createCredits();
 
 craft = createCraft({
-  scene, fences, dinos, flora, zukan, quality, spawn, selectTool, buildFreeLayout, clear: clearWorld, clock: gameClock,
+  scene, camera, fences, dinos, flora, zukan, quality, spawn, selectTool, buildFreeLayout, clear: clearWorld, clock: gameClock,
   addFence(key) {
     fences.add(key);
     clearAroundFence(key);
@@ -443,7 +448,7 @@ craft = createCraft({
 genkiView = createGenkiView({
   scene,
   careOf: (d) => genki.careOf(d, dinos),
-  incomeRate: (g) => craft!.incomeRate(g),
+  guestNote: (d, g) => craft!.guestNote(d, g),
   openZukan: (id) => zukan.open(id),
   selectPlantTool: () => selectTool("plant"),
 });
@@ -552,6 +557,12 @@ function applyTool(p: THREE.Vector3) {
     flora.cutAt(hit.x, hit.z);
     craft!.recordCut(hit.x, hit.z);
     refreshStatus();
+  } else if (tool === "lookout" || tool === "unbuild") {
+    const cell = cellAt(p.x, p.z);
+    if (!cell) return;
+    if (tool === "lookout") craft!.placeLookout(cell);
+    else craft!.unbuildAt(cell);
+    refreshStatus();
   } else if (tool === "pteranodon") {
     // 空を飛ぶので、区画の外でも水の上でも放せる
     spawnFlyer(tool, p.x, p.z);
@@ -570,7 +581,11 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || tool === "view") return;
   const p = groundPoint(e);
   if (!p) return;
-  if (tool === "fence" && e.pointerType === "touch") {
+  if (tool === "path") {
+    // 道は、マウスでも指でもなぞって引く（柵とちがい、マスの角をねらわなくてよいので、指でもずれにくい）
+    pathStroke = { id: e.pointerId, last: null };
+    paintPathTo(p);
+  } else if (tool === "fence" && e.pointerType === "touch") {
     pendingTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
     // 始まりの角が決まっていれば、指を置いている間は見本の線を出す（離す前に、指をずらして終わりを直せる）
     dragStart = tapFenceStart;
@@ -584,6 +599,34 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     applyTool(p);
   }
 });
+
+// なぞっている道を p のマスまで伸ばす。速くなぞるとマスを飛ばすので、前のマスから今のマスまで、となり合うマスを1つずつたどる
+// （道は、となりのマスとつながっていないと引けないため）
+function paintPathTo(p: THREE.Vector3) {
+  const c = cellAt(p.x, p.z);
+  if (!c || !pathStroke) return;
+  const cells: Cell[] = [];
+  if (!pathStroke.last) cells.push(c);
+  else {
+    let { i, j } = pathStroke.last;
+    while (i !== c.i || j !== c.j) {
+      const di = c.i - i;
+      const dj = c.j - j;
+      if (Math.abs(di) >= Math.abs(dj)) i += Math.sign(di);
+      else j += Math.sign(dj);
+      cells.push({ i, j });
+    }
+  }
+  for (const cell of cells) {
+    pathStroke.last = cell;
+    // お金が足りなくなったら、そこでやめる
+    if (craft!.paintPath(cell) === "stop") {
+      cancelTouchAction();
+      break;
+    }
+  }
+  refreshStatus();
+}
 
 // 指が画面から離れた・ブラウザに取り消された
 function releaseTouch(e: PointerEvent) {
@@ -628,7 +671,18 @@ renderer.domElement.addEventListener("pointermove", (e) => {
   const p = groundPoint(e);
   if (!p) return;
   if (tool === "fence" || tool === "erase") updateCursorGrid(p);
-  if (tool === "fence" && dragStart) {
+  if (pathStroke && e.pointerId === pathStroke.id) paintPathTo(p);
+  if (tool === "path" || tool === "lookout" || tool === "unbuild") {
+    const cell = cellAt(p.x, p.z);
+    cellMarker.visible = !!cell;
+    if (cell) {
+      const c = cellCenter(cell);
+      cellMarker.position.set(c.x, heightAt(c.x, c.z) + 0.3, c.z);
+      // 緑: 引ける・建てられる、赤: できない。取り除くは、取り除ける所だけ橙
+      const ok = craft!.canBuild(tool, cell);
+      (cellMarker.material as THREE.MeshBasicMaterial).color.set(tool === "unbuild" ? (ok ? 0xffaa33 : 0xff4444) : ok ? 0x66ff66 : 0xff4444);
+    }
+  } else if (tool === "fence" && dragStart) {
     drawFencePreview(p);
   } else if (tool === "erase") {
     const key = nearestEdge(p);
@@ -658,6 +712,13 @@ renderer.domElement.addEventListener("pointermove", (e) => {
 
 renderer.domElement.addEventListener("pointerup", (e) => {
   if (e.pointerType === "touch") touchesDown.delete(e.pointerId);
+  if (pathStroke && e.pointerId === pathStroke.id) {
+    // なぞり終わったら保存する
+    pathStroke = null;
+    craft!.changed();
+    refreshStatus();
+    return;
+  }
   if (tool !== "fence" || !dragStart || e.pointerId !== dragPointer) return;
   const p = groundPoint(e);
   if (p) placeFences(dragStart, p);

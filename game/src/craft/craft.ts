@@ -5,9 +5,13 @@
 import "./craft.css";
 import * as THREE from "three";
 import type { Clock } from "../clock";
-import { DAILY_FREE_DIGS, FENCE_COST, FENCE_REFUND, INCOME, MARKET, MUSEUM_BONE_PRICE, PLANT, SPECIES_ECONOMY } from "../data/economy";
+import {
+  DAILY_FREE_DIGS, FENCE_COST, FENCE_REFUND, GUESTS, LOOKOUT_COST, LOOKOUT_REFUND, MARKET, MUSEUM_BONE_PRICE, PATH_COST, PATH_REFUND, PLANT,
+  SPECIES_ECONOMY,
+} from "../data/economy";
 import { SPECIES, type Dino, type SpeciesId } from "../dinos";
 import type { FenceSystem } from "../fences";
+import type { Cell } from "../grid";
 import type { Flora, PlantableKind } from "../flora";
 import type { Quality } from "../quality";
 import { isDinoTool, setHintExtra, setToolInfo, setToolsVisible, type Tool } from "../ui";
@@ -15,7 +19,9 @@ import { fieldTitle, inField, notInFieldShort, notInFieldText, speciesEra } from
 import type { Zukan } from "../zukan/zukan";
 import { createDigPanel, type DigResult } from "./dig";
 import { DIG_SITE, createDigSite } from "./digsite";
+import { createGuests, type GuestResult } from "./guests";
 import { cycleOf, historyUpTo, priceAt } from "./market";
+import { createPark } from "./park";
 import {
   SPECIES_IDS, clearManageState, loadManageState, loadMode, newManageState, saveManageState, saveMode,
   type ManageState, type Mode,
@@ -24,6 +30,7 @@ import {
 // main.ts が用意する、パークを動かすための窓口
 export type World = {
   scene: THREE.Scene;
+  camera: THREE.Camera; // お客さんの頭の上の文字（HTML）を、画面のどこに出すかの計算に使う
   fences: FenceSystem;
   dinos: Dino[];
   flora: Flora;
@@ -36,7 +43,7 @@ export type World = {
   buildFreeLayout(): void; // 「自由に作る」の最初の区画と恐竜
   selectTool(t: Tool): void;
   refresh(): void; // 区画を数え直して、左上の状態を書き直す
-  genki(d: Dino): number; // 恐竜の元気（0〜1。genki.ts）。収入に掛ける
+  genki(d: Dino): number; // 恐竜の元気（0〜1。genki.ts）。元気の無い恐竜を見たお客さんは、がっかりする
 };
 
 export type Craft = ReturnType<typeof createCraft>;
@@ -62,6 +69,43 @@ export function createCraft(world: World) {
   world.scene.add(site);
   // 発掘場の上と前に生えたシダや岩を取り除く（崖と発掘のマス目が埋もれて見えなかったため）
   world.flora.clearAlongSegment(DIG_SITE.x - 7, DIG_SITE.z - 2, DIG_SITE.x + 7, DIG_SITE.z - 2, 5);
+
+  // --- 道・観察台・ゲートと、お客さん（2026-10-26。docs/guests.md）。お金は入場料とお土産で入る
+  const park = createPark(world.scene, world.flora);
+  // この1分に入ったお金（左上に「この1分 +…」と出す。どのくらい入っているかを見せるため）
+  const earned: { t: number; yen: number }[] = [];
+  let elapsed = 0;
+  function earn(n: number) {
+    state.money += n;
+    earned.push({ t: elapsed, yen: n });
+  }
+  // 最近帰ったお客さんの声（新しい順に5人。左上と「🎟 お客さん」の画面に出す）
+  const voices: GuestResult[] = [];
+  const guests = createGuests({
+    scene: world.scene,
+    camera: world.camera,
+    park,
+    flora: world.flora,
+    dinos: world.dinos,
+    genki: (d) => world.genki(d),
+    onEnter(at) {
+      earn(GUESTS.fee);
+      state.visitors++;
+      guests.float(`+💰${GUESTS.fee}`, at, "money");
+    },
+    onLeave(r, at) {
+      earn(r.shop);
+      state.rep += (r.satisfaction - state.rep) * GUESTS.repFollow;
+      voices.unshift(r);
+      voices.length = Math.min(voices.length, 5);
+      guests.float(`${r.face} +💰${r.shop}`, at, "money");
+    },
+  });
+  // 次のお客さんが来るまでの進み（1 になったら1人来る）。0.5 から始めるのは、開いてすぐに1人目が来るのを見せるため
+  let arrival = 0.5;
+  // 道から見える恐竜の種（来る人数に使う）。恐竜は歩くので、2秒ごとに数え直す
+  let visibleSpecies = new Set<SpeciesId>();
+  let visibleTimer = 0;
 
   // --- 画面の部品: 道具の列のボタン・知らせ（トースト）・研究所・メニュー
   const bar = document.getElementById("toolbar")!;
@@ -130,6 +174,15 @@ export function createCraft(world: World) {
   document.body.appendChild(menu);
   menu.addEventListener("click", (e) => {
     if (e.target === menu) menu.close();
+  });
+
+  const guestPanel = document.createElement("dialog");
+  guestPanel.id = "guest-panel";
+  guestPanel.className = "craft-panel";
+  guestPanel.setAttribute("aria-label", "お客さん");
+  document.body.appendChild(guestPanel);
+  guestPanel.addEventListener("click", (e) => {
+    if (e.target === guestPanel) guestPanel.close();
   });
 
   // --- お金
@@ -440,6 +493,8 @@ export function createCraft(world: World) {
       return c ? [{ species: d.species, i: c.i, j: c.j }] : [];
     });
     state.plants = world.flora.plantedList();
+    state.paths = [...park.paths];
+    state.lookouts = [...park.lookouts];
     // 切った所（state.cuts）は、切ったときに足していく（recordCut）
   }
   function save() {
@@ -466,6 +521,8 @@ export function createCraft(world: World) {
     for (const p of state.plants) world.flora.plant(p.kind, p.x, p.z);
     // 切った植物は、植えたあとに切る（植えた木を切ったことも残るように）
     for (const c of state.cuts) world.flora.cutAt(c.x, c.z);
+    // 道と観察台は、植物のあとに（道の上に生えた植物を取り除くため）
+    park.load(state.paths, state.lookouts);
     world.refresh();
     const list = state.dinos;
     for (const d of list) spawnTracked(d.species, d.i, d.j);
@@ -481,11 +538,15 @@ export function createCraft(world: World) {
     for (const b of [digButton, labButton]) b.hidden = mode !== "manage";
     refreshDigButton();
     site.visible = mode === "manage";
+    // 道・ゲート・お客さんは経営だけ（自由に作るにはお金が無いので）
+    park.setVisible(mode === "manage");
+    guests.setVisible(mode === "manage");
+    guests.clear();
     // 経営では、恐竜は研究所で復元してから置くので、恐竜を直接置くボタンは出さない。
     // 翼竜（プテラノドン）はまだ経営（発掘・研究・復元）に入れていないので、自由に作るときだけ置ける（docs/pteranodon.md）
     // 経営はサファリ形式（2026-10-25）なので、柵の道具は出さない（自由に作るでは、試す用に残す）。
     // 恐竜のカードは全部の種を出し、放せない種は理由つきで押せなくする（setToolInfo）
-    setToolsVisible(mode === "manage" ? ["view", "plant", "cut", ...SPECIES_IDS] : ["view", "fence", "erase", "plant", "cut", ...SPECIES_IDS, "pteranodon"]);
+    setToolsVisible(mode === "manage" ? ["view", "plant", "cut", "path", "lookout", "unbuild", ...SPECIES_IDS] : ["view", "fence", "erase", "plant", "cut", ...SPECIES_IDS, "pteranodon"]);
     // 経営で研究する種だけを「？」にする。翼竜（プテラノドン）は、まだ発掘・研究に入れていないので、いつでも読める
     world.zukan.setLocked(mode === "manage" ? (id) => (SPECIES_IDS as readonly string[]).includes(id) && !researched(id as SpeciesId) : () => false);
     document.body.dataset.mode = mode;
@@ -512,6 +573,7 @@ export function createCraft(world: World) {
   function reset() {
     clearManageState();
     world.clear();
+    voices.length = 0;
     state = newManageState();
     build();
     save();
@@ -519,15 +581,82 @@ export function createCraft(world: World) {
     notify("最初からやり直した");
   }
 
-  // 元気（0〜1）から、収入の倍率
-  const incomeRate = (genki: number) => INCOME.genki.min + (INCOME.genki.max - INCOME.genki.min) * genki;
+  // --- お客さん
+  // 評判（★1〜5）
+  const stars = () => {
+    const n = Math.max(1, Math.min(5, Math.round(state.rep * 5)));
+    return "★".repeat(n) + "☆".repeat(5 - n);
+  };
+  // 1分に来る人数と、その内訳（「🎟 お客さん」の画面に出す。道を引くと増える、が数で分かるように）
+  function arrivals() {
+    const paths = park.connectedPaths();
+    const lookouts = park.connectedLookouts();
+    // 最初からある道（11マス）より伸ばした分だけを数える
+    const extraPath = Math.max(0, paths - 11);
+    const parts = {
+      base: GUESTS.base,
+      path: Math.floor(extraPath / 10) * GUESTS.perTenPath,
+      lookout: lookouts * GUESTS.perLookout,
+      species: visibleSpecies.size * GUESTS.perSpecies,
+    };
+    const mult = GUESTS.repMult.min + (GUESTS.repMult.max - GUESTS.repMult.min) * state.rep;
+    const perMin = (parts.base + parts.path + parts.lookout + parts.species) * mult;
+    const C = GUESTS.capacity;
+    const cap = Math.min(C.max, Math.floor(C.base + paths * C.perPath + lookouts * C.perLookout));
+    return { parts, mult, perMin, cap };
+  }
+  function countVisible() {
+    visibleSpecies = new Set(world.dinos.filter((d) => park.canSeeFromPark(d.object.position.x, d.object.position.z)).map((d) => d.species));
+  }
+  const earnedLastMinute = () => earned.reduce((sum, e) => sum + e.yen, 0);
 
-  // 今の様子を、恐竜1頭ずつ集計する（区画の外＝脱走中の恐竜は数えない）。1頭ずつ、元気で収入が変わる
-  function incomePerTick(): number {
-    const inside = world.dinos.filter((d) => !d.isEscaped(world.fences));
-    const kinds = new Set(inside.map((d) => d.species)).size;
-    const base = inside.reduce((sum, d) => sum + SPECIES_ECONOMY[d.species].income * incomeRate(world.genki(d)), 0);
-    return Math.round(base * (1 + INCOME.perExtraSpecies * Math.max(0, kinds - 1)));
+  function guestPanelHtml(): string {
+    const a = arrivals();
+    const row = (label: string, n: number) => (n ? `<li>${label} <b>+${Number(n.toFixed(1))}</b></li>` : "");
+    const list = voices.length
+      ? voices.map((r) => `<li>${r.face} 「${r.voice}」 <small>満足 ${Math.round(r.satisfaction * 100)}%・お土産 ${yen(r.shop)}</small></li>`).join("")
+      : `<li><small>まだ帰ったお客さんはいない</small></li>`;
+    return `<header class="cp-head"><h2>🎟 お客さん</h2><button type="button" class="cp-close" aria-label="閉じる">✕</button></header>
+      <p class="lab-lead">お客さんは入口から来て、道を歩いて恐竜を見る。入るときに<b>入場料 ${yen(GUESTS.fee)}</b>、
+        帰るときに、満足したぶん<b>お土産（${yen(Math.round(GUESTS.shopMax * GUESTS.satisfaction.base))}〜${yen(GUESTS.shopMax)}）</b>を買う。</p>
+      <h3>今の様子</h3>
+      <p class="lab-note">パークにいる <b>${guests.count}人</b>（${a.cap}人まで）・これまでに ${state.visitors.toLocaleString("ja-JP")}人・評判 <b>${stars()}</b>・この1分 ${yen(earnedLastMinute())}</p>
+      <h3>1分に来る人数: 約 ${a.perMin.toFixed(1)}人</h3>
+      <ul class="gp-list">
+        <li>はじめから <b>+${a.parts.base}</b></li>
+        ${row("🛤 道を伸ばした（10マスごと）", a.parts.path)}
+        ${row("🔭 観察台", a.parts.lookout)}
+        ${row(`🦕 道から見える恐竜（${visibleSpecies.size}種類）`, a.parts.species)}
+        <li>× 評判 ${stars()} <b>×${a.mult.toFixed(2)}</b></li>
+      </ul>
+      <h3>お客さんの声（最近帰った人）</h3>
+      <ul class="gp-list">${list}</ul>
+      <p class="lab-foot">※ 満足が大きくなるのは: いろいろな種類を見る・めずらしい恐竜・水を飲む／食べるところ・近くで見る。
+        元気の無い恐竜（😢）を見ると、がっかりする。道を恐竜の近くまで伸ばす・観察台を建てる・じゃまな木を 🪓 切ると、よく見える</p>`;
+  }
+  let lastGuest = "";
+  function renderGuestPanel() {
+    if (!guestPanel.open) return;
+    const html = guestPanelHtml();
+    if (html === lastGuest) return;
+    lastGuest = html;
+    guestPanel.innerHTML = html;
+    guestPanel.querySelector<HTMLButtonElement>(".cp-close")!.onclick = () => guestPanel.close();
+  }
+  function openGuestPanel() {
+    lastGuest = "";
+    if (!guestPanel.open) guestPanel.showModal();
+    renderGuestPanel();
+  }
+
+  // 道をなぞっている間の「引けない理由」の知らせ。なぞるとマスごとに呼ばれるので、同じ文は 2秒に1回まで
+  let hintText = "";
+  let hintAt = -Infinity;
+  function hint(text: string) {
+    if (text === hintText && elapsed - hintAt < 2) return;
+    hintText = text;
+    hintAt = elapsed;
+    notify(text);
   }
 
   // 次に何をすればよいか（子どもも迷わないように、いつも1つだけ出す）
@@ -545,8 +674,14 @@ export function createCraft(world: World) {
     }
     if (state.restoring) return "復元が終わるまで待とう（その間に植物を植えて、放す所を整えられる）";
     if (world.dinos.length === 0) return "🧪 研究所で恐竜を復元しよう";
-    if (world.dinos.some((d) => world.genki(d) < 0.85)) return "元気の無い恐竜（😐 😢）をクリックして、足りないものを見よう";
-    return "恐竜を増やす・種類を増やすと、お金がたくさん入る";
+    if (!world.dinos.some((d) => park.canSeeFromPark(d.object.position.x, d.object.position.z))) {
+      return "🛠 作る →「🛤 道」で、恐竜の近くまで道を伸ばそう（お客さんが恐竜を見られる）";
+    }
+    if (world.dinos.some((d) => world.genki(d) < GUESTS.satisfaction.sadGenki)) {
+      return "元気の無い恐竜（😢）をクリックして、足りないものを見よう（見たお客さんががっかりする）";
+    }
+    if (!park.connectedLookouts()) return "🛠 作る →「🔭 観察台」を道のとなりに建てると、遠くまで見えて、お客さんが増える";
+    return "入口のゲートをクリックすると、お客さんの声が聞ける。恐竜の種類を増やすと、もっと喜ぶ";
   }
 
   // --- 外（main.ts）から呼ぶもの
@@ -561,6 +696,9 @@ export function createCraft(world: World) {
     if (mode !== "manage") return "";
     if (tool === "fence") return `\n柵1区間 ${yen(FENCE_COST)}`;
     if (tool === "erase") return `\n壊すと ${yen(FENCE_REFUND)} 戻る`;
+    if (tool === "path") return `\n1マス ${yen(PATH_COST)}（取り除くと ${yen(PATH_REFUND)} 戻る）`;
+    if (tool === "lookout") return `\n1つ ${yen(LOOKOUT_COST)}（取り除くと ${yen(LOOKOUT_REFUND)} 戻る）`;
+    if (tool === "unbuild") return `\n道は ${yen(PATH_REFUND)}・観察台は ${yen(LOOKOUT_REFUND)} 戻る`;
     if (tool === "plant") return `\n値段は下の列（シダ1本 ${yen(PLANT.fern.cost)}・ソテツ ${yen(PLANT.cycad.cost)}・針葉樹 ${yen(PLANT.conifer.cost)}）`;
     if (isDinoTool(tool)) return `\n復元した${SPECIES[tool].name}: あと${state.ready[tool]}頭`;
     return "";
@@ -606,10 +744,14 @@ export function createCraft(world: World) {
       if (mode === "free") return "🛠 自由に作る\n";
       const r = state.restoring;
       const ready = SPECIES_IDS.filter((id) => state.ready[id] && inField(id)).map((id) => `${SPECIES[id].name} ${state.ready[id]}頭`).join("・");
-      const income = incomePerTick();
+      const last = earnedLastMinute();
+      const voice = voices[0];
       // 化石の数は研究所で見られるので、左上には出さない（種が増えるたびに長くなったため。2026-10-25）
+      // お金の行に「この1分」に入った額、次にお客さんと評判、その次に最後に帰ったお客さんの声（なぜお金が入ったかが分かるように）
       return (
-        `${yen(state.money)}${income ? `（+${income} / ${INCOME.everySec}秒）` : ""}\n` +
+        `${yen(state.money)}${last ? `（この1分 +${last.toLocaleString("ja-JP")}）` : ""}\n` +
+        `🎟 お客さん ${guests.count}人・評判 ${stars()}\n` +
+        (voice ? `💬「${voice.voice}」${voice.face} +💰${voice.shop}\n` : "") +
         (r ? `🧬 復元中: ${SPECIES[r.species].name} 残り${Math.ceil(r.left)}秒\n` : "") +
         (ready ? `🦕 放せる: ${ready}\n` : "") +
         (freeToday() ? "🎁 今日の発掘: 1回 無料\n" : "") +
@@ -645,10 +787,55 @@ export function createCraft(world: World) {
       }
       return true;
     },
-    // 元気から収入の倍率（恐竜の様子のカードに出す）。自由に作るではお金が無いので null
-    incomeRate(genki: number): number | null {
-      return mode === "manage" ? incomeRate(genki) : null;
+    // お客さんがこの恐竜をどう思うか（恐竜の様子のカードに出す）。自由に作るではお客さんがいないので null
+    guestNote(d: Dino, genki: number): string | null {
+      if (mode !== "manage") return null;
+      if (genki < GUESTS.satisfaction.sadGenki) return "😞 がっかりする<small>元気の無い恐竜を見ると、満足が下がる</small>";
+      return park.canSeeFromPark(d.object.position.x, d.object.position.z)
+        ? `😊 見ると喜ぶ<small>道から見える所にいる（見どころ +${Math.round(SPECIES_ECONOMY[d.species].appeal * 100)}%）</small>`
+        : `👀 まだ見えない<small>道から遠い（${GUESTS.viewPath}m より先）。道を近くまで伸ばすか、観察台を建てよう</small>`;
     },
+
+    // 道を1マス引く（なぞったマスごとに呼ぶ）。"ok" 引いた・"skip" 引かなくてよい（もう道・引けない所）・"stop" お金が足りない
+    paintPath(c: Cell): "ok" | "skip" | "stop" {
+      if (mode !== "manage") return "skip";
+      const why = park.pathProblem(c);
+      if (why !== null) {
+        if (why) hint(why);
+        return "skip";
+      }
+      if (!spend(PATH_COST)) {
+        hint(`お金が足りない（道1マス ${yen(PATH_COST)}）`);
+        return "stop";
+      }
+      park.addPath(c);
+      return "ok";
+    },
+    placeLookout(c: Cell) {
+      if (mode !== "manage") return;
+      const why = park.lookoutProblem(c);
+      if (why) return notify(why);
+      if (!spend(LOOKOUT_COST)) return notify(`お金が足りない（観察台 ${yen(LOOKOUT_COST)}、持っているのは ${yen(state.money)}）`);
+      park.addLookout(c);
+      notify("🔭 観察台を建てた！ お客さんが寄って、遠くまで見る");
+      save();
+    },
+    unbuildAt(c: Cell) {
+      if (mode !== "manage") return;
+      const r = park.remove(c);
+      if (r === "path") state.money += PATH_REFUND;
+      else if (r === "lookout") state.money += LOOKOUT_REFUND;
+      else return notify(r);
+      save();
+    },
+    // 道具の印の色（緑: できる・赤: できない）
+    canBuild(tool: "path" | "lookout" | "unbuild", c: Cell): boolean {
+      if (tool === "path") return !park.pathProblem(c);
+      if (tool === "lookout") return !park.lookoutProblem(c);
+      return park.paths.has(`${c.i},${c.j}`) || park.lookouts.has(`${c.i},${c.j}`);
+    },
+    park,
+    guests,
     canAffordFences(n: number): boolean {
       return mode === "free" || state.money >= n * FENCE_COST;
     },
@@ -680,7 +867,13 @@ export function createCraft(world: World) {
 
     // 「見る」でクリックした所に発掘場があれば開く
     click(raycaster: THREE.Raycaster): boolean {
-      if (mode !== "manage" || !raycaster.intersectObject(site, true).length) return false;
+      if (mode !== "manage") return false;
+      // 入口のゲートをクリックしたら、お客さんの様子
+      if (raycaster.intersectObject(park.gate, true).length) {
+        openGuestPanel();
+        return true;
+      }
+      if (!raycaster.intersectObject(site, true).length) return false;
       dig.open();
       return true;
     },
@@ -698,16 +891,26 @@ export function createCraft(world: World) {
           save();
         }
       }
-      state.incomeTimer += dt;
-      if (state.incomeTimer >= INCOME.everySec) {
-        state.incomeTimer -= INCOME.everySec;
-        state.money += incomePerTick();
+      // お客さん: 来る人数の速さで「次の1人」が進み、いっぱいでなければ1人入る
+      elapsed += dt;
+      while (earned.length && earned[0].t < elapsed - 60) earned.shift();
+      if ((visibleTimer -= dt) <= 0) {
+        visibleTimer = 2;
+        countVisible();
       }
+      const a = arrivals();
+      arrival = Math.min(1, arrival + (dt * a.perMin) / 60);
+      if (arrival >= 1 && guests.count < a.cap) {
+        arrival = 0;
+        guests.spawn();
+      }
+      guests.update(dt);
       tickMarket();
       if ((labTimer -= dt) <= 0) {
         labTimer = 0.25;
         renderLab();
         renderMarket();
+        renderGuestPanel();
         refreshDigButton();
       }
       if ((saveTimer -= dt) <= 0) save();

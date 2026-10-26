@@ -36,7 +36,7 @@ function faceTexture(face: string): THREE.Texture {
 export type GenkiViewOptions = {
   scene: THREE.Scene;
   careOf(d: Dino): Care;
-  incomeRate(genki: number): number | null; // 経営では収入の倍率、自由に作るでは null
+  guestNote(d: Dino, genki: number): string | null; // 経営では、お客さんがこの恐竜をどう思うか（craft.ts）。自由に作るでは null
   openZukan(id: string): void;
   selectPlantTool(): void;
 };
@@ -123,7 +123,7 @@ export function createGenkiView(o: GenkiViewOptions) {
     if (!shown) return;
     const d = shown;
     const c = o.careOf(d);
-    const rate = o.incomeRate(c.genki);
+    const guest = o.guestNote(d, c.genki);
     // 区画の外に放した恐竜は「なわばり」（巣を中心にした円）で数える。区画に放した恐竜は、今までどおり区画で数える
     const place = c.range ? "なわばり" : "区画";
     const water = c.escaped
@@ -138,7 +138,7 @@ export function createGenkiView(o: GenkiViewOptions) {
       `<span class="cc-genki">元気 ${Math.round(c.genki * 100)}%</span><button type="button" class="cc-close" aria-label="閉じる">✕</button></div>` +
       `<ul>${water}${c.escaped ? "" : foodRow(d, c)}` +
       `<li>🌡 気温: <small>パーク全体で同じなので、今はくらべない</small></li>` +
-      (rate !== null ? `<li>💰 収入: ×${rate.toFixed(2)}<small>元気なほど、お客さんが喜ぶ（仮）</small></li>` : "") +
+      (guest !== null ? `<li>🎟 お客さん: ${guest}</li>` : "") +
       `</ul><div class="cc-actions"><button type="button" data-act="zukan">📖 図鑑</button>` +
       (c.food.kind === "plants" ? `<button type="button" data-act="plant">🌱 植える</button>` : "") +
       `</div>`;

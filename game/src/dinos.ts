@@ -162,6 +162,15 @@ export class Dino {
     return !c || fences.regionOf.get(cellKey(c)) !== home;
   }
 
+  // 今していること。お客さん（craft/guests.ts）が「水を飲むところを見た」などを数えるのに使う。
+  // 食べる動きは、休むときの動き（restClips）のうち Idle 以外（二足の草食は Drink の動きで草を食べる）
+  get activity(): "walk" | "drink" | "eat" | "rest" {
+    if (this.drinking || this.facingWater) return "drink";
+    if (this.path.length) return "walk";
+    const clip = this.current?.getClip().name;
+    return clip && clip !== "Idle" && clip !== "Walk" ? "eat" : "rest";
+  }
+
   // 飲めないまま、のどが渇ききっているか
   get parched(): boolean {
     return this.thirst >= 1;

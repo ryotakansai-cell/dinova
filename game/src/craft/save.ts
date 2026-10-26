@@ -3,10 +3,11 @@
 // 最初から遊べるようにする（読めない値は1つずつ初めの値に戻す）
 
 import { SPECIES_IDS, type SpeciesId } from "../dinos";
-import { START_MONEY } from "../data/economy";
+import { GUESTS, START_MONEY } from "../data/economy";
 import type { PlantableKind, PlantedPlant } from "../flora";
 import { PLANTABLE } from "../genki";
-import { GRID, HALF } from "../grid";
+import { GRID, HALF, cellKey } from "../grid";
+import { START_PATH } from "./park";
 
 export type Mode = "manage" | "free";
 
@@ -26,7 +27,11 @@ export type ManageState = {
   plants: PlantedPlant[];
   // 植物を切った所（2026-10-25）。最初から生えている植物は毎回同じに生えるので、切った所を覚えておき、読み込むときにまた切る
   cuts: { x: number; z: number }[];
-  incomeTimer: number; // 次の収入までの秒
+  // 道のマス（"i,j"）と観察台のマス（2026-10-26。docs/guests.md）。ゲートと最初の道は newManageState が入れる
+  paths: string[];
+  lookouts: string[];
+  rep: number; // 評判（0〜1）。帰ったお客さんの満足に少しずつ近づく
+  visitors: number; // 来たお客さんの数（記録用）
   digs: number; // 発掘した回数（記録用）
   // 「今日の発掘」。最後に無料で掘った日（端末の日付 "2026-10-22"）と、その日に使った回数。何日続けたかは持たない（economy.ts の DAILY_FREE_DIGS）
   freeDig: { date: string; used: number };
@@ -60,7 +65,10 @@ export function newManageState(): ManageState {
     dinos: [],
     plants: [],
     cuts: [],
-    incomeTimer: 0,
+    paths: START_PATH.map(cellKey),
+    lookouts: [],
+    rep: GUESTS.repStart,
+    visitors: 0,
     digs: 0,
     freeDig: { date: "", used: 0 },
     market: { seed: newSeed(), half: 0, pm: null, bought: perSpecies(0) },
@@ -117,7 +125,22 @@ function sanitize(raw: unknown): ManageState {
     const finite = (v: unknown) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 100000;
     for (const c of r.cuts as Record<string, unknown>[]) if (c && finite(c.x) && finite(c.z)) s.cuts.push({ x: c.x as number, z: c.z as number });
   }
-  s.incomeTimer = num(r.incomeTimer, 0);
+  // 道と観察台（2026-10-26）。無い保存（前の版）は、最初の道のまま。柵と同じく、地図の広さを変えたときはマスの番号をずらす
+  const cells = (v: unknown): string[] | null => {
+    if (!Array.isArray(v)) return null;
+    const out: string[] = [];
+    for (const k of v) {
+      const m = typeof k === "string" ? /^(\d+),(\d+)$/.exec(k) : null;
+      const i = m ? Number(m[1]) + shift : NaN;
+      const j = m ? Number(m[2]) + shift : NaN;
+      if (m && inMap(i) && inMap(j)) out.push(`${i},${j}`);
+    }
+    return out;
+  };
+  s.paths = cells(r.paths) ?? s.paths;
+  s.lookouts = cells(r.lookouts) ?? [];
+  s.rep = Math.min(1, num(r.rep, s.rep));
+  s.visitors = Math.floor(num(r.visitors, 0));
   s.digs = Math.floor(num(r.digs, 0));
   const fd = r.freeDig as Record<string, unknown> | undefined;
   if (fd && typeof fd.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(fd.date)) s.freeDig = { date: fd.date, used: Math.floor(num(fd.used, 0)) };
