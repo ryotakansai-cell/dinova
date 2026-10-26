@@ -705,6 +705,17 @@ addEventListener("resize", () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+// 地面ができるまでかぶせている画面（index.html の #loading）を、地面がそろった最初の1回だけ消す
+let loadingEl = document.getElementById("loading");
+function hideLoading() {
+  if (!loadingEl) return;
+  const el = loadingEl;
+  loadingEl = null;
+  el.classList.add("done");
+  // 消えていく動き（0.6秒）が終わったら取り除く
+  el.addEventListener("transitionend", () => el.remove(), { once: true });
+}
+
 // --- 毎フレームの処理
 const clock = new THREE.Clock();
 let statusTimer = 0;
@@ -730,6 +741,7 @@ renderer.setAnimationLoop(() => {
   water.update(clock.elapsedTime, camera);
   // 読み込んだ直後、地形の塊がまだ届いていない間は、水面を隠す（地面が無い所に水面だけが広がって見えたため）
   water.mesh.visible = terrain.ready;
+  if (terrain.ready) hideLoading();
   daytime.update();
   // 太陽とカメラを動かしたあとで、影の範囲を合わせる
   fitShadowToView(sun, camera, HALF, SHADOW_MIN_Y, SHADOW_MAX_Y, shadowDistance());

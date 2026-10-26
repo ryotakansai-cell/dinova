@@ -11,6 +11,9 @@
   </head>
   <body>
     <div id="app"></div>
+    <!-- 地面ができるまでかぶせる画面（2026-10-26）。地形は Web Worker が作って少し遅れて届くので、その間は空の色が透けて
+         「一瞬白くなってから緑になる」ように見えた。JS より先に出るよう HTML に直接書き、地面がそろったら main.ts が消す -->
+    <div id="loading" role="status" aria-live="polite"><b>DINOVA</b><span>大地をつくっています…</span></div>
     <div id="toolbar"></div>
     <div id="status"></div>
     <div id="hint"></div>

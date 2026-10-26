@@ -14,6 +14,33 @@ body {
   display: block;
 }
 
+/* 地面ができるまでの画面。色は地面（コケとシダの深い緑）に近くして、消えたときに色が飛ばないようにした */
+#loading {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: radial-gradient(circle at 50% 40%, #3a4a2a, #1d2617);
+  color: #e8efd8;
+  transition: opacity 0.6s ease;
+}
+#loading b {
+  font-size: 28px;
+  letter-spacing: 0.2em;
+}
+#loading span {
+  font-size: 14px;
+  opacity: 0.8;
+}
+#loading.done {
+  opacity: 0;
+  pointer-events: none;
+}
+
 #toolbar {
   position: fixed;
   left: 50%;
