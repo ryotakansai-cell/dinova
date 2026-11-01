@@ -12,12 +12,19 @@ export const DEFAULT_FIELD: FieldId = "maastrichtian";
 
 type Rgb = number; // 0xRRGGBB（画面の色、sRGB）
 
-// 植物の生え方。forest は森の濃さ（0〜1。水辺で濃くなる分もふくむ。land.ts の forestAt）
+// 植物の生え方。forest は森の濃さ（0〜1。水辺で濃くなる分もふくむ。land.ts の forestAt）、edge は水の縁からの距離（m）
 export type FloraRule = {
   perHectare?: number; // 1ha あたりの本数のめやす（無ければ flora.ts の値）
-  density: (forest: number) => number; // その場所の生えやすさ（0〜max）
+  density: (forest: number, edge: number) => number; // その場所の生えやすさ（0〜max）
   max: number;
+  scale?: [number, number]; // 大きさの幅（m）。無ければ flora.ts の値
+  width?: [number, number]; // 高さに対する横幅の倍率（針葉樹）
 };
+
+// 植物の形と葉の絵を、どの地層の植物にならって描くか（flora.ts）
+//   hellCreek: メタセコイアのような針葉樹・シダ・ソテツ
+//   chinle: まっすぐな幹に不規則な枝の針葉樹（化石の木 Agathoxylon）・大きなトクサ・シダ・ソテツ（docs/ghost-ranch.md）
+export type PlantStyle = "hellCreek" | "chinle";
 
 export type FieldLook = {
   // 地面の色。base と base2 をまだらに混ぜ、patch をところどころに、丘の上は hill、森の中は forestFloor、水辺は mud、水の底は bed
@@ -31,8 +38,9 @@ export type FieldLook = {
     wobble: number; // 水辺の森の幅を、場所でどれだけゆらすか（0〜1。0 はゆらさない）
   };
   marshDry: number; // 沼の少なさ（0 で前と同じ。大きいほど沼が小さく少ない）
-  // 植物の種類ごとの生え方（無い種類は flora.ts の値のまま）
-  flora: Partial<Record<"conifer" | "cycad" | "rock" | "fern", FloraRule>>;
+  plants: PlantStyle;
+  // 植物の種類ごとの生え方（無い種類は flora.ts の値のまま）。トクサは、ここに書いたフィールドにだけ生える
+  flora: Partial<Record<"conifer" | "cycad" | "rock" | "fern" | "horsetail", FloraRule>>;
 };
 
 export const FIELD_LOOKS: Record<FieldId, FieldLook> = {
@@ -50,6 +58,7 @@ export const FIELD_LOOKS: Record<FieldId, FieldLook> = {
     },
     forest: { open: 0.5, riverside: 0.5, reach: 50, wobble: 0 },
     marshDry: 0,
+    plants: "hellCreek",
     flora: {},
   },
   // 赤い砂と泥の、季節で乾く平原。緑が濃いのは川や池のまわりだけ（docs/ghost-ranch.md）。
@@ -70,13 +79,19 @@ export const FIELD_LOOKS: Record<FieldId, FieldLook> = {
     // 森は川や池のまわりと、ところどころの林だけ
     forest: { open: 0.72, riverside: 0.8, reach: 35, wobble: 0.7 },
     marshDry: 0.12,
+    plants: "chinle",
     flora: {
-      // 針葉樹（化石の木 Agathoxylon。ナンヨウスギの仲間に近い）は、森（水辺と林）にだけ。白亜紀より少ない
-      conifer: { density: (f) => 1.2 * f, max: 1.2 },
+      // 針葉樹（化石の木 Agathoxylon）は、森（水辺と林）にだけ。白亜紀より少ない。
+      // いちばん太い幹（根元 約3m）から、高さ 約59m と推定されている（Ash & Creber 2000）。ふつうの木はもっと低いので、20〜38m にした。
+      // 枝は根元からてっぺんまで不規則につく、まっすぐな1本の幹の木（同じ論文）。今のナンヨウスギのような整った段にはしない
+      conifer: { density: (f) => 1.2 * f, max: 1.2, scale: [20, 38], width: [0.55, 0.85] },
       // ソテツの形は、チンル層のソテツとベネチテス類の代わり。水辺に近い所に少し
       cycad: { density: (f) => 0.1 + 0.6 * f, max: 0.7 },
       // シダは水辺に集まり、乾いた所はまばら
       fern: { density: (f) => 0.08 + 1.1 * f, max: 1.18 },
+      // 大きなトクサ（Neocalamites・Equisetites）は、水際に密に生える。チンル層のトクサの茎は太さ 7〜16mm（Equisetocaulis）。
+      // 高さの記録は見つけていないので、今のトクサの大きなものくらい（1〜2.4m）にした
+      horsetail: { perHectare: 1400, density: (_f, edge) => 0.04 + 1.5 * Math.max(0, 1 - Math.max(0, edge - 1) / 9), max: 1.54 },
     },
   },
 };

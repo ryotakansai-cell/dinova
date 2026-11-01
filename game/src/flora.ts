@@ -35,6 +35,11 @@ function rect(x: number, y: number, w: number, h: number): Rect {
 const FERN_UV = rect(0, 0, 256, 1024); // 根元が下、先が上
 const CYCAD_UV = rect(256, 0, 256, 1024);
 const SPRAY_UV = rect(512, 0, 512, 512); // 幹につく側が左、枝先が右
+// 三畳紀（チンル層の植物。fields.ts の plants が "chinle"）では、針葉樹の枝の場所に、枝（上半分）とトクサ（下半分）を描く。
+// フィールドは1つずつしか開かないので、絵の場所を分け合える
+const CHINLE = currentLook().plants === "chinle";
+const SHOOT_UV = rect(512, 0, 512, 256); // 幹につく側が左、枝先が右
+const HORSETAIL_UV = rect(512, 256, 512, 256); // 根元が左、先が右
 // 幹の皮は透明な所が無いので、縮小した絵（ミップマップ）でとなりの葉の透明な所がにじまないよう、内側だけを使う
 const BARK_UV = rect(528, 528, 224, 480);
 const CYCAD_BARK_UV = rect(784, 528, 224, 480);
@@ -207,6 +212,117 @@ function drawSpray(ctx: CanvasRenderingContext2D, rnd: () => number) {
   ctx.stroke();
 }
 
+// 三畳紀の針葉樹の枝。チンル層からは、短い錐のような葉（Pagiophyllum）やうろこのような葉（Brachyphyllum）の枝が見つかる。
+// 化石の木（Agathoxylon）にどの葉がついていたかは分かっていない（Ash & Creber 2000）ので、チンル層に多い錐のような葉にした。
+// 枝の軸から小枝が左右に出て、どれも短い葉が前向きにびっしりつく。メタセコイアの平たい葉の並びより、細くごつごつした枝になる
+function drawShoot(ctx: CanvasRenderingContext2D, rnd: () => number) {
+  const ox = 512;
+  const cy = 128;
+  // 錐のような葉を、軸 (x0, y0) から向き (dx, dy) へ len px ぶん、左右に前向きにつける
+  const awls = (x0: number, y0: number, dx: number, dy: number, len: number, leaf: number) => {
+    const px = -dy;
+    const py = dx;
+    for (let u = 0; u < len; u += 3.2) {
+      const n = leaf * (1 - 0.4 * (u / len));
+      for (const sg of [-1, 1]) {
+        const a = 0.75 + rnd() * 0.25;
+        const ex = Math.cos(a) * dx + sg * Math.sin(a) * px;
+        const ey = Math.cos(a) * dy + sg * Math.sin(a) * py;
+        const bx = x0 + dx * u;
+        const by = y0 + dy * u;
+        ctx.fillStyle = hsl(96 + rnd() * 16, 30 + rnd() * 14, 26 + rnd() * 14);
+        // 付け根が太く、先がとがった細い三角
+        ctx.beginPath();
+        ctx.moveTo(bx - dx * 1.6, by - dy * 1.6);
+        ctx.lineTo(bx + ex * n, by + ey * n);
+        ctx.lineTo(bx + dx * 1.6, by + dy * 1.6);
+        ctx.fill();
+      }
+    }
+  };
+  // 小枝のあいだの内側を、暗い緑で塗りつぶす（drawSpray と同じ理由。遠くで透明なすき間が縞になってちらつかないように）
+  ctx.fillStyle = hsl(104, 30, 19);
+  ctx.beginPath();
+  ctx.moveTo(ox + 8, cy);
+  for (const sg of [-1, 1]) {
+    for (let k = 0; k <= 20; k++) {
+      const s = sg < 0 ? k / 20 : 1 - k / 20;
+      const len = ((1 - s) * 80 + 18) * 0.7;
+      ctx.lineTo(ox + 8 + 492 * s * 0.95 + Math.cos(0.8) * len, cy + sg * Math.sin(0.8) * len);
+    }
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.lineCap = "round";
+  let side = 1;
+  for (let s = 0.04; s < 0.94; s += 0.065) {
+    side = -side;
+    const bx = ox + 8 + 492 * s;
+    const len = (1 - s) * 80 + 18;
+    const th = 0.8 + (rnd() - 0.5) * 0.3;
+    const dx = Math.cos(th);
+    const dy = side * Math.sin(th);
+    ctx.strokeStyle = "#4e4430";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(bx, cy);
+    ctx.lineTo(bx + dx * len, cy + dy * len);
+    ctx.stroke();
+    awls(bx, cy, dx, dy, len, 11);
+  }
+  ctx.strokeStyle = "#4e4430";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(ox + 8, cy);
+  ctx.lineTo(ox + 500, cy);
+  ctx.stroke();
+  awls(ox + 8, cy, 1, 0, 492, 12);
+}
+
+// 大きなトクサ（Neocalamites）の茎1本。節で区切られた緑の茎に、節ごとに細い葉が輪のようにつき、先に胞子をつくる穂がつく。
+// 横向きに描く（根元が左）。板に貼るときは、この横の向きを上へ向ける
+function drawHorsetail(ctx: CanvasRenderingContext2D, rnd: () => number) {
+  const x0 = 516;
+  const x1 = 1000;
+  const cy = 384;
+  const nodes = 13;
+  // 節ごとの葉（茎より先に描き、付け根を茎で隠す）
+  for (let k = 1; k < nodes; k++) {
+    const t = k / nodes;
+    const x = x0 + (x1 - x0) * t;
+    const len = 78 * (1 - t) + 18;
+    for (let j = 0; j < 9; j++) {
+      const sg = j % 2 ? 1 : -1;
+      const a = 0.35 + 0.75 * (j / 8) + (rnd() - 0.5) * 0.15;
+      ctx.strokeStyle = hsl(80 + rnd() * 14, 42 + rnd() * 12, 30 + rnd() * 12);
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x, cy);
+      // 先へ向かって少しそる
+      ctx.quadraticCurveTo(x + Math.cos(a) * len * 0.5, cy + sg * Math.sin(a) * len * 0.55, x + Math.cos(a * 0.8) * len, cy + sg * Math.sin(a * 0.8) * len);
+      ctx.stroke();
+    }
+  }
+  // 茎。黄みのある緑で、節は暗い帯
+  for (let k = 0; k < nodes; k++) {
+    const t0 = k / nodes;
+    const t1 = (k + 1) / nodes;
+    const w = 7 - 3.5 * t0;
+    ctx.fillStyle = hsl(74 + rnd() * 6, 40, 40 + rnd() * 6);
+    ctx.fillRect(x0 + (x1 - x0) * t0, cy - w / 2, (x1 - x0) * (t1 - t0) + 1, w);
+    // 縦のすじ（茎のみぞ）
+    ctx.fillStyle = "rgba(40,60,20,0.35)";
+    ctx.fillRect(x0 + (x1 - x0) * t0, cy - 0.6, (x1 - x0) * (t1 - t0), 1.2);
+    ctx.fillStyle = "#3b4520";
+    ctx.fillRect(x0 + (x1 - x0) * t1 - 2, cy - w / 2 - 1, 4, w + 2);
+  }
+  // 先の穂（胞子をつくる所）
+  ctx.fillStyle = "#7a6a3a";
+  ctx.beginPath();
+  ctx.ellipse(x1 + 4, cy, 12, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 // 幹の皮。メタセコイアは赤茶色で、縦に細く裂ける
 function drawBark(ctx: CanvasRenderingContext2D, rnd: () => number) {
   ctx.fillStyle = "#62402c";
@@ -305,7 +421,10 @@ function createAtlas(): THREE.Texture {
   const rnd = seeded(7);
   drawFern(ctx, rnd);
   drawCycad(ctx, rnd);
-  drawSpray(ctx, rnd);
+  if (CHINLE) {
+    drawShoot(ctx, rnd);
+    drawHorsetail(ctx, rnd);
+  } else drawSpray(ctx, rnd);
   drawBark(ctx, rnd);
   const pixels = ctx.getImageData(0, 0, ATLAS, ATLAS).data;
   // 透明な画素の色を暗い緑にしておく（canvas では透明な所の色が黒になり、葉のふちが黒く縁どられるため）
@@ -461,6 +580,97 @@ function coniferGeometry(tiers: number, perTier: number, sides: number, spread =
   return b.build();
 }
 
+// 三畳紀の針葉樹（化石の木 Agathoxylon。チンル層）。まっすぐな1本の幹に、枝が根元からてっぺんまで不規則につく（Ash & Creber 2000）。
+// 今のナンヨウスギのような整った段ではなく、枝の高さ・長さ・本数をばらつかせ、ところどころ枝の無い所を残す。
+// 高さ 1 で作り、置くときに 20〜38m に伸ばす。横幅は高さの 0.45〜0.7 倍（細長い木。fields.ts）
+function chinleConiferGeometry(branches: number, sides: number, spread = 1): THREE.BufferGeometry {
+  const b = new Builder();
+  const rnd = seeded(13);
+  trunk(b, 0.02, 0.004, -0.02, 0.97, sides, BARK_UV, 0.85);
+  for (let k = 0; k < branches; k++) {
+    // 下の方は枝がまばらで、上ほど多い（下の枝は、森の中では日が当たらず枯れ落ちやすい）
+    const t = Math.pow((k + rnd() * 0.8) / branches, 0.75);
+    const y = 0.22 + 0.72 * t;
+    // 長さは不規則に。上ほど短い（0.17 + 0.05 にしたら、枝が短くまばらで枯れ木や竹のように見えたので長くした）
+    const reach = (0.22 * Math.pow(1 - t, 0.5) + 0.07) * (0.6 + rnd() * 0.7);
+    const yaw = rnd() * Math.PI * 2;
+    // 1本の枝を、ひねりの違う2枚の板にする（横から見ても、上から見ても薄く見えないように）
+    for (const extra of [0, 1.2]) {
+      frond(b, {
+        base: new THREE.Vector3(0, y, 0),
+        yaw: yaw + extra * 0.15,
+        pitch: -0.05 + rnd() * 0.35 + t * 0.2, // 水平から少し上向き。上の枝ほど立つ
+        droop: 0,
+        length: reach,
+        width: reach * 0.8 * spread,
+        segs: 1,
+        uv: SHOOT_UV,
+        alongU: true,
+        roll: extra + (rnd() - 0.5) * 0.6,
+        shade: [0.45 + 0.3 * t, 0.8 + 0.2 * t],
+        center: new THREE.Vector3(0, y - 0.05, 0),
+      });
+    }
+  }
+  // てっぺん: 上向きの小さな枝を十字に2枚
+  for (const yaw of [0, Math.PI / 2]) {
+    frond(b, {
+      base: new THREE.Vector3(0, 0.9, 0),
+      yaw,
+      pitch: Math.PI / 2,
+      droop: 0,
+      length: 0.1,
+      width: 0.05,
+      segs: 1,
+      uv: SHOOT_UV,
+      alongU: true,
+      shade: [0.85, 1],
+      center: new THREE.Vector3(0, 0.85, 0),
+    });
+  }
+  return b.build();
+}
+
+// 大きなトクサの株。何本もの茎がほぼまっすぐ立ち、少しずつ傾く。茎1本は、十字に組んだ2枚の板（drawHorsetail の絵）。
+// 高さ 1 で作り、置くときに 1〜2.4m に伸ばす
+function horsetailGeometry(stems: number): THREE.BufferGeometry {
+  const b = new Builder();
+  const rnd = seeded(37);
+  for (let s = 0; s < stems; s++) {
+    const a = rnd() * Math.PI * 2;
+    const r = 0.06 + rnd() * 0.22;
+    const base = new THREE.Vector3(Math.cos(a) * r, 0.05, Math.sin(a) * r);
+    const length = 0.65 + rnd() * 0.35;
+    // 外側の茎ほど、外へ傾く
+    const lean = 0.06 + r * 0.6;
+    const axis = new THREE.Vector3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean));
+    const tip = base.clone().addScaledVector(axis, length);
+    // 茎の軸に直角な、たがいに直角な2つの向き（十字の板）。frond の roll は、ほぼ垂直の茎では幅がつぶれるので使わない
+    const yaw = rnd() * Math.PI;
+    const s1 = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw)).projectOnPlane(axis).normalize();
+    const s2 = new THREE.Vector3().crossVectors(axis, s1).normalize();
+    // 絵は横 512・縦 256 なので、板の幅は長さの半分にすると、絵がゆがまない
+    for (const side of [s1, s2]) stemCard(b, base, tip, side, length * 0.5, HORSETAIL_UV);
+  }
+  return b.build();
+}
+
+// 茎1本ぶんの板（根元 base から先 tip まで、幅 width、横の向き side）。絵の横の向き（u）を、根元から先へ合わせる。
+// 法線は株の中心から外向き（frond と同じ考え方）
+function stemCard(b: Builder, base: THREE.Vector3, tip: THREE.Vector3, side: THREE.Vector3, width: number, uv: Rect) {
+  const center = new THREE.Vector3(0, -0.3, 0);
+  const ids = [base, tip].map((p, i) =>
+    [-1, 1].map((sg) => {
+      const q = p.clone().addScaledVector(side, (sg * width) / 2);
+      const n = q.clone().sub(center).add(new THREE.Vector3(0, 0.4, 0)).normalize();
+      const u = i === 0 ? uv.u0 : uv.u1;
+      const v = sg < 0 ? uv.v0 : uv.v1;
+      return b.vertex(q, n, u, v, i === 0 ? 0.5 : 1); // 根元を暗く
+    }),
+  );
+  b.quad(ids[0][0], ids[0][1], ids[1][1], ids[1][0]);
+}
+
 // シダ。根元から葉が弧を描いて広がり、先は垂れる。内側の若い葉ほど立っている
 function fernGeometry(fronds: number, segs: number): THREE.BufferGeometry {
   const b = new Builder();
@@ -523,8 +733,9 @@ function rockGeometry(detail: number): THREE.BufferGeometry {
   g = mergeVertices(g); // 頂点をまとめておくと、法線がなめらかにつながる
   const pos = g.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
-  const stone = new THREE.Color(0x7b766c);
-  const moss = new THREE.Color(0x56663a);
+  // 三畳紀のフィールドは、赤茶色の砂岩で、乾いているのでコケは少ない
+  const stone = new THREE.Color(CHINLE ? 0x8a6450 : 0x7b766c);
+  const moss = new THREE.Color(CHINLE ? 0x6e6a44 : 0x56663a);
   const c = new THREE.Color();
   for (let k = 0; k < pos.count; k++) {
     const x = pos.getX(k);
@@ -639,9 +850,10 @@ function withLodFade<M extends THREE.Material>(
 }
 
 // 植物の種類の名前。区画の中の植物を数える（genki.ts）・植える（main.ts）・保存する（craft/save.ts）ときに使う
-export type FloraKind = "conifer" | "cycad" | "rock" | "fern";
-// 植えられる種類（岩は植物ではないので植えない）
-export type PlantableKind = Exclude<FloraKind, "rock">;
+// トクサ（horsetail）は三畳紀のフィールドにだけ生える（fields.ts の flora に書いたフィールドだけ）
+export type FloraKind = "conifer" | "cycad" | "rock" | "fern" | "horsetail";
+// 植えられる種類（岩は植物ではないので植えない。トクサは、まだ植える道具に入れていない）
+export type PlantableKind = Exclude<FloraKind, "rock" | "horsetail">;
 export type PlantedPlant = { kind: PlantableKind; x: number; z: number };
 
 type Kind = {
@@ -653,8 +865,8 @@ type Kind = {
   lodDistance: number; // カメラからこれより遠いと、簡単な形にする（m）
   band: number; // 近い形と遠い形を混ぜて入れ替える幅（m）。lodDistance の前後 band/2 ずつ
   perHectare: number; // 1ha（100m 四方）あたりの本数のめやす（density が 1 の所）
-  // その場所の生えやすさ（0〜maxDensity）。森の濃さ（land.ts の forestAt）などから決める。無ければどこでも 1
-  density?: (x: number, z: number, forest: number) => number;
+  // その場所の生えやすさ（0〜maxDensity）。森の濃さ（land.ts の forestAt）と、水の縁からの距離 edge（m）などから決める。無ければどこでも 1
+  density?: (x: number, z: number, forest: number, edge: number) => number;
   maxDensity?: number;
   scale: [number, number]; // 大きさの幅（m）
   width?: [number, number]; // 高さに対する横幅の倍率（針葉樹だけ。細いメタセコイア〜広がるヌマスギ）
@@ -919,24 +1131,43 @@ function farTreeTexture(): THREE.Texture {
   c.width = 128;
   c.height = 128;
   const ctx = c.getContext("2d")!;
-  // 幹
-  ctx.fillStyle = "#4a3222";
-  ctx.fillRect(29, 96, 6, 32);
-  // 枝の段（下ほど広い）。左を明るく、右を暗くして、丸みのある木に見せる
-  for (let s = 0; s < 6; s++) {
-    const top = 4 + s * 17;
-    const half = 8 + s * 4.6;
-    const g = ctx.createLinearGradient(32 - half, 0, 32 + half, 0);
-    g.addColorStop(0, "#4f6e35");
-    g.addColorStop(0.55, "#33502a");
-    g.addColorStop(1, "#22381c");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(32, top);
-    ctx.lineTo(32 + half, top + 26);
-    ctx.lineTo(32 - half, top + 26);
-    ctx.closePath();
-    ctx.fill();
+  if (CHINLE) {
+    // 三畳紀の針葉樹（chinleConiferGeometry）: 細長く、枝の茂みが不規則にかたまる。下の方は幹が見える
+    ctx.fillStyle = "#4a3426";
+    ctx.fillRect(30, 30, 4, 98);
+    const rnd = seeded(5);
+    for (let k = 0; k < 16; k++) {
+      const y = 6 + Math.pow(k / 15, 0.8) * 80;
+      const half = 6 + (y / 86) * 14 * (0.6 + rnd() * 0.6);
+      const g = ctx.createLinearGradient(32 - half, 0, 32 + half, 0);
+      g.addColorStop(0, "#4c6834");
+      g.addColorStop(0.55, "#30492a");
+      g.addColorStop(1, "#21341c");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(32 + (rnd() - 0.5) * 6, y, half, 5 + rnd() * 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // 幹
+    ctx.fillStyle = "#4a3222";
+    ctx.fillRect(29, 96, 6, 32);
+    // 枝の段（下ほど広い）。左を明るく、右を暗くして、丸みのある木に見せる
+    for (let s = 0; s < 6; s++) {
+      const top = 4 + s * 17;
+      const half = 8 + s * 4.6;
+      const g = ctx.createLinearGradient(32 - half, 0, 32 + half, 0);
+      g.addColorStop(0, "#4f6e35");
+      g.addColorStop(0.55, "#33502a");
+      g.addColorStop(1, "#22381c");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(32, top);
+      ctx.lineTo(32 + half, top + 26);
+      ctx.lineTo(32 - half, top + 26);
+      ctx.closePath();
+      ctx.fill();
+    }
   }
   // 真上から見た木: 枝先がぎざぎざの丸。真ん中（てっぺん）を明るく
   const g = ctx.createRadialGradient(96, 32, 2, 96, 32, 30);
@@ -1111,8 +1342,9 @@ export class Flora {
     this.kinds = [
       {
         id: "conifer",
-        near: coniferGeometry(11, 5, 6),
-        far: coniferGeometry(6, 4, 4, 1.3),
+        // 三畳紀は、まっすぐな幹に不規則な枝の木（chinleConiferGeometry）
+        near: CHINLE ? chinleConiferGeometry(40, 6) : coniferGeometry(11, 5, 6),
+        far: CHINLE ? chinleConiferGeometry(16, 4, 1.6) : coniferGeometry(6, 4, 4, 1.3),
         material: leaf,
         key: "leaf",
         lodDistance: 110,
@@ -1186,15 +1418,36 @@ export class Flora {
         shadow: false,
         avoidFences: false,
       },
+      {
+        // 大きなトクサ。水際に密に生える（三畳紀のフィールドだけ。下で、fields.ts に生え方が無いフィールドでは外す）
+        id: "horsetail",
+        near: horsetailGeometry(11),
+        far: horsetailGeometry(5),
+        material: leaf,
+        key: "leaf",
+        lodDistance: 45,
+        band: 10,
+        perHectare: 1400,
+        scale: [1, 2.4],
+        // シダと同じく、遠くでは数画素なので描かない
+        cull: { distance: 170, band: 30 },
+        reach: 0.35,
+        shadow: false,
+        avoidFences: false,
+      },
     ];
-    // フィールドごとの生え方（fields.ts）で上書きする。白亜紀の終わりは上の値のまま
+    // フィールドごとの生え方（fields.ts）で上書きする。白亜紀の終わりは上の値のまま。
+    // トクサは、生え方を書いたフィールドにだけ置く（ほかのフィールドでは種類ごと外し、描画の手間もかけない）
     const rules = currentLook().flora;
+    this.kinds = this.kinds.filter((k) => k.id !== "horsetail" || rules.horsetail);
     for (const k of this.kinds) {
       const rule = rules[k.id];
       if (!rule) continue;
-      k.density = (_x, _z, forest) => rule.density(forest);
+      k.density = (_x, _z, forest, edge) => rule.density(forest, edge);
       k.maxDensity = rule.max;
       if (rule.perHectare !== undefined) k.perHectare = rule.perHectare;
+      if (rule.scale) k.scale = rule.scale;
+      if (rule.width) k.width = rule.width;
     }
     this.layers = this.kinds.map((k) => new Layer(k, this.group));
     const conifer = this.kinds[0];
@@ -1248,12 +1501,13 @@ export class Flora {
       // 水辺かは高さの計算でしか分からないので、濃くなる前と後の、生えやすい方で比べる（針葉樹は森が濃いほど、ソテツは薄いほど生える）
       if (kind.density) {
         const f = forestAt(x, z);
-        if (r[2] * max > Math.max(kind.density(x, z, f), kind.density(x, z, Math.min(1, f + riverside)))) continue;
+        // 水の縁からの距離もまだ分からないので、いちばん生えやすい水際（0m）として比べる
+        if (r[2] * max > Math.max(kind.density(x, z, f, 0), kind.density(x, z, Math.min(1, f + riverside), 0))) continue;
       }
       const land = landAt(x, z);
       // 水の中には、どの種類も置かない
       if (land.h < WATER_Y - WET) continue;
-      if (kind.density && r[2] * max > kind.density(x, z, forestAt(x, z, land.edge))) continue;
+      if (kind.density && r[2] * max > kind.density(x, z, forestAt(x, z, land.edge), land.edge)) continue;
       const cut = this.cuts.get(chunkKey(c.cx, c.cz));
       if (cut && cut.some((p) => Math.abs(p.x - x) < 0.05 && Math.abs(p.z - z) < 0.05)) continue;
       if (clears) {
@@ -1318,7 +1572,7 @@ export class Flora {
     for (const c of this.chunks.values()) {
       c.patches.forEach((p, k) => {
         const kind = this.kinds[k].id;
-        if (!p || kind === "rock") return;
+        if (!p || kind === "rock" || kind === "horsetail") return;
         for (let i = 0; i < p.n; i++) if (p.planted[i]) out.push({ kind, x: p.x[i], z: p.z[i] });
       });
     }
@@ -1328,7 +1582,7 @@ export class Flora {
   // 植物と岩を1本ずつ数える。group(x, z) が返す番号（区画の番号など）ごとに、種類ごとの数を足す。-1 は数えない。
   // area は数える範囲（区画をすべて囲む四角）。その範囲の塊は、まだ作っていなければ作ってから数える
   countBy(group: (x: number, z: number) => number, groups: number, area?: { x0: number; z0: number; x1: number; z1: number }): Record<FloraKind, number>[] {
-    const out = Array.from({ length: groups }, () => ({ conifer: 0, cycad: 0, rock: 0, fern: 0 }));
+    const out = Array.from({ length: groups }, () => ({ conifer: 0, cycad: 0, rock: 0, fern: 0, horsetail: 0 }));
     if (!area || !groups) return out;
     for (const { patch: p, k } of this.patchesIn(area.x0, area.z0, area.x1, area.z1, [0, 1, 2, 3])) {
       const id = this.kinds[k].id;
