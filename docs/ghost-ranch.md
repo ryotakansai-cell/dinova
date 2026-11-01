@@ -189,7 +189,20 @@ Claude の推しは Hesperosuchus 2（赤茶）・Effigia 1（灰色に赤さび
 
 **できた参考画像**: `references/hesperosuchus-ref-v1.jpg`・`references/effigia-ref-v1.jpg`（2752×1536・各 約2.2MB）。
 Gemini の「フルサイズの画像をダウンロード」で落とした（オーナーの許可をもらって。保存は `.jfif` だったので名前を変えた。中身は JPEG）。
-次は `tools/trellis2/README.md` の手順で、背景を消して TRELLIS.2 で3Dにする（Hugging Face の枠は1日2体ほど）
+### 3Dにした（2026-11-01）
+
+| 段階 | Hesperosuchus | Effigia |
+| --- | --- | --- |
+| 背景を消す（rembg） | 体の範囲 (84, 336)〜(2711, 1446) | (241, 128)〜(2710, 1451) |
+| TRELLIS.2（seed 0・1024・30万面） | 65.5秒、面 297,424 | 65.0秒、面 289,605 |
+| 2万面に減らす | 0.94MB（向きはそのまま。頭が -Y） | 0.93MB |
+| 色の明るさ（モデル ÷ 参考画像） | 0.914（R 0.945・G 0.924・B 0.865） | 0.861（R 0.880・G 0.859・B 0.830） |
+
+- 横・斜め・前から撮って確かめた（`models/trellis2/<種>/renders/`）。Hesperosuchus: 4本足が地面・前足はまっすぐ下・背中の骨の板の列・口を閉じる。
+  Effigia: 二足・小さな腕は体の前で宙・くちばし・しっぽは地面につかない。前から見ても、体に厚みがあり足は左右に分かれる
+- 色は参考画像より少し暗い。前の種と同じく、骨と動きを付けたあとに `tools/glb/texture_brightness.py` で明るくする
+- **次: 骨と動き**。種のファイル（`tools/blender/species/`）に、モデルを輪切りにして測った関節の位置を書く。
+  Effigia は二足（`rig_biped.py`。コエロフィシスが手本）、Hesperosuchus は後ろ足の長い四足（`rig_quadruped.py`。ステゴサウルスが手本）
 
 ## 地面の写真の素材（2026-11-01 候補）
 
