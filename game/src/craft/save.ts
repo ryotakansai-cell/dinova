@@ -8,6 +8,7 @@ import type { PlantableKind, PlantedPlant } from "../flora";
 import { PLANTABLE } from "../genki";
 import { GRID, HALF, cellKey } from "../grid";
 import { START_PATH } from "./park";
+import { DEFAULT_FIELD, currentFieldId } from "../world/fields";
 
 export type Mode = "manage" | "free";
 
@@ -47,7 +48,8 @@ export type ManageState = {
 const MODE_KEY = "dinova.mode";
 // 形を変えたら番号を上げる（古い形を読み違えないように）。
 // 項目を足すだけなら上げない（sanitize が無い項目を初めの値にするので、上げて今までの保存を捨てるより良い。2026-10-22 の freeDig・market）
-const STATE_KEY = "dinova.manage.v1";
+// フィールドごとに別のパークにする（白亜紀の終わりは前からの名前のまま。別のフィールドの恐竜や植物が混ざらないように）
+const STATE_KEY = currentFieldId() === DEFAULT_FIELD ? "dinova.manage.v1" : `dinova.manage.v1.${currentFieldId()}`;
 
 const perSpecies = (v: number) => Object.fromEntries(SPECIES_IDS.map((s) => [s, v])) as Record<SpeciesId, number>;
 

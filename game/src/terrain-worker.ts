@@ -2,9 +2,11 @@
 // 塊1つは数千の頂点で、1点ずつ高さと色を数式で出すと 数ms〜10ms かかる。カメラを動かすたびに画面の処理と同じスレッドで作ると、
 // そのたびに画面が引っかかるので、別のスレッドで作って、できた数字の配列だけを画面の側（terrain.ts）へ渡す
 
+import { setFieldId, type FieldId } from "./world/fields";
 import { groundAt } from "./world/land";
 
-export type TileRequest = { id: number; x0: number; z0: number; size: number; segs: number };
+// field: どのフィールドの地面か（Worker は URL も保存も読めないので、画面の側から毎回渡す）
+export type TileRequest = { id: number; x0: number; z0: number; size: number; segs: number; field: FieldId };
 export type TileResult = { id: number; positions: Float32Array; normals: Float32Array; colors: Float32Array };
 
 // 塊のふちから下へ垂らす「すそ」の頂点の数（ふち1周ぶん）。となりの塊と細かさがちがうと、つなぎ目にすき間ができるので、すそで隠す。
@@ -12,7 +14,8 @@ export type TileResult = { id: number; positions: Float32Array; normals: Float32
 const skirtCount = (segs: number) => segs * 4;
 
 self.onmessage = (e: MessageEvent<TileRequest>) => {
-  const { id, x0, z0, size, segs } = e.data;
+  const { id, x0, z0, size, segs, field } = e.data;
+  setFieldId(field);
   const step = size / segs;
   const n = segs + 1;
   // 法線を出すため、ふちの外側にも1列ずつ高さを取る（(n + 2) × (n + 2)）

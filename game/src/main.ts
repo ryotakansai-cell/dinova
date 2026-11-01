@@ -18,6 +18,7 @@ import { fitShadowToView } from "./shadow";
 import { createQuality } from "./quality";
 import { createDaytime } from "./daytime";
 import { NEW_LOOK, OLD_LOOK, createLook } from "./look";
+import { currentFieldId } from "./world/fields";
 import { createCraft, type Craft } from "./craft/craft";
 import { createClock } from "./clock";
 import { createWalk } from "./walk";
@@ -266,6 +267,16 @@ function plantInRect(kind: PlantableKind, n: number, i0: number, j0: number, i1:
 
 // 「自由に作る」の最初のパーク。経営モードでは使わず、保存した柵と恐竜を組み立てる（craft/craft.ts）
 function buildFreeLayout() {
+  // 白亜紀の終わり以外のフィールドは、柵を置かず、そのフィールドの生き物だけを放す。
+  // 下の区画は、時代のちがう恐竜を区画に分けて見せていたころ（柵の動物園）の形なので
+  if (currentFieldId() === "rhaetian") {
+    // コエロフィシスは1か所から千頭近く見つかっているので、群れに見えるよう4頭
+    spawn("coelophysis", mid - 2, mid + 3);
+    spawn("coelophysis", mid, mid + 4);
+    spawn("coelophysis", mid + 2, mid + 2);
+    spawn("coelophysis", mid - 1, mid + 6);
+    return;
+  }
   addFreeRects();
   fences.updateRegions();
   spawn("triceratops", mid - 7, mid - 3);

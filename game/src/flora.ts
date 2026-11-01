@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { heightAt } from "./terrain";
+import { currentLook } from "./world/fields";
 import { WATER_Y, WET, forestAt, landAt } from "./world/land";
 
 // 白亜紀の終わり（ティラノのいた北アメリカ西部、ヘル・クリーク層）の植物にならう。
@@ -1186,6 +1187,15 @@ export class Flora {
         avoidFences: false,
       },
     ];
+    // フィールドごとの生え方（fields.ts）で上書きする。白亜紀の終わりは上の値のまま
+    const rules = currentLook().flora;
+    for (const k of this.kinds) {
+      const rule = rules[k.id];
+      if (!rule) continue;
+      k.density = (_x, _z, forest) => rule.density(forest);
+      k.maxDensity = rule.max;
+      if (rule.perHectare !== undefined) k.perHectare = rule.perHectare;
+    }
     this.layers = this.kinds.map((k) => new Layer(k, this.group));
     const conifer = this.kinds[0];
     this.farTrees = new FarTrees(this.group, conifer.cull.distance, conifer.cull.band);
@@ -1221,6 +1231,7 @@ export class Flora {
     const x0 = c.cx * CHUNK;
     const z0 = c.cz * CHUNK;
     const clears = this.clears.get(chunkKey(c.cx, c.cz));
+    const riverside = currentLook().forest.riverside;
     const r = new Array<number>(RANDS_PER_PLANT);
     for (let t = 0; t < tries; t++) {
       for (let i = 0; i < RANDS_PER_PLANT; i++) r[i] = rand();
@@ -1233,11 +1244,11 @@ export class Flora {
         const rr = (Math.hypot(x, z) / OPEN_RADIUS) * 0.55;
         if (rr < 0.55 && r[2] > rr * rr) continue;
       }
-      // 森の濃さで生えない所は、地形の高さを計算する前に外す。水辺では森が最大 0.5 濃くなる（水辺かは高さの計算でしか分からない）ので、
-      // 濃くなる前と後の、生えやすい方で比べる（針葉樹は森が濃いほど、ソテツは薄いほど生える）
+      // 森の濃さで生えない所は、地形の高さを計算する前に外す。水辺では森が濃くなる（どれだけかはフィールドごと。fields.ts）が、
+      // 水辺かは高さの計算でしか分からないので、濃くなる前と後の、生えやすい方で比べる（針葉樹は森が濃いほど、ソテツは薄いほど生える）
       if (kind.density) {
         const f = forestAt(x, z);
-        if (r[2] * max > Math.max(kind.density(x, z, f), kind.density(x, z, Math.min(1, f + 0.5)))) continue;
+        if (r[2] * max > Math.max(kind.density(x, z, f), kind.density(x, z, Math.min(1, f + riverside)))) continue;
       }
       const land = landAt(x, z);
       // 水の中には、どの種類も置かない

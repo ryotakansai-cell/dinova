@@ -15,7 +15,8 @@ import type { Cell } from "../grid";
 import type { Flora, PlantableKind } from "../flora";
 import type { Quality } from "../quality";
 import { isDinoTool, setHintExtra, setToolInfo, setToolsVisible, type Tool } from "../ui";
-import { fieldTitle, inField, notInFieldShort, notInFieldText, speciesEra } from "../data/field";
+import { FIELDS, fieldTitle, inField, notInFieldShort, notInFieldText, speciesEra } from "../data/field";
+import { FIELD_IDS, chooseField, currentFieldId } from "../world/fields";
 import type { Zukan } from "../zukan/zukan";
 import { createDigPanel, type DigResult } from "./dig";
 import { DIG_SITE, createDigSite } from "./digsite";
@@ -423,6 +424,12 @@ export function createCraft(world: World) {
     renderLab();
   }
 
+  // メニューのフィールドのボタンに添える、景色のひとこと
+  const FIELD_NOTES: Record<(typeof FIELD_IDS)[number], string> = {
+    maastrichtian: "川と森と沼の、湿った低地（ヘル・クリーク層）",
+    rhaetian: "赤い砂と泥の、乾いた季節のある平原（ゴースト・ランチ）",
+  };
+
   // --- メニュー（遊び方の切り替え・最初からやり直す）
   function openMenu(confirmReset = false) {
     menu.innerHTML = `<header class="cp-head"><h2>メニュー</h2><button type="button" class="cp-close" aria-label="閉じる">✕</button></header>
@@ -446,6 +453,13 @@ export function createCraft(world: World) {
             }`
           : ""
       }
+      <h3>フィールド</h3>
+      <div class="menu-modes">
+        ${FIELD_IDS.map(
+          (id) => `<button type="button" data-field="${id}" aria-pressed="${id === currentFieldId()}"><b>${FIELDS[id].name}</b>
+            <small>${fieldTitle(FIELDS[id]).slice(FIELDS[id].name.length)}${FIELD_NOTES[id]}</small></button>`,
+        ).join("")}
+      </div>
       <h3>画質</h3>
       <div class="menu-modes">
         <button type="button" data-quality="auto" aria-pressed="${world.quality.auto}"><b>自動</b>
@@ -464,6 +478,13 @@ export function createCraft(world: World) {
       b.onclick = () => {
         setMode(b.dataset.mode as Mode);
         menu.close();
+      };
+    }
+    // フィールドを変えると、地形・植物・恐竜を作り直すので、ページを読み込み直す（経営のパークはフィールドごとに別に保存してある）
+    for (const b of menu.querySelectorAll<HTMLButtonElement>("[data-field]")) {
+      b.onclick = () => {
+        if (b.dataset.field !== currentFieldId()) chooseField(b.dataset.field as (typeof FIELD_IDS)[number]);
+        else menu.close();
       };
     }
     for (const b of menu.querySelectorAll<HTMLButtonElement>("[data-quality]")) {

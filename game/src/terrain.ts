@@ -4,6 +4,7 @@
 // 塊の中身（頂点の高さ・色・向き）は Web Worker（terrain-worker.ts）が作る。画面の処理と同じスレッドで作ると、カメラを動かすたびに引っかかるため
 
 import * as THREE from "three";
+import { currentFieldId } from "./world/fields";
 import { heightAt } from "./world/land";
 import type { TileRequest, TileResult } from "./terrain-worker";
 
@@ -89,7 +90,7 @@ export function createTerrain() {
       while (slot.busy < 2 && queue.length) {
         const t = queue.shift()!;
         if (t.mesh || !t.pending) continue;
-        const req: TileRequest = { id: nextId, x0: t.x0, z0: t.z0, size: t.size, segs: t.segs };
+        const req: TileRequest = { id: nextId, x0: t.x0, z0: t.z0, size: t.size, segs: t.segs, field: currentFieldId() };
         byId.set(nextId++, t);
         slot.w.postMessage(req);
         slot.busy++;

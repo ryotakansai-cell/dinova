@@ -2,12 +2,14 @@
 // どこまでも続く世界を、カメラのまわりだけその場で作るため、どこを聞かれても同じ答えを返す（docs/field.md の「地続きの世界」）。
 // 3D の描画（three.js の Mesh）は使わない。地形を作る Web Worker（terrain-worker.ts）からも、同じ数式をそのまま呼ぶため
 //
-// 景色は、ヘル・クリーク層（白亜紀の終わり）にならう: 海に近い低い平原を、曲がりくねった大きな川と小川が流れ、
+// 景色の数式（川・丘・池）は全部のフィールドで同じで、地面の色・森の濃さ・沼の多さだけをフィールドごとに変える（fields.ts）。
+// 白亜紀の終わりの景色は、ヘル・クリーク層にならう: 海に近い低い平原を、曲がりくねった大きな川と小川が流れ、
 // 森・池・沼がある（habitats.ts の facts）。研究に忠実にするため、高い山の間ではなく、どこまでも続く低地にした。
 // 西の遠くだけは高くなる（山地から川が土を運んできた低地、という見え方にするため。図鑑に書くなら出典を確かめてから）
 
 import * as THREE from "three";
 import { fbm } from "./noise";
+import { currentLook } from "./fields";
 
 // 水面の高さ（m）。川も池も沼も、全部この高さにそろえる。低い平原なので水面は1つでよく、
 // 水面を1枚の板で描ける（場所ごとに水面の高さがちがうと、どこまでも続く世界では水を描くのが難しいため）
@@ -190,7 +192,8 @@ function isoDistance(f: (x: number, z: number) => number, x: number, z: number):
 }
 const creekField = (x: number, z: number) => fbm(x / 420 + 17.3, z / 420 - 5.1, 11, 3);
 // 0.42・260m にしたら、真ん中から 200m あたりに幅 200m ほどの大きな沼ができたので、小さく少なくした
-const marshField = (x: number, z: number) => fbm(x / 190 - 3.7, z / 190 + 9.2, 31, 3) - 0.5;
+// 乾いたフィールドでは、値を下げて沼を小さく少なくする（fields.ts の marshDry）
+const marshField = (x: number, z: number) => fbm(x / 190 - 3.7, z / 190 + 9.2, 31, 3) - 0.5 - currentLook().marshDry;
 
 // --- 水場をくぼませる
 // 水の中・岸の形。e は水の縁からの距離（m。マイナスは水の中）、depth はその点の水の深さ（水の中のとき）、
@@ -271,24 +274,38 @@ export function wetnessAt(x: number, z: number): number {
   return 1 - smoothstep(sample(x, z).edge / 5);
 }
 
-// 森の濃さ（0〜1）。数百 m ごとに森と開けた所（シダの原）が入れかわり、水辺は木が多い（湿った低地の森。メタセコイアやヌマスギのような木）
+// 森の濃さ（0〜1）。数百 m ごとに森と開けた所（シダの原）が入れかわり、水辺は木が多い（湿った低地の森。メタセコイアやヌマスギのような木）。
+// どれだけ森になるか・水辺でどれだけ濃くなるかは、フィールドごと（fields.ts の forest）
 export function forestAt(x: number, z: number, edge = Infinity): number {
-  // 0.45 からにすると、ほとんど森になったので、開けた所が広くなるよう 0.5 からにした
-  const f = smoothstep((0.5 + 0.5 * fbm(x / 380 + 4.1, z / 380 - 2.6, 41, 3) - 0.5) / 0.2);
-  const riverside = 0.5 * (1 - smoothstep((edge - 6) / 50));
-  return Math.min(1, f + riverside);
+  const { open, riverside, reach, wobble } = currentLook().forest;
+  // 白亜紀の終わりは open 0.5。0.45 にすると、ほとんど森になったので、開けた所が広くなるよう 0.5 にした
+  const f = smoothstep((0.5 + 0.5 * fbm(x / 380 + 4.1, z / 380 - 2.6, 41, 3) - open) / 0.2);
+  // 水辺の森の幅を、場所でゆらす（wobble。池のまわりが円い帯になって作り物に見えないように）
+  const r = wobble ? reach * (1 - wobble + 2 * wobble * (0.5 + 0.5 * fbm(x / 16 - 3.9, z / 16 + 7.2, 61, 3))) : reach;
+  const side = riverside * (1 - smoothstep((edge - 6) / r));
+  return Math.min(1, f + side);
 }
 
-// 地面の色（0〜1 の RGB）。白亜紀には芝生のような草原は無かったので、コケやシダの深い緑に、土の色を混ぜる
-const MOSS = [0x4f / 255, 0x6a / 255, 0x2e / 255];
-const FERN = [0x3d / 255, 0x5a / 255, 0x24 / 255];
-const SOIL = [0x6e / 255, 0x5a / 255, 0x3c / 255];
-const DRY = [0x7d / 255, 0x74 / 255, 0x45 / 255];
-const FOREST_FLOOR = [0x35 / 255, 0x45 / 255, 0x22 / 255];
-const ROCK = [0x86 / 255, 0x7e / 255, 0x6c / 255];
-// 水辺の泥と、水の底。水際が緑のままだと、水が地面の上に置いた板に見えるため
-const MUD = [0x4b / 255, 0x3f / 255, 0x2c / 255];
-const BED = [0x3a / 255, 0x33 / 255, 0x24 / 255];
+// 地面の色（0〜1 の RGB）。色の値はフィールドごと（fields.ts の ground）。
+// 白亜紀の終わりは、芝生のような草原は無かったので、コケやシダの深い緑に、土の色を混ぜる。
+// 水辺の泥と水の底は、水際が緑のままだと、水が地面の上に置いた板に見えるため
+const rgb = (c: number) => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+let paletteOf: object | null = null;
+let P: Record<"base" | "base2" | "patch" | "hill" | "forestFloor" | "rock" | "mud" | "bed", number[]> & { riparian: number[] | null };
+// フィールドの色を、混ぜやすい形（0〜1 の配列）にしておく。フィールドが変わったときだけ作り直す
+function palette() {
+  const look = currentLook();
+  if (paletteOf !== look) {
+    const g = look.ground;
+    P = {
+      base: rgb(g.base), base2: rgb(g.base2), patch: rgb(g.patch), hill: rgb(g.hill),
+      forestFloor: rgb(g.forestFloor), rock: rgb(g.rock), mud: rgb(g.mud), bed: rgb(g.bed),
+      riparian: look.riparian ? rgb(look.riparian.color) : null,
+    };
+    paletteOf = look;
+  }
+  return P;
+}
 function mix(c: number[], to: number[], t: number) {
   for (let i = 0; i < 3; i++) c[i] += (to[i] - c[i]) * t;
 }
@@ -297,17 +314,27 @@ export function groundAt(x: number, z: number, out: number[]): number {
   const { h, edge } = sample(x, z);
   const n1 = Math.sin(x * 0.21 + z * 0.13) * Math.cos(z * 0.17 - x * 0.07);
   const n2 = Math.sin(x * 0.05 - z * 0.06 + 1.3);
-  out[0] = MOSS[0];
-  out[1] = MOSS[1];
-  out[2] = MOSS[2];
-  mix(out, FERN, 0.5 + 0.5 * n1);
-  if (n2 > 0.45) mix(out, SOIL, (n2 - 0.45) * 1.2);
-  if (h > PLAIN + 2) mix(out, DRY, Math.min(0.5, (h - PLAIN - 2) * 0.4)); // 丘の上は少し乾いた色
-  mix(out, FOREST_FLOOR, 0.5 * forestAt(x, z, edge)); // 森の中は暗い
-  if (h > 25) mix(out, ROCK, smoothstep((h - 25) / 40)); // 西の山地の高い所は岩の色
+  const c = palette();
+  out[0] = c.base[0];
+  out[1] = c.base[1];
+  out[2] = c.base[2];
+  mix(out, c.base2, 0.5 + 0.5 * n1);
+  if (n2 > 0.45) mix(out, c.patch, (n2 - 0.45) * 1.2);
+  if (h > PLAIN + 2) mix(out, c.hill, Math.min(0.5, (h - PLAIN - 2) * 0.4)); // 丘の上は少し乾いた色
+  // 水辺の緑（乾いたフィールドだけ）。森の暗さより先に混ぜ、水辺の森の下も緑に寄せる
+  const rip = currentLook().riparian;
+  if (rip && c.riparian) {
+    // 緑の届く幅と濃さを場所でゆらす。同じ幅にすると、池のまわりがきれいな円の帯になって作り物に見えたため
+    // ゆらす波の長さは池（半径 6〜8m）より短く。45m にしたら、1つの池のまわりではほとんど変わらず、円のままだった
+    const reach = rip.reach * (0.25 + 1.1 * (0.5 + 0.5 * fbm(x / 16 + 8.3, z / 16 - 1.7, 53, 3)));
+    const patchy = 0.55 + 0.45 * (0.5 + 0.5 * fbm(x / 9 + 2.1, z / 9 + 6.4, 59, 2));
+    mix(out, c.riparian, rip.amount * patchy * (1 - smoothstep((edge - 2) / reach)));
+  }
+  mix(out, c.forestFloor, 0.5 * forestAt(x, z, edge)); // 森の中は暗い
+  if (h > 25) mix(out, c.rock, smoothstep((h - 25) / 40)); // 西の山地の高い所は岩の色
   const wet = 1 - smoothstep(edge / 5);
-  if (wet > 0) mix(out, MUD, wet * 0.85);
-  if (wet >= 1) mix(out, BED, 0.6);
+  if (wet > 0) mix(out, c.mud, wet * 0.85);
+  if (wet >= 1) mix(out, c.bed, 0.6);
   // three.js は頂点の色を「リニア」（明るさをそのまま足し算できる形）として受け取る。上の色は画面の色（sRGB）の数なので、変換して渡す。
   // 前は THREE.Color が自動で変換していた。変換しないと、地面が白っぽく薄く見えた
   for (let i = 0; i < 3; i++) out[i] = out[i] <= 0.04045 ? out[i] / 12.92 : ((out[i] + 0.055) / 1.055) ** 2.4;

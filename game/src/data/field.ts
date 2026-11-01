@@ -8,18 +8,22 @@ import { HABITATS } from "./habitats";
 import { STAGES, type Stage } from "./periods";
 import { SPECIES_INFO } from "./species";
 import { era } from "../zukan/html";
+import { currentFieldId, type FieldId } from "../world/fields";
 
 export type Field = {
   name: string; // 子どもにも分かる名前
   stages: Stage[]; // この期（古い順。2つ以上の期をまとめることもある）
 };
 
+// 大地の見た目（地面の色・植物の生え方）は world/fields.ts。名前（id）は同じものを使う
 export const FIELDS = {
   maastrichtian: { name: "白亜紀の終わり", stages: [STAGES.maastrichtian] },
-} satisfies Record<string, Field>;
+  // 2026-11-01。景色はゴースト・ランチ。年代は研究で分かれていて、図鑑と同じレーティアン期にした（docs/ghost-ranch.md）
+  rhaetian: { name: "三畳紀の終わり", stages: [STAGES.rhaetian] },
+} satisfies Record<FieldId, Field>;
 
-// 今のフィールド
-export const FIELD: Field = FIELDS.maastrichtian;
+// 今のフィールド（URL の ?field= か、☰ メニューで選んだもの。world/fields.ts）
+export const FIELD: Field = FIELDS[currentFieldId()];
 
 // フィールドの年代（100万年前）
 export function fieldRange(f: Field = FIELD): { min: number; max: number } {

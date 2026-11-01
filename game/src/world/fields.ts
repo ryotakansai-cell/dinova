@@ -1,0 +1,130 @@
+// フィールドごとの大地の見た目（2026-11-01）。地面の色・森の濃さ・沼の多さ・植物の生え方を、フィールドごとに1か所にまとめる。
+// 地形の数式（land.ts）と植物（flora.ts）はここの値を読むだけ。地形を作る Web Worker からも読むので、
+// three.js も図鑑のデータも読み込まない（Worker が重くなるため）。どの生き物を放せるかは data/field.ts
+//
+// フィールドは「期」でくくる（docs/safari.md）。
+//   maastrichtian: 白亜紀の終わり。景色はヘル・クリーク層（湿った低地・森・池と沼）
+//   rhaetian: 三畳紀の終わり。景色はゴースト・ランチ（ロック・ポイント層。赤い砂と泥の半乾燥の平原。docs/ghost-ranch.md）
+
+export type FieldId = "maastrichtian" | "rhaetian";
+export const FIELD_IDS: FieldId[] = ["maastrichtian", "rhaetian"];
+export const DEFAULT_FIELD: FieldId = "maastrichtian";
+
+type Rgb = number; // 0xRRGGBB（画面の色、sRGB）
+
+// 植物の生え方。forest は森の濃さ（0〜1。水辺で濃くなる分もふくむ。land.ts の forestAt）
+export type FloraRule = {
+  perHectare?: number; // 1ha あたりの本数のめやす（無ければ flora.ts の値）
+  density: (forest: number) => number; // その場所の生えやすさ（0〜max）
+  max: number;
+};
+
+export type FieldLook = {
+  // 地面の色。base と base2 をまだらに混ぜ、patch をところどころに、丘の上は hill、森の中は forestFloor、水辺は mud、水の底は bed
+  ground: { base: Rgb; base2: Rgb; patch: Rgb; hill: Rgb; forestFloor: Rgb; rock: Rgb; mud: Rgb; bed: Rgb };
+  // 水辺の緑（水の縁から何 m まで、どの色に寄せるか）。乾いたフィールドで、川や池のまわりだけ緑が濃いのを出す
+  riparian?: { color: Rgb; reach: number; amount: number };
+  forest: {
+    open: number; // 森になる所の少なさ（乱数の地図がこれを超えた所が森。0.5 で半分くらい）
+    riverside: number; // 水辺で森がどれだけ濃くなるか
+    reach: number; // 水辺の森が、水の縁から何 m まで続くか
+    wobble: number; // 水辺の森の幅を、場所でどれだけゆらすか（0〜1。0 はゆらさない）
+  };
+  marshDry: number; // 沼の少なさ（0 で前と同じ。大きいほど沼が小さく少ない）
+  // 植物の種類ごとの生え方（無い種類は flora.ts の値のまま）
+  flora: Partial<Record<"conifer" | "cycad" | "rock" | "fern", FloraRule>>;
+};
+
+export const FIELD_LOOKS: Record<FieldId, FieldLook> = {
+  // 前からの見た目のまま（数字は land.ts と flora.ts にあった値を移した）
+  maastrichtian: {
+    ground: {
+      base: 0x4f6a2e, // コケ
+      base2: 0x3d5a24, // シダ
+      patch: 0x6e5a3c, // 土
+      hill: 0x7d7445, // 丘の上の乾いた色
+      forestFloor: 0x354522,
+      rock: 0x867e6c,
+      mud: 0x4b3f2c,
+      bed: 0x3a3324,
+    },
+    forest: { open: 0.5, riverside: 0.5, reach: 50, wobble: 0 },
+    marshDry: 0,
+    flora: {},
+  },
+  // 赤い砂と泥の、季節で乾く平原。緑が濃いのは川や池のまわりだけ（docs/ghost-ranch.md）。
+  // 色は、ロック・ポイント層の「赤茶色・灰色がかった赤のシルト岩と細かい砂岩」から。地面の上の植物はまばらなので、岩と砂の色が出る
+  rhaetian: {
+    ground: {
+      base: 0x8a5a3e, // 赤茶色のシルト
+      base2: 0x9a6c4a, // 少し明るい砂
+      patch: 0x6a6436, // 低い植物がまとまって生えた所
+      hill: 0xa77d58, // 丘の上の、風で運ばれた明るい砂
+      forestFloor: 0x55502e, // 木の下の、落ち葉とシダ
+      rock: 0x8e6a52,
+      mud: 0x5e3b2a, // 赤い泥
+      bed: 0x42291e,
+    },
+    // 水の縁から 25m まで、トクサやシダの緑に寄せる
+    riparian: { color: 0x4d5a2a, reach: 25, amount: 0.8 },
+    // 森は川や池のまわりと、ところどころの林だけ
+    forest: { open: 0.72, riverside: 0.8, reach: 35, wobble: 0.7 },
+    marshDry: 0.12,
+    flora: {
+      // 針葉樹（化石の木 Agathoxylon。ナンヨウスギの仲間に近い）は、森（水辺と林）にだけ。白亜紀より少ない
+      conifer: { density: (f) => 1.2 * f, max: 1.2 },
+      // ソテツの形は、チンル層のソテツとベネチテス類の代わり。水辺に近い所に少し
+      cycad: { density: (f) => 0.1 + 0.6 * f, max: 0.7 },
+      // シダは水辺に集まり、乾いた所はまばら
+      fern: { density: (f) => 0.08 + 1.1 * f, max: 1.18 },
+    },
+  },
+};
+
+const STORE_KEY = "dinova.field";
+
+function isFieldId(v: unknown): v is FieldId {
+  return typeof v === "string" && (FIELD_IDS as string[]).includes(v);
+}
+
+// 今のフィールド。URL の ?field=rhaetian、なければこのブラウザで前に選んだもの、なければ白亜紀の終わり。
+// Worker の中では URL も保存も読めないので、白亜紀の終わりから始まり、塊を頼まれたときに setFieldId で合わせる
+function initialFieldId(): FieldId {
+  try {
+    const url = new URLSearchParams(self.location.search).get("field");
+    if (isFieldId(url)) return url;
+    const saved = typeof localStorage !== "undefined" ? localStorage.getItem(STORE_KEY) : null;
+    if (isFieldId(saved)) return saved;
+  } catch {
+    // 保存が使えないブラウザ（プライベートブラウズなど）では、いつも白亜紀の終わり
+  }
+  return DEFAULT_FIELD;
+}
+
+let fieldId: FieldId = initialFieldId();
+
+export function currentFieldId(): FieldId {
+  return fieldId;
+}
+
+export function currentLook(): FieldLook {
+  return FIELD_LOOKS[fieldId];
+}
+
+// Worker 用。画面の側は、フィールドを変えるとページを読み込み直す（chooseField）
+export function setFieldId(id: FieldId) {
+  fieldId = id;
+}
+
+// フィールドを選んで、ページを読み込み直す（地形・植物・恐竜を全部作り直すため）
+export function chooseField(id: FieldId) {
+  try {
+    localStorage.setItem(STORE_KEY, id);
+  } catch {
+    // 保存できなければ URL だけで切り替える
+  }
+  const url = new URL(location.href);
+  url.searchParams.delete("field");
+  if (id !== DEFAULT_FIELD) url.searchParams.set("field", id);
+  location.href = url.toString();
+}
