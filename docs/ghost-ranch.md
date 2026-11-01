@@ -174,6 +174,23 @@
 
 選んだら、前の種と同じく、その1枚を切り出して新しい会話に添付し、「Recreate this exact … as ONE single image (not a grid)」で1枚にしてもらう（`docs/morrison.md`）。
 
+### 作ったこと（2026-11-01。Claude が Chrome の拡張で Gemini を操作）
+
+上の2つの文で 2×2 を1回ずつ。4つとも研究のチェックを通った（Hesperosuchus: 足が体の真下・前足が細い・背中の骨の板・口を閉じる。Effigia: 二足・腕が地面につかない・くちばし・骨の板なし）。
+Claude の推しは Hesperosuchus 2（赤茶）・Effigia 1（灰色に赤さびの首）だったが、**オーナーが選んだのは Hesperosuchus 3（オリーブ灰色に斑点）・Effigia 3（赤茶にクリームののど）**
+（Hesperosuchus はワニのように水辺の緑で待ちぶせ、Effigia は赤い地面に溶けて、のどの色は仲間への合図、と説明できる）。
+
+今回は、切り出して新しい会話に添付せず、**同じ会話のまま「Recreate variation (3) … as ONE single image (not a grid, no text, no labels, no numbers)」と頼んだら、1回で1枚になった**（2×2 を引きずらなかった）。
+
+- Effigia: 1回でチェックを全部通った
+- Hesperosuchus: 1回目は **前足が宙に浮いて指がぶら下がった（二足の姿勢）** のと、**口の線に歯が見えた**。1つずつ直してもらった:
+  - 「Change only one thing: it is a four-legged walker, so BOTH front legs must stand on the ground. …」→ 4本とも地面に
+  - 「Change only one thing: the mouth is fully closed and covered by scaly lips like a lizard, so NO teeth at all are visible …」→ 歯が消えた
+
+**できた参考画像**: `references/hesperosuchus-ref-v1.jpg`・`references/effigia-ref-v1.jpg`（2752×1536・各 約2.2MB）。
+Gemini の「フルサイズの画像をダウンロード」で落とした（オーナーの許可をもらって。保存は `.jfif` だったので名前を変えた。中身は JPEG）。
+次は `tools/trellis2/README.md` の手順で、背景を消して TRELLIS.2 で3Dにする（Hugging Face の枠は1日2体ほど）
+
 ## 地面の写真の素材（2026-11-01 候補）
 
 ambientCG（CC0。作者の表示は要らず、ゲームに入れて配ってよい。https://docs.ambientcg.com/license/ ）から、見本を見比べて三畳紀の4つの使い道に選んだ。
