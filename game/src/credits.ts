@@ -28,6 +28,13 @@ const CREDITS: Credit[] = [
     url: "https://threejs.org/",
     note: "MIT License・Copyright © 2010-2026 three.js authors",
   },
+  {
+    // CC0 なので表示は要らないが、使った素材の出どころが分かるように書いておく（2026-11-01）
+    what: "地面の写真の素材（三畳紀のフィールド）",
+    name: "ambientCG",
+    url: "https://ambientcg.com/",
+    note: "CC0（Ground068・Ground080・Ground100・Ground103）",
+  },
 ];
 
 export function createCredits() {

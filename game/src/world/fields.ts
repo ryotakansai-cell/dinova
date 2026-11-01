@@ -39,6 +39,17 @@ export type FieldLook = {
   };
   marshDry: number; // 沼の少なさ（0 で前と同じ。大きいほど沼が小さく少ない）
   plants: PlantStyle;
+  // 地面の写真の素材（ambientCG。CC0）。無いフィールドは、前と同じ色だけの地面。
+  // 素材の色は、地面の色（ground）に「模様と明暗」として掛け合わせる（素材の色の平均で割る）。色あいはフィールドの地面の色が決める
+  textures?: {
+    // 0 土・1 砂・2 コケ・3 泥（land.ts の LAYER）。public/textures/ground/<名前>-color.webp と -normal.webp
+    layers: [string, string, string, string];
+    // 色の絵の平均の色（リニア）。tools で測った値（docs/ghost-ranch.md の「地面の写真の素材」）
+    avg: [number, number, number][];
+    tile: number; // 絵1枚が地面の何 m か
+    detail: number; // 模様の強さ（0 は無し、1 は素材の明暗をそのまま）
+    bump: number; // 凹凸の強さ
+  };
   // 植物の種類ごとの生え方（無い種類は flora.ts の値のまま）。トクサは、ここに書いたフィールドにだけ生える
   flora: Partial<Record<"conifer" | "cycad" | "rock" | "fern" | "horsetail", FloraRule>>;
 };
@@ -80,6 +91,18 @@ export const FIELD_LOOKS: Record<FieldId, FieldLook> = {
     forest: { open: 0.72, riverside: 0.8, reach: 35, wobble: 0.7 },
     marshDry: 0.12,
     plants: "chinle",
+    textures: {
+      layers: ["ground103", "ground080", "ground068", "ground100"],
+      avg: [
+        [0.1996, 0.1426, 0.0841],
+        [0.4598, 0.3444, 0.1642],
+        [0.1649, 0.1086, 0.0257],
+        [0.183, 0.1368, 0.0616],
+      ],
+      tile: 4,
+      detail: 0.85,
+      bump: 1,
+    },
     flora: {
       // 針葉樹（化石の木 Agathoxylon）は、森（水辺と林）にだけ。白亜紀より少ない。
       // いちばん太い幹（根元 約3m）から、高さ 約59m と推定されている（Ash & Creber 2000）。ふつうの木はもっと低いので、20〜38m にした。

@@ -132,11 +132,88 @@
 - 灰色でてっぺんがコケの緑の岩が、赤い地面の上で浮いて見える。岩の色もフィールドごとにする
 - 経営モードの発掘場は、どのフィールドでも同じ（川岸の崖）
 
-## オーナーに決めてほしいこと
+## いっしょにいた生き物の3Dモデル（2026-11-01 準備）
 
-- レーティアン期（今の図鑑と同じ）でよいか
-- フィールドに足す生き物の順番（Claude の案: *Effigia* → *Hesperosuchus* の仲間 → フィトサウルス。物語に要るものから）
-- 地面の写真の素材（CC0）を、三畳紀から使い始めるか（白亜紀の終わりは今のままにして比べられる）
+作り方は `docs/3d-models.md`（Gemini で参考画像 → TRELLIS.2 → Blender）。参考画像はオーナーが Gemini で作る。
+
+### 選んだ順番（Claude の案）
+
+1. **ワニの遠い親せき（*Hesperosuchus agilis*）**: 第1話「共食い？」の答えそのもの。コエロフィシスのおなかの中の骨は、
+   子どものコエロフィシスではなく、初期のワニ形類の骨だった（太ももの骨の形と、骨の中の組織が *Hesperosuchus* と合う。Nesbitt ら 2006, Biology Letters）
+2. ***Effigia okeeffeae***: 恐竜そっくりなのに、ワニの側の仲間（Nesbitt & Norell 2006）。「似ているのに仲間ではない（収れん）」の学び
+
+### 研究で分かること（見た目のチェック）
+
+*Hesperosuchus agilis*
+- 小さく身軽な4本足。足は体の真下にまっすぐ（今のワニのように横へ張り出さない）、つま先で立つ（Wikipedia の Description。Clark ら 2000 などを引く）
+- 後ろ足は大きく強く、前足は小さく細い。指は5本。しっぽはしっかりしていて、体の釣り合いをとる
+- 背中に、少し重なる四角い鱗板（骨の板）が2列。首の後ろから大きくなり、胴から先は背骨1つに1対。板にはまっすぐな稜
+- 頭は高く幅のせまい三角形で、口先へ細くなる（今のワニより獣脚類に近い形）。歯は笹の葉の形でふちがぎざぎざ。唇で隠れていた、という考えもある
+- 大きさ: ジャッカルくらい（Margulis-Ohnuma ら 2026 の報道）。体長の数字は確かめられていない
+- **2026年の新しい研究**: ゴースト・ランチで1948年に掘られた、2頭のワニの親せきが入った石を CT で調べ直し、口先の短い方を新しい属 *Eosphorosuchus lacrimosa* にした
+  （Margulis-Ohnuma ら 2026, Proceedings of the Royal Society B。ScienceDaily の記事で確かめた。論文の本文は読んでいない）。
+  「2頭とも *Hesperosuchus* と思われていた」。恐竜ニュースや図鑑の「最近分かったこと」に使える
+
+*Effigia okeeffeae*
+- 二足で歩く。首が長く、歯の無いくちばしの頭（上あごの前の骨に歯が無く、角質のくちばしがあったかもしれない。Nesbitt 2007 の要旨）
+- 前足は小さく、体を支えない（紹介記事。要確認）
+- 食べ物: やわらかい植物を食べた草食、という考えが今の主流。ダチョウのようについばんだ説は、頭の骨の強さの計算から疑われている（Wikipedia）
+- 大きさ: 約2m とする紹介が多い。論文の数字は確かめられていない
+- **鱗板（骨の板）があったかは、資料が食い違う**。目立つ鱗板は付けず、図鑑に「分かっていない」と書く
+
+色はどちらも分かっていない。赤い砂と泥の半乾燥の平原（`docs/ghost-ranch.md` の「環境」）なので、砂色・赤茶・オリーブの、背中が濃くお腹が淡い形が理にかなう。
+コエロフィシス（明るい黄土色に赤茶のしま）と見分けられる色にする。
+
+### Gemini への頼み方（新しい会話・英語）
+
+*Hesperosuchus*（2×2 の色違い）:
+> Photorealistic 3D render like a museum scientific model of Hesperosuchus agilis, a small Late Triassic crocodile relative (an early crocodylomorph), about the size of a jackal. Slender and lightly built. It walks on four legs held straight under the body, NOT sprawled sideways like a modern crocodile, standing on its toes. Hind legs long and strong, front legs shorter and thinner, five fingers. Tall, narrow, triangular skull that tapers to a narrower snout. Mouth closed, lips cover the teeth, no teeth visible. Two rows of small, square, slightly overlapping bony armor plates with a low ridge run along the neck, back and tail. Long tail held off the ground. Scaly skin, no feathers. Exact side view, head on the left, full body visible, legs slightly apart, plain light grey background, soft studio lighting, NO outlines, NO ink lines. Show 4 color variations in a 2x2 grid, all with a darker back and paler belly, suited to a dry red-sand floodplain: (1) sandy beige with dark brown blotches, (2) reddish brown with faint dark bands, (3) olive grey with speckles, (4) dusty tan with a dark stripe along each side.
+
+*Effigia*（2×2 の色違い）:
+> Photorealistic 3D render like a museum scientific model of Effigia okeeffeae, a Late Triassic reptile that looks like an ostrich dinosaur but is a crocodile relative, about 2 meters long. It walks on two long hind legs held straight under the body. Very small, short arms that do not touch the ground. Long slender neck. Small head with large eyes and a toothless horny beak, no teeth at all. Long tail held straight back, off the ground. Scaly skin, no feathers, no large armor plates. Exact side view, head on the left, full body visible, legs slightly apart, plain light grey background, soft studio lighting, NO outlines, NO ink lines. Show 4 color variations in a 2x2 grid, all with a darker back and paler belly, suited to a dry red-sand floodplain: (1) warm grey with rust-colored neck, (2) pale ochre with brown spots, (3) reddish brown with a cream throat, (4) olive tan with thin dark stripes.
+
+選んだら、前の種と同じく、その1枚を切り出して新しい会話に添付し、「Recreate this exact … as ONE single image (not a grid)」で1枚にしてもらう（`docs/morrison.md`）。
+
+## 地面の写真の素材（2026-11-01 候補）
+
+ambientCG（CC0。作者の表示は要らず、ゲームに入れて配ってよい。https://docs.ambientcg.com/license/ ）から、見本を見比べて三畳紀の4つの使い道に選んだ。
+色はフィールドの地面の色（`fields.ts` の ground）を掛け合わせて赤みを出すので、素材は「模様と凹凸」を主に見て選んだ。
+
+| 使い道 | 素材 | 見た目 | 1K-JPG の zip |
+| --- | --- | --- | --- |
+| 平原の土（シルト） | Ground103 | きめの細かい茶色の土 | 9.6MB |
+| 丘の上の砂（風で積もった砂） | Ground080 | 風の波もようの砂 | 6.9MB |
+| 水辺の緑（コケ） | Ground068 | コケと、赤みのある土と石 | 10.1MB |
+| 水際の泥 | Ground100 | 層になったぬれた泥（川底） | 6.1MB |
+
+- 草が入った素材（Ground037 など）は、三畳紀に草が無いので使わない
+- ゲームに入れるのは、色（Color）と凹凸（NormalGL）の2枚だけを 1024px の WebP にしたもの（`game/public/textures/ground/`。8枚で 1.9MB）。
+  オーナーの許可をもらって zip を落とし（2026-11-01。合計 32.8MB、案内どおりの大きさ）、作業用フォルダで Pillow で WebP にした（zip はリポジトリに入れない）
+- クレジットに ambientCG を足した（CC0 なので要らないが、出どころが分かるように）
+
+### 貼り方（`game/src/ground-material.ts`）
+
+- 地面の頂点ごとに、4つの素材の割合（土・砂・コケ・泥）を持たせる。割合は、地面の色を混ぜるのと同じ順番・同じ量で混ぜる（`land.ts` の `groundAt` に `layers` を渡す）ので、色と素材がずれない。
+  計算は地形の Worker の中（`terrain-worker.ts`）
+- 素材の色は、地面の色に「模様と明暗」として掛ける（素材の色 ÷ 素材の平均の色）。色あいはフィールドの地面の色が決めるので、素材の茶色が赤い地面を濁さない。
+  平均の色は、作業用のスクリプトでリニアの色にして測った（`fields.ts` の `textures.avg`）
+- 真上から投影（世界の x・z）。絵1枚 4m。くり返しを崩すため、2.7倍の大きさで 37度回したもう1枚を重ねる
+- 凹凸の絵は、シェーダーの中で地面の向きから横・縦の向きを作って当てる（地形に接線が無いため）
+- 素材のフィールドだけシェーダーを変える。**白亜紀の終わりは前と同じ**（地面の数式を、前の land.ts と4万か所くらべて差 0。素材も貼られない）
+
+### 確かめたこと（アプリの中のブラウザ）
+
+- 歩くモードの目の高さ: 素材なしは平らな茶色、素材ありは土の粒・小石・コケのまだら・凹凸が見える
+- 斜め上から: 同じ模様のくり返しは目立たない
+- 重さ: 1フレーム 約1.1ms で、素材の強さ 0 と同じ（手元の 3060 Ti）
+- スマホの実機・性能の低いノートパソコンでは確かめていない（絵が 8枚ふえる。読み込みは 1.9MB）
+
+## 決めたこと（2026-11-01 オーナー）
+
+- 年代はレーティアン期（今の図鑑と同じ）で作った
+- 三畳紀の生き物と、地面の写真の素材を進める（生き物の順番は上の「選んだ順番」が Claude の案）
+- **経営モードは物語のゲームに入れない**（別のゲームにする。前からの決定）。これからは経営のための作業をしない。
+  フィールドごとのセーブ（`dinova.manage.v1.rhaetian`）は作ってしまったが、今のコードを消すかは決めていない
 
 ## 出典（今回見たページ）
 

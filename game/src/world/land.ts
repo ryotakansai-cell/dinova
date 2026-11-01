@@ -309,8 +309,16 @@ function palette() {
 function mix(c: number[], to: number[], t: number) {
   for (let i = 0; i < 3; i++) c[i] += (to[i] - c[i]) * t;
 }
-// 高さと水辺の距離をまとめて返す（地形を作るときに、高さと色で同じ計算を2回しないため）
-export function groundAt(x: number, z: number, out: number[]): number {
+// 地面の写真の素材の割合（fields.ts の textures があるフィールドだけ）。0 土・1 砂・2 コケ・3 泥。
+// 色を混ぜるのと同じ順番・同じ割合で、素材の割合も混ぜる（色と素材がずれないように）
+export const LAYER = { soil: 0, sand: 1, moss: 2, mud: 3 } as const;
+function mixLayer(w: number[] | undefined, layer: number, t: number) {
+  if (!w) return;
+  for (let i = 0; i < 4; i++) w[i] += ((i === layer ? 1 : 0) - w[i]) * t;
+}
+// 高さと水辺の距離をまとめて返す（地形を作るときに、高さと色で同じ計算を2回しないため）。
+// layers を渡すと、地面の写真の素材の割合（4つ）も入れる
+export function groundAt(x: number, z: number, out: number[], layers?: number[]): number {
   const { h, edge } = sample(x, z);
   const n1 = Math.sin(x * 0.21 + z * 0.13) * Math.cos(z * 0.17 - x * 0.07);
   const n2 = Math.sin(x * 0.05 - z * 0.06 + 1.3);
@@ -318,9 +326,18 @@ export function groundAt(x: number, z: number, out: number[]): number {
   out[0] = c.base[0];
   out[1] = c.base[1];
   out[2] = c.base[2];
+  if (layers) layers.splice(0, 4, 1, 0, 0, 0);
   mix(out, c.base2, 0.5 + 0.5 * n1);
-  if (n2 > 0.45) mix(out, c.patch, (n2 - 0.45) * 1.2);
-  if (h > PLAIN + 2) mix(out, c.hill, Math.min(0.5, (h - PLAIN - 2) * 0.4)); // 丘の上は少し乾いた色
+  // 丘の上の明るい砂（風の波もようの素材）は、平原のまだら（base2）にも少し混ぜる
+  mixLayer(layers, LAYER.sand, 0.25 * (0.5 + 0.5 * n1));
+  if (n2 > 0.45) {
+    mix(out, c.patch, (n2 - 0.45) * 1.2);
+    mixLayer(layers, LAYER.moss, (n2 - 0.45) * 1.2);
+  }
+  if (h > PLAIN + 2) {
+    mix(out, c.hill, Math.min(0.5, (h - PLAIN - 2) * 0.4)); // 丘の上は少し乾いた色
+    mixLayer(layers, LAYER.sand, Math.min(1, (h - PLAIN - 2) * 0.8));
+  }
   // 水辺の緑（乾いたフィールドだけ）。森の暗さより先に混ぜ、水辺の森の下も緑に寄せる
   const rip = currentLook().riparian;
   if (rip && c.riparian) {
@@ -328,12 +345,22 @@ export function groundAt(x: number, z: number, out: number[]): number {
     // ゆらす波の長さは池（半径 6〜8m）より短く。45m にしたら、1つの池のまわりではほとんど変わらず、円のままだった
     const reach = rip.reach * (0.25 + 1.1 * (0.5 + 0.5 * fbm(x / 16 + 8.3, z / 16 - 1.7, 53, 3)));
     const patchy = 0.55 + 0.45 * (0.5 + 0.5 * fbm(x / 9 + 2.1, z / 9 + 6.4, 59, 2));
-    mix(out, c.riparian, rip.amount * patchy * (1 - smoothstep((edge - 2) / reach)));
+    const t = rip.amount * patchy * (1 - smoothstep((edge - 2) / reach));
+    mix(out, c.riparian, t);
+    mixLayer(layers, LAYER.moss, t);
   }
-  mix(out, c.forestFloor, 0.5 * forestAt(x, z, edge)); // 森の中は暗い
-  if (h > 25) mix(out, c.rock, smoothstep((h - 25) / 40)); // 西の山地の高い所は岩の色
+  const forest = forestAt(x, z, edge);
+  mix(out, c.forestFloor, 0.5 * forest); // 森の中は暗い
+  mixLayer(layers, LAYER.moss, 0.6 * forest);
+  if (h > 25) {
+    mix(out, c.rock, smoothstep((h - 25) / 40)); // 西の山地の高い所は岩の色
+    mixLayer(layers, LAYER.soil, smoothstep((h - 25) / 40));
+  }
   const wet = 1 - smoothstep(edge / 5);
-  if (wet > 0) mix(out, c.mud, wet * 0.85);
+  if (wet > 0) {
+    mix(out, c.mud, wet * 0.85);
+    mixLayer(layers, LAYER.mud, wet);
+  }
   if (wet >= 1) mix(out, c.bed, 0.6);
   // three.js は頂点の色を「リニア」（明るさをそのまま足し算できる形）として受け取る。上の色は画面の色（sRGB）の数なので、変換して渡す。
   // 前は THREE.Color が自動で変換していた。変換しないと、地面が白っぽく薄く見えた

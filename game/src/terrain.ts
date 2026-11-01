@@ -5,6 +5,7 @@
 
 import * as THREE from "three";
 import { currentFieldId } from "./world/fields";
+import { createGroundMaterial } from "./ground-material";
 import { heightAt } from "./world/land";
 import type { TileRequest, TileResult } from "./terrain-worker";
 
@@ -60,7 +61,8 @@ export type Terrain = ReturnType<typeof createTerrain>;
 
 export function createTerrain() {
   const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
+  // 地面の写真の素材を貼るかは、フィールドで決まる（ground-material.ts）
+  const material = createGroundMaterial();
   const tiles = new Map<string, Tile>();
   const byId = new Map<number, Tile>();
   let nextId = 1;
@@ -105,6 +107,7 @@ export function createTerrain() {
     geo.setAttribute("position", new THREE.BufferAttribute(r.positions, 3));
     geo.setAttribute("normal", new THREE.BufferAttribute(r.normals, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(r.colors, 3));
+    if (r.layers) geo.setAttribute("aLayers", new THREE.BufferAttribute(r.layers, 4));
     geo.setIndex(indexFor(t.segs));
     geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, material);
