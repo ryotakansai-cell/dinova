@@ -5,13 +5,12 @@ import { Dino, type SpeciesId } from "./dinos";
 import { FLYER_SPECIES, Flyer, type FlyerSpeciesId } from "./flyers";
 import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
 import { createFlora, distToSegment, type PlantableKind } from "./flora";
-import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner, type Cell } from "./grid";
+import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
 import { createTerrain, heightAt } from "./terrain";
 import { createToolbar, isDinoTool, setStatus, type Tool } from "./ui";
 import { createWater, isWaterAt, isWaterCell } from "./water";
-import { createGenki } from "./genki";
+import { PLANT_PER_TAP, createGenki } from "./genki";
 import { createGenkiView, type GenkiView } from "./genki-view";
-import { PLANT } from "./data/economy";
 import { createZukan } from "./zukan/zukan";
 import { createCredits } from "./credits";
 import { fitShadowToView } from "./shadow";
@@ -19,7 +18,7 @@ import { createQuality } from "./quality";
 import { createDaytime } from "./daytime";
 import { NEW_LOOK, OLD_LOOK, createLook } from "./look";
 import { currentFieldId } from "./world/fields";
-import { createCraft, type Craft } from "./craft/craft";
+import { createSandbox, type Sandbox } from "./sandbox";
 import { createClock } from "./clock";
 import { createWalk } from "./walk";
 
@@ -120,8 +119,8 @@ async function spawnFlyer(species: FlyerSpeciesId, x: number, z: number) {
   refreshStatus();
 }
 
-// 経営モード（craft/）。下で作る。作る前に refreshStatus が呼ばれることがあるので undefined も許す
-let craft: Craft | undefined;
+// 「自由に作る」とメニュー（sandbox.ts）。下で作る。作る前に植物を植える・知らせを出すことは無いが、型のため undefined も許す
+let sandbox: Sandbox | undefined;
 // 元気の見せ方（genki-view.ts）。道具の列のあとで作るので、それまでは undefined
 let genkiView: GenkiView | undefined;
 
@@ -140,8 +139,7 @@ function refreshStatus() {
   const genkiLine = ["😊", "😐", "😢"].filter((f) => faces.has(f)).map((f) => `${f}${faces.get(f)}`).join(" ");
   genkiView?.refresh();
   setStatus(
-    (craft?.statusText() ?? "") +
-      `🦕 恐竜 ${dinos.length}頭` + (flyers.length ? `・${FLYER_SPECIES.pteranodon.name} ${flyers.length}（空）` : "") +
+    `🦕 恐竜 ${dinos.length}頭` + (flyers.length ? `・${FLYER_SPECIES.pteranodon.name} ${flyers.length}（空）` : "") +
       (fences.regions.length ? `・区画 ${fences.regions.length}` : "") +
       (genkiLine ? `\n元気: ${genkiLine}（恐竜を${matchMedia("(pointer: coarse)").matches ? "タップ" : "クリック"}で様子）` : "") +
       (escaped ? `\n⚠ 脱走中: ${escaped}` : "") +
@@ -227,12 +225,11 @@ function tryPlant(kind: PlantableKind, x: number, z: number): boolean {
   if (!landInMap(x, z)) return false;
   return flora.plant(kind, x, z, (reach) => !nearFence(x, z, 1.5 + reach));
 }
-// 植える道具で、p をタップした。シダは5本をまわりに散らして植える。植えられた本数だけ払う
+// 植える道具で、p をタップした。シダは5本をまわりに散らして植える
 function plantAt(p: THREE.Vector3) {
   const kind = genkiView!.plantKind;
-  const want = PLANT[kind].perTap;
-  if (!landInMap(p.x, p.z)) return craft!.notify("水の中や、遊べる範囲の外には植えられない");
-  // 先に置ける所を決めてから払う（払ったのに植えられない、が起きないように）
+  const want = PLANT_PER_TAP[kind];
+  if (!landInMap(p.x, p.z)) return sandbox!.notify("水の中や、遊べる範囲の外には植えられない");
   const spots: { x: number; z: number }[] = [];
   for (let tries = 0; spots.length < want && tries < want * 6; tries++) {
     const r = want > 1 ? 0.6 + Math.random() * 1.6 : 0;
@@ -240,14 +237,10 @@ function plantAt(p: THREE.Vector3) {
     const s = { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r };
     if (landInMap(s.x, s.z) && !nearFence(s.x, s.z, 1.5)) spots.push(s);
   }
-  if (!spots.length) return craft!.notify("柵に近すぎて植えられない");
-  // 全部植えられるだけのお金があるかを先に確かめ、植えた本数だけ払う（枝が柵にかかって植えられない分は払わない）
-  if (!craft!.payPlants(kind, spots.length, true)) return;
+  if (!spots.length) return sandbox!.notify("柵に近すぎて植えられない");
   let planted = 0;
   for (const s of spots) if (tryPlant(kind, s.x, s.z)) planted++;
-  craft!.payPlants(kind, planted);
-  if (!planted) craft!.notify("柵に近すぎて植えられない（大きな植物ほど、柵から離して植える）");
-  craft!.changed();
+  if (!planted) sandbox!.notify("柵に近すぎて植えられない（大きな植物ほど、柵から離して植える）");
   refreshStatus();
 }
 // w×h マスの四角の中に、真ん中に近いマスから n 本植える（「自由に作る」の最初のパーク用）
@@ -265,7 +258,7 @@ function plantInRect(kind: PlantableKind, n: number, i0: number, j0: number, i1:
   }
 }
 
-// 「自由に作る」の最初のパーク。経営モードでは使わず、保存した柵と恐竜を組み立てる（craft/craft.ts）
+// 「自由に作る」の最初のパーク（sandbox.ts が起動のときに組み立てる）
 function buildFreeLayout() {
   // 白亜紀の終わり以外のフィールドは、柵を置かず、そのフィールドの生き物だけを放す。
   // 下の区画は、時代のちがう恐竜を区画に分けて見せていたころ（柵の動物園）の形なので
@@ -405,12 +398,7 @@ let dragStart: { i: number; j: number } | null = null;
 let dragPointer: number | null = null;
 // 指では、柵を壊す・恐竜を置くのを、離したとき（タップ）にする。触れた瞬間にすると、2本指の操作の1本目でも壊したり置いたりしてしまうため
 let pendingTap: { id: number; x: number; y: number } | null = null;
-// 道をなぞっている指（またはマウス）の id と、最後に通ったマス（2026-10-26。docs/guests.md）
-let pathStroke: { id: number; last: Cell | null } | null = null;
 function cancelTouchAction() {
-  // なぞっている途中で2本目の指が触れたら、そこまでの道は残して終わる（払ったお金と合うように）
-  if (pathStroke) craft?.changed();
-  pathStroke = null;
   dragStart = null;
   dragPointer = null;
   pendingTap = null;
@@ -427,7 +415,7 @@ const selectTool = createToolbar((t) => {
   cancelTouchAction();
   setTapFenceStart(null);
   previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
-  genkiView?.showPicker(t === "plant", craft?.mode === "manage");
+  genkiView?.showPicker(t === "plant");
   genkiView?.setShowAll(t === "plant");
 });
 selectTool("view");
@@ -447,26 +435,20 @@ const zukan = createZukan();
 // クレジットのボタンは、図鑑のさらに後ろ（いちばん右）に置く
 createCredits();
 
-craft = createCraft({
-  scene, camera, fences, dinos, flora, zukan, quality, spawn, selectTool, buildFreeLayout, clear: clearWorld, clock: gameClock,
-  addFence(key) {
-    fences.add(key);
-    clearAroundFence(key);
-  },
+sandbox = createSandbox({
+  dinos, zukan, quality, spawn, selectTool, buildFreeLayout, clear: clearWorld,
   refresh() {
     fences.updateRegions();
     refreshStatus();
   },
-  genki: (d) => genki.careOf(d, dinos).genki,
 });
 genkiView = createGenkiView({
   scene,
   careOf: (d) => genki.careOf(d, dinos),
-  guestNote: (d, g) => craft!.guestNote(d, g),
   openZukan: (id) => zukan.open(id),
   selectPlantTool: () => selectTool("plant"),
 });
-refreshStatus(); // 作っている途中の refreshStatus では、まだ craft が入っていないため
+refreshStatus(); // 作っている途中の refreshStatus では、まだ元気の見せ方が入っていないため
 
 // 「見る」のとき、恐竜をクリックすると、その種の図鑑の解説を開く。
 // 左ドラッグはカメラの移動にも使うので、押してから離すまでにほとんど動かなかったときだけをクリックとみなす
@@ -479,7 +461,6 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   clickFrom = null;
   const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
-  if (craft!.click(raycaster)) return; // 発掘場をクリックしたら、発掘の画面を開く
   const hit = raycaster.intersectObjects([...dinos, ...flyers].map((d) => d.object), true)[0];
   // 当たったのは恐竜の中の部品（メッシュ）なので、どの恐竜の部品かを探す
   const dino = hit && [...dinos, ...flyers].find((d) => d.object.getObjectById(hit.object.id));
@@ -513,18 +494,14 @@ function dragEnd(s: { i: number; j: number }, p: THREE.Vector3) {
   return Math.abs(c.i - s.i) >= Math.abs(c.j - s.j) ? { i: c.i, j: s.j } : { i: s.i, j: c.j };
 }
 
-// 始まりの角から p まで柵を置く（マウスのドラッグと、指の2回目のタップで使う）。置いた終わりの角を返す。お金が足りなければ null
-function placeFences(start: { i: number; j: number }, p: THREE.Vector3): { i: number; j: number } | null {
+// 始まりの角から p まで柵を置く（マウスのドラッグと、指の2回目のタップで使う）。置いた終わりの角を返す
+function placeFences(start: { i: number; j: number }, p: THREE.Vector3): { i: number; j: number } {
   const end = dragEnd(start, p);
-  const keys = fenceKeysBetween(start, end);
-  // 経営では、新しく置く区間の分だけお金を払う。足りなければ1区間も置かない
-  if (!craft!.payFences(keys.filter((k) => !fences.edges.has(k)).length)) return null;
-  for (const key of keys) {
+  for (const key of fenceKeysBetween(start, end)) {
     fences.add(key);
     clearAroundFence(key);
   }
   fences.updateRegions();
-  craft!.changed();
   refreshStatus();
   return end;
 }
@@ -543,8 +520,7 @@ function tapFence(p: THREE.Vector3, moved: boolean) {
     return;
   }
   // 置いたら、終わりの角を次の始まりにする（続けてタップすると、柵がつながって区画を囲める）
-  const placed = placeFences(tapFenceStart, p);
-  if (placed) setTapFenceStart(placed);
+  setTapFenceStart(placeFences(tapFenceStart, p));
 }
 
 // 指で触っている数。2本目が触れたら、カメラを動かす操作なので、1本目で始めた柵や置く操作を取り消す
@@ -557,8 +533,6 @@ function applyTool(p: THREE.Vector3) {
     if (key && fences.edges.has(key)) {
       fences.remove(key);
       fences.updateRegions();
-      craft!.refundFence();
-      craft!.changed();
       refreshStatus();
     }
   } else if (tool === "plant") {
@@ -566,16 +540,9 @@ function applyTool(p: THREE.Vector3) {
   } else if (tool === "cut") {
     // 押した光線にいちばん近い植物を1本切る（raycaster は、この押した点を出すときに groundPoint が合わせてある）
     const hit = flora.pick(raycaster.ray.origin, raycaster.ray.direction, p);
-    if (!hit) return craft!.notify("ここには切る植物が無い（木・ソテツ・シダ・岩を押そう）");
-    if (!cellAt(hit.x, hit.z)) return craft!.notify("遊べる範囲の外は切れない");
+    if (!hit) return sandbox!.notify("ここには切る植物が無い（木・ソテツ・シダ・岩を押そう）");
+    if (!cellAt(hit.x, hit.z)) return sandbox!.notify("遊べる範囲の外は切れない");
     flora.cutAt(hit.x, hit.z);
-    craft!.recordCut(hit.x, hit.z);
-    refreshStatus();
-  } else if (tool === "lookout" || tool === "unbuild") {
-    const cell = cellAt(p.x, p.z);
-    if (!cell) return;
-    if (tool === "lookout") craft!.placeLookout(cell);
-    else craft!.unbuildAt(cell);
     refreshStatus();
   } else if (tool === "pteranodon") {
     // 空を飛ぶので、区画の外でも水の上でも放せる
@@ -583,7 +550,7 @@ function applyTool(p: THREE.Vector3) {
   } else if (isDinoTool(tool)) {
     const cell = cellAt(p.x, p.z);
     // 2026-10-25 にサファリ形式にしたので、区画の外にも放せる（放した所が巣になる。dinos.ts の home）。区画の中に放すと、今までどおり区画の中で暮らす
-    if (cell && !isWaterCell(cell) && craft!.canPlace(tool)) craft!.place(tool, cell.i, cell.j);
+    if (cell && !isWaterCell(cell)) spawn(tool, cell.i, cell.j);
   }
 }
 
@@ -595,11 +562,7 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || tool === "view") return;
   const p = groundPoint(e);
   if (!p) return;
-  if (tool === "path") {
-    // 道は、マウスでも指でもなぞって引く（柵とちがい、マスの角をねらわなくてよいので、指でもずれにくい）
-    pathStroke = { id: e.pointerId, last: null };
-    paintPathTo(p);
-  } else if (tool === "fence" && e.pointerType === "touch") {
+  if (tool === "fence" && e.pointerType === "touch") {
     pendingTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
     // 始まりの角が決まっていれば、指を置いている間は見本の線を出す（離す前に、指をずらして終わりを直せる）
     dragStart = tapFenceStart;
@@ -613,34 +576,6 @@ renderer.domElement.addEventListener("pointerdown", (e) => {
     applyTool(p);
   }
 });
-
-// なぞっている道を p のマスまで伸ばす。速くなぞるとマスを飛ばすので、前のマスから今のマスまで、となり合うマスを1つずつたどる
-// （道は、となりのマスとつながっていないと引けないため）
-function paintPathTo(p: THREE.Vector3) {
-  const c = cellAt(p.x, p.z);
-  if (!c || !pathStroke) return;
-  const cells: Cell[] = [];
-  if (!pathStroke.last) cells.push(c);
-  else {
-    let { i, j } = pathStroke.last;
-    while (i !== c.i || j !== c.j) {
-      const di = c.i - i;
-      const dj = c.j - j;
-      if (Math.abs(di) >= Math.abs(dj)) i += Math.sign(di);
-      else j += Math.sign(dj);
-      cells.push({ i, j });
-    }
-  }
-  for (const cell of cells) {
-    pathStroke.last = cell;
-    // お金が足りなくなったら、そこでやめる
-    if (craft!.paintPath(cell) === "stop") {
-      cancelTouchAction();
-      break;
-    }
-  }
-  refreshStatus();
-}
 
 // 指が画面から離れた・ブラウザに取り消された
 function releaseTouch(e: PointerEvent) {
@@ -676,27 +611,13 @@ function drawFencePreview(p: THREE.Vector3) {
   }
   previewLine.geometry.setFromPoints(pts);
   previewLine.visible = true;
-  // 経営で、お金が足りない長さなら赤くする
-  const newEdges = fenceKeysBetween(dragStart, end).filter((k) => !fences.edges.has(k)).length;
-  previewMat.color.set(craft!.canAffordFences(newEdges) ? 0xffe066 : 0xff4444);
 }
 
 renderer.domElement.addEventListener("pointermove", (e) => {
   const p = groundPoint(e);
   if (!p) return;
   if (tool === "fence" || tool === "erase") updateCursorGrid(p);
-  if (pathStroke && e.pointerId === pathStroke.id) paintPathTo(p);
-  if (tool === "path" || tool === "lookout" || tool === "unbuild") {
-    const cell = cellAt(p.x, p.z);
-    cellMarker.visible = !!cell;
-    if (cell) {
-      const c = cellCenter(cell);
-      cellMarker.position.set(c.x, heightAt(c.x, c.z) + 0.3, c.z);
-      // 緑: 引ける・建てられる、赤: できない。取り除くは、取り除ける所だけ橙
-      const ok = craft!.canBuild(tool, cell);
-      (cellMarker.material as THREE.MeshBasicMaterial).color.set(tool === "unbuild" ? (ok ? 0xffaa33 : 0xff4444) : ok ? 0x66ff66 : 0xff4444);
-    }
-  } else if (tool === "fence" && dragStart) {
+  if (tool === "fence" && dragStart) {
     drawFencePreview(p);
   } else if (tool === "erase") {
     const key = nearestEdge(p);
@@ -718,7 +639,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
       // 陸なら緑、水の中なら赤（置けない）。植えるときは、柵の近くも赤。切るときは、いつも橙
       const ok = tool === "plant"
         ? landInMap(p.x, p.z) && !nearFence(p.x, p.z, 1.5)
-        : tool === "cut" || (!isWaterCell(cell) && craft!.canPlace(tool));
+        : tool === "cut" || !isWaterCell(cell);
       (cellMarker.material as THREE.MeshBasicMaterial).color.set(tool === "cut" ? 0xffaa33 : ok ? 0x66ff66 : 0xff4444);
     }
   }
@@ -726,13 +647,6 @@ renderer.domElement.addEventListener("pointermove", (e) => {
 
 renderer.domElement.addEventListener("pointerup", (e) => {
   if (e.pointerType === "touch") touchesDown.delete(e.pointerId);
-  if (pathStroke && e.pointerId === pathStroke.id) {
-    // なぞり終わったら保存する
-    pathStroke = null;
-    craft!.changed();
-    refreshStatus();
-    return;
-  }
   if (tool !== "fence" || !dragStart || e.pointerId !== dragPointer) return;
   const p = groundPoint(e);
   if (p) placeFences(dragStart, p);
@@ -821,7 +735,7 @@ renderer.setAnimationLoop(() => {
   look.update(dt);
   // 太陽とカメラを動かしたあとで、影の範囲を合わせる
   fitShadowToView(sun, camera, HALF, SHADOW_MIN_Y, SHADOW_MAX_Y, shadowDistance());
-  craft!.update(dt);
+  sandbox!.update(dt);
   statusTimer -= dt;
   if (statusTimer <= 0) {
     refreshStatus();
@@ -832,4 +746,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk, quality, look, genki, genkiView, terrain, water } });
+Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, sandbox, clock: gameClock, walk, quality, look, genki, genkiView, terrain, water } });

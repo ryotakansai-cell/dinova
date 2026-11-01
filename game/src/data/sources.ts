@@ -618,7 +618,7 @@ export const SOURCES = {
     where: "Current Biology",
     url: "https://doi.org/10.1016/j.cub.2017.06.071",
   },
-  // ヘル・クリーク層の恐竜の骨格を数えた調べ（economy.ts の発掘で出る割合にも使っている）
+  // ヘル・クリーク層の恐竜の骨格を数えた調べ（経営モードの発掘で出る割合にも使っていた。archive/manage-mode/economy.ts）
   horner2011: {
     label: "Horner ら 2011",
     title: "Dinosaur Census Reveals Abundant Tyrannosaurus and Rare Ontogenetic Stages in the Upper Cretaceous Hell Creek Formation (Maastrichtian), Montana, USA",

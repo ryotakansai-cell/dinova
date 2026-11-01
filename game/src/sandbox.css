@@ -1,0 +1,101 @@
+/* メニューと短い知らせ（sandbox.ts）。経営モードの画面（archive/manage-mode/craft.css）から、残すものだけを移した。色は図鑑（zukan.css）にそろえる */
+.menu-panel {
+  box-sizing: border-box;
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 14px 16px;
+  border: 1px solid #ffffff33;
+  border-radius: 12px;
+  background: #1b1e17;
+  color: #ece9df;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.menu-panel::backdrop {
+  background: #0008;
+}
+.menu-panel h3 {
+  margin: 12px 0 4px;
+  font-size: 15px;
+}
+.menu-panel button {
+  font: inherit;
+  min-height: 40px; /* 指で押しやすい大きさ */
+  padding: 6px 12px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+  color: #ece9df;
+  cursor: pointer;
+}
+.menu-panel button[aria-pressed="true"] {
+  background: #6b8f3a;
+  border-color: #a6c96a;
+}
+.mp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mp-head h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+.mp-close {
+  min-width: 40px;
+}
+.mp-foot {
+  margin: 12px 0 0;
+}
+.menu-modes {
+  display: grid;
+  gap: 8px;
+}
+.menu-panel .menu-modes button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 8px 12px;
+}
+.menu-modes small {
+  color: #b9b5a6;
+}
+
+/* 知らせ。popover にして一番上の層に出す（showModal の dialog も一番上の層に出るので、ふつうの z-index では隠れるため） */
+#toast {
+  position: fixed;
+  inset: 12px auto auto 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  max-width: min(420px, calc(100vw - 24px));
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border: 1px solid #a6c96a;
+  border-radius: 10px;
+  background: #1b1e17ee;
+  color: #ece9df;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* 道具の列のメニューのボタンは小さく */
+#toolbar button.menu-open {
+  min-width: 40px;
+}
+#toolbar button[hidden] {
+  display: none;
+}
+/* スマホの幅では、道具の列が段になるので、クレジットのボタンはメニュー（☰）の中に移す */
+@media (max-width: 640px) {
+  #toolbar button.credits-open {
+    display: none;
+  }
+  /* 上に出すと左上の状態と重なるので、道具の列のすぐ上に出す */
+  #toast {
+    inset: auto auto 124px 50%;
+  }
+}

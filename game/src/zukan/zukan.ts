@@ -12,7 +12,7 @@ import { era, esc, factList, sourceLinks } from "./html";
 import { timelineHtml } from "./timeline";
 import { ModelViewer } from "./viewer";
 
-// setLocked: 経営モードで、まだ研究していない種を「？」にする（craft/craft.ts から渡す）。自由に作るモードでは全部読める
+// setLocked: まだ研究していない種を「？」にする。経営モード（今は archive/manage-mode/）が使っていた。今は sandbox.ts が全部読めるようにする
 export type Zukan = { open(id?: string): void; close(): void; setLocked(f: (id: string) => boolean): void };
 
 // まだ研究していない種か。研究していない種は、一覧ではシルエットと「？？？」だけを出し、解説は開かない

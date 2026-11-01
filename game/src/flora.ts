@@ -849,7 +849,7 @@ function withLodFade<M extends THREE.Material>(
   return mat;
 }
 
-// 植物の種類の名前。区画の中の植物を数える（genki.ts）・植える（main.ts）・保存する（craft/save.ts）ときに使う
+// 植物の種類の名前。区画の中の植物を数える（genki.ts）・植える（main.ts）・保存する（経営モード。今は archive/manage-mode/）ときに使う
 // トクサ（horsetail）は三畳紀のフィールドにだけ生える（fields.ts の flora に書いたフィールドだけ）
 export type FloraKind = "conifer" | "cycad" | "rock" | "fern" | "horsetail";
 // 植えられる種類（岩は植物ではないので植えない。トクサは、まだ植える道具に入れていない）

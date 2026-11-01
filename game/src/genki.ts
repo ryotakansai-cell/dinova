@@ -18,6 +18,8 @@ export const FOOD_UNITS: Record<PlantableKind, number> = { fern: 1, cycad: 4, co
 // 花の咲く植物とイチョウは、まだパークに生えていない（描いていない）
 const FLORA_PLANT: Record<PlantableKind, PlantKind> = { fern: "fern", cycad: "cycad", conifer: "conifer" };
 export const PLANTABLE: PlantableKind[] = ["fern", "cycad", "conifer"];
+// 1回押すと植える本数（シダは小さいので5本ずつ）。前は経営の数字（data/economy.ts）にあった。経営を外した（2026-11-01）ので、ここへ移した
+export const PLANT_PER_TAP: Record<PlantableKind, number> = { fern: 5, cycad: 1, conifer: 1 };
 
 // 1頭が要る食べ物の量 ＝ NEED × 体重（トン）の 0.75 乗。
 // 動物が使うエネルギーは、体重そのものではなく体重の 0.75 乗にほぼ比例する（クライバーの法則。今の哺乳類や鳥で知られている）。

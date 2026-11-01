@@ -4,11 +4,10 @@
 import "./genki.css";
 import * as THREE from "three";
 import { HABITATS } from "./data/habitats";
-import { PLANT } from "./data/economy";
 import { SPECIES_INFO, mainHabitat } from "./data/species";
 import { SPECIES, type Dino } from "./dinos";
 import type { PlantableKind } from "./flora";
-import { PLANTABLE, plantNames, type Care } from "./genki";
+import { PLANTABLE, PLANT_PER_TAP, plantNames, type Care } from "./genki";
 
 const PLANT_ICON: Record<PlantableKind, string> = { fern: "🌿", cycad: "🌴", conifer: "🌲" };
 // 選ぶ列のボタンの名前。図鑑の名前（「ソテツの仲間」）だとスマホの幅で列が2段になるので短くする
@@ -36,7 +35,6 @@ function faceTexture(face: string): THREE.Texture {
 export type GenkiViewOptions = {
   scene: THREE.Scene;
   careOf(d: Dino): Care;
-  guestNote(d: Dino, genki: number): string | null; // 経営では、お客さんがこの恐竜をどう思うか（craft.ts）。自由に作るでは null
   openZukan(id: string): void;
   selectPlantTool(): void;
 };
@@ -124,7 +122,6 @@ export function createGenkiView(o: GenkiViewOptions) {
     if (!shown) return;
     const d = shown;
     const c = o.careOf(d);
-    const guest = o.guestNote(d, c.genki);
     // 区画の外に放した恐竜は「なわばり」（巣を中心にした円）で数える。区画に放した恐竜は、今までどおり区画で数える
     const place = c.range ? "なわばり" : "区画";
     const water = c.escaped
@@ -139,7 +136,6 @@ export function createGenkiView(o: GenkiViewOptions) {
       `<span class="cc-genki">元気 ${Math.round(c.genki * 100)}%</span><button type="button" class="cc-close" aria-label="閉じる">✕</button></div>` +
       `<ul>${water}${c.escaped ? "" : foodRow(d, c)}` +
       `<li>🌡 気温: <small>パーク全体で同じなので、今はくらべない</small></li>` +
-      (guest !== null ? `<li>🎟 お客さん: ${guest}</li>` : "") +
       `</ul><div class="cc-actions"><button type="button" data-act="zukan">📖 図鑑</button>` +
       (c.food.kind === "plants" ? `<button type="button" data-act="plant">🌱 植える</button>` : "") +
       `</div>`;
@@ -173,13 +169,10 @@ export function createGenkiView(o: GenkiViewOptions) {
   picker.id = "plant-picker";
   picker.hidden = true;
   document.body.appendChild(picker);
-  let pickerManage = false;
   function renderPicker() {
     picker.innerHTML = PLANTABLE.map((k) => {
-      const p = PLANT[k];
-      // 値段は名前の下の小さな行に出す（1行に並べると、スマホの幅でボタンの中の文字が折れたため）
-      const price = pickerManage ? `<small>💰${p.cost * p.perTap}</small>` : "";
-      return `<button type="button" data-kind="${k}" aria-pressed="${k === plantKind}">${PLANT_ICON[k]} ${PICK_LABEL[k]}${p.perTap > 1 ? `×${p.perTap}` : ""}${price}</button>`;
+      const n = PLANT_PER_TAP[k];
+      return `<button type="button" data-kind="${k}" aria-pressed="${k === plantKind}">${PLANT_ICON[k]} ${PICK_LABEL[k]}${n > 1 ? `×${n}` : ""}</button>`;
     }).join("");
     for (const b of picker.querySelectorAll<HTMLButtonElement>("button")) {
       b.onclick = () => {
@@ -188,8 +181,7 @@ export function createGenkiView(o: GenkiViewOptions) {
       };
     }
   }
-  function showPicker(on: boolean, manage: boolean) {
-    pickerManage = manage;
+  function showPicker(on: boolean) {
     picker.hidden = !on;
     if (on) {
       renderPicker();

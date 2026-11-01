@@ -11,8 +11,8 @@ import type { FlyerSpeciesId } from "./flyers";
 
 // 恐竜を置く道具は、種の id（dinos.ts の SpeciesId）をそのまま道具の名前にする。空に放す翼竜（flyers.ts）も同じ。
 // plant は植物を植える道具（植える種類は genki-view.ts の選ぶ列で決める）、cut は植物を切る道具（2026-10-25）。
-// path・lookout・unbuild は、お客さんの歩く道・観察台を作る・取り除く道具（2026-10-26。経営だけ。docs/guests.md）
-export type Tool = "view" | "fence" | "erase" | "plant" | "cut" | "path" | "lookout" | "unbuild" | SpeciesId | FlyerSpeciesId;
+// お客さんの道・観察台の道具（path・lookout・unbuild）は、経営モードと一緒に archive/manage-mode/ へ移した（2026-11-01）
+export type Tool = "view" | "fence" | "erase" | "plant" | "cut" | SpeciesId | FlyerSpeciesId;
 
 // 指で操作する画面（スマホ・タブレット）か。MapControls は、1本指で移動、2本指で回転とズームになる
 const TOUCH = matchMedia("(pointer: coarse)").matches;
@@ -39,21 +39,6 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
     hint: `木・ソテツ・シダ・岩を${tap}すると、取り除く。\n恐竜を見やすくしたいとき、道を通したいときに` + (TOUCH ? "\n2本指: 移動・ズーム" : "\n右ドラッグ: 回転 / ホイール: ズーム"),
   },
   {
-    id: "path",
-    label: "🛤 道",
-    hint: `地面をなぞると、お客さんが歩く道になる。\n今ある道につなげて引く。恐竜の近くまで伸ばすと、お客さんがよく見られる` + (TOUCH ? "\n2本指: 移動・ズーム" : "\n右ドラッグ: 回転 / ホイール: ズーム"),
-  },
-  {
-    id: "lookout",
-    label: "🔭 観察台",
-    hint: `道のとなりのマスを${tap}すると、観察台を建てる。\n高い台の上から、道の2倍遠くまで見える` + (TOUCH ? "\n2本指: 移動・ズーム" : "\n右ドラッグ: 回転 / ホイール: ズーム"),
-  },
-  {
-    id: "unbuild",
-    label: "↩ 取り除く",
-    hint: `道か観察台を${tap}すると、取り除く。\n半分のお金が戻る` + (TOUCH ? "\n2本指: 移動・ズーム" : "\n右ドラッグ: 回転 / ホイール: ズーム"),
-  },
-  {
     id: "fence",
     label: "柵を置く",
     hint: TOUCH
@@ -71,10 +56,10 @@ const TOOLS: { id: Tool; label: string; hint: string }[] = [
 ];
 
 // 「🛠 作る」の一覧に入れる道具
-const BUILD_TOOLS: Tool[] = ["path", "lookout", "plant", "cut", "unbuild", "fence", "erase"];
+const BUILD_TOOLS: Tool[] = ["plant", "cut", "fence", "erase"];
 
 // 恐竜を置く道具か（「見る」「作る」の道具以外）
-// 空に放す翼竜（プテラノドン）は地面に置く恐竜ではないので外す。外さないと、経営の値段や区画の判定で恐竜として扱われてしまう
+// 空に放す翼竜（プテラノドン）は地面に置く恐竜ではないので外す。外さないと、区画の判定で恐竜として扱われてしまう
 export function isDinoTool(tool: Tool): tool is SpeciesId {
   return tool !== "view" && !BUILD_TOOLS.includes(tool) && !isFlyerTool(tool);
 }
@@ -84,13 +69,7 @@ export function isFlyerTool(tool: Tool): tool is FlyerSpeciesId {
   return tool === "pteranodon";
 }
 
-// 経営モード（craft/craft.ts）が、道具ごとのヒントに値段などを1行足すための関数
-let hintExtra: (tool: Tool) => string = () => "";
-export function setHintExtra(f: (tool: Tool) => string) {
-  hintExtra = f;
-}
-
-// 恐竜のカードに出す一言（すんでいた地層・放せる数など）と、押せるか。経営モード（craft.ts）が決める
+// 恐竜のカードに出す一言（すんでいた時代など）と、押せるか。sandbox.ts が決める
 // note はカードに出すひとこと、title はマウスを乗せたときに出るくわしい文（無ければ note と同じ）
 type ToolInfo = { disabled?: boolean; note?: string; title?: string };
 let toolInfo: (tool: Tool) => ToolInfo = () => ({});
@@ -98,7 +77,7 @@ export function setToolInfo(f: (tool: Tool) => ToolInfo) {
   toolInfo = f;
 }
 
-// 出す道具（経営では柵の道具を出さない）
+// 出す道具
 let visible = new Set<Tool>(TOOLS.map((t) => t.id));
 export function setToolsVisible(ids: Tool[]) {
   visible = new Set(ids);
@@ -248,7 +227,7 @@ export function createToolbar(onChange: (tool: Tool) => void): (tool: Tool) => v
     // 選んでいる道具が分かるように、ボタンの文字を道具の名前にする
     buildButton.textContent = build ? label(tool) : "🛠 作る";
     dinoButton.textContent = dino ? `🦕 ${label(tool)}` : "🦕 恐竜";
-    body.textContent = TOOLS.find((t) => t.id === tool)!.hint + hintExtra(tool);
+    body.textContent = TOOLS.find((t) => t.id === tool)!.hint;
     onChange(tool);
   }
   return select;

@@ -162,7 +162,7 @@ export class Dino {
     return !c || fences.regionOf.get(cellKey(c)) !== home;
   }
 
-  // 今していること。お客さん（craft/guests.ts）が「水を飲むところを見た」などを数えるのに使う。
+  // 今していること。お客さん（経営モード。今は archive/manage-mode/craft/guests.ts）が「水を飲むところを見た」などを数えるのに使う。
   // 食べる動きは、休むときの動き（restClips）のうち Idle 以外（二足の草食は Drink の動きで草を食べる）
   get activity(): "walk" | "drink" | "eat" | "rest" {
     if (this.drinking || this.facingWater) return "drink";
