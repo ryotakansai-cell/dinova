@@ -17,6 +17,7 @@ import { createCredits } from "./credits";
 import { fitShadowToView } from "./shadow";
 import { createQuality } from "./quality";
 import { createDaytime } from "./daytime";
+import { NEW_LOOK, OLD_LOOK, createLook } from "./look";
 import { createCraft, type Craft } from "./craft/craft";
 import { createClock } from "./clock";
 import { createWalk } from "./walk";
@@ -427,6 +428,8 @@ const walk = createWalk({ camera, controls, scene, fences, dinos, flora, onPickD
 // ゲームの時計（clock.ts）と、時刻で変わる光と空（daytime.ts）。時間帯のボタンと、時間を止めるボタンは道具の列のすぐあとに置く
 const gameClock = createClock();
 const daytime = createDaytime({ scene, sun, hemi, water: water.material, clock: gameClock });
+// 画面の仕上げ（トーンマッピングと空の映り込み。look.ts）。URL に ?look=old で前の見た目に戻せる（見比べる用）
+const look = createLook({ renderer, scene, camera, hemi }, new URLSearchParams(location.search).get("look") === "old" ? OLD_LOOK : NEW_LOOK);
 
 // 図鑑。道具の列のあとに作る（「図鑑」のボタンを列の最後に足すため）
 const zukan = createZukan();
@@ -804,6 +807,7 @@ renderer.setAnimationLoop(() => {
   water.mesh.visible = terrain.ready;
   if (terrain.ready) hideLoading();
   daytime.update();
+  look.update(dt);
   // 太陽とカメラを動かしたあとで、影の範囲を合わせる
   fitShadowToView(sun, camera, HALF, SHADOW_MIN_Y, SHADOW_MAX_Y, shadowDistance());
   craft!.update(dt);
@@ -817,4 +821,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk, quality, genki, genkiView, terrain, water } });
+Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, craft, clock: gameClock, walk, quality, look, genki, genkiView, terrain, water } });

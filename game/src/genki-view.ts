@@ -65,7 +65,8 @@ export function createGenkiView(o: GenkiViewOptions) {
       if (!f) {
         // 頭の上の高さは、置いたときの形の大きさから1回だけ測る（毎フレーム測ると重いため）
         const box = new THREE.Box3().setFromObject(d.object);
-        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true, fog: false }));
+        // 顔は景色ではなく目印なので、トーンマッピング（look.ts）で色を変えない
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true, fog: false, toneMapped: false }));
         // 画面の上で同じ大きさに見えるようにする（遠くの恐竜の顔も読めるように）
         sprite.material.sizeAttenuation = false;
         sprite.scale.setScalar(0.045);
