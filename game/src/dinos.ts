@@ -9,7 +9,7 @@ import { isWaterCell } from "./water";
 
 export type SpeciesId =
   | "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus" | "stegosaurus" | "allosaurus" | "coelophysis" | "plateosaurus"
-  | "ankylosaurus" | "ornithomimus";
+  | "ankylosaurus" | "ornithomimus" | "effigia" | "hesperosuchus";
 
 type Species = {
   name: string;
@@ -33,6 +33,8 @@ type Species = {
   //   （tools/blender/species/ankylosaurus.py が出す値）
   //   オルニトミムス: 同じ二足の動き。足の長さ 0.293 × 振り幅 ±18° → 1歩で 0.181、地面についている 0.82秒
   //   → 0.221/秒 × 体長 4m ＝ 0.88m/秒（tools/blender/species/ornithomimus.py）
+  //   エフィギア: 同じ二足の動き（1周期はコエロフィシスと同じ 28フレーム）→ 0.298/秒 × 体長 1.8m ＝ 0.54m/秒（tools/blender/species/effigia.py）
+  //   ヘスペロスクス: エドモントサウルスと同じ四足の動きの数式 → 0.2809/秒 × 1.2m ＝ 0.34m/秒（tools/blender/species/hesperosuchus.py が出す値）
   speed: number;
   restClips: string[]; // 着いたあとに、どれかをしばらく再生する
   // 水を飲むときの動き。トリケラトプスは食べる動き（頭を地面の近くまで下げる）を使い回す。
@@ -77,6 +79,11 @@ export const SPECIES: Record<SpeciesId, Species> = {
   ornithomimus: {
     name: "オルニトミムス", url: "/models/ornithomimus.glb", length: 4, speed: 0.88, restClips: ["Idle", "Drink", "Drink"], drinkClip: "Drink",
   },
+  // ゴースト・ランチのワニの側の仲間（docs/ghost-ranch.md）。エフィギアの体長 1.8m は AP通信 2006 の「約6フィート」。
+  // 二足の動きには食べる動きが無いので、プラテオサウルスと同じく、頭を地面まで下げる Drink を草を食べる動きにも使う
+  effigia: { name: "エフィギア", url: "/models/effigia.glb", length: 1.8, speed: 0.54, restClips: ["Idle", "Drink", "Drink"], drinkClip: "Drink" },
+  // ヘスペロスクスの体長 1.2m は「ジャッカルくらい」（Margulis-Ohnuma ら 2026 の報道）から決めた目安。肉食なので食べる動きは使わない
+  hesperosuchus: { name: "ヘスペロスクス", url: "/models/hesperosuchus.glb", length: 1.2, speed: 0.34, restClips: ["Idle"], drinkClip: "Drink" },
 };
 
 // 種の一覧（並べる順番）。ボタンや保存など、全部の種をくり返す所はこれを使う

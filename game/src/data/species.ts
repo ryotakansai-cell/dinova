@@ -10,8 +10,9 @@ export const DIET_LABEL: Record<Diet, string> = { herbivore: "草食", carnivore
 
 // 生き物のなかま。図鑑には恐竜でない生き物（空を飛ぶ翼竜など）も載せるので、恐竜かどうかをデータで持つ。
 // 「プテラノドンは恐竜」と思っている子どもは多いので、一覧と解説の両方で「恐竜ではない」と分かるようにする
-export type Group = "dinosaur" | "pterosaur";
-export const GROUP_LABEL: Record<Group, string> = { dinosaur: "恐竜", pterosaur: "翼竜（恐竜ではない）" };
+// pseudosuchian はワニの側の仲間（偽鰐類）。恐竜とは、三畳紀に分かれた別の枝（2026-11-04。エフィギア・ヘスペロスクス）
+export type Group = "dinosaur" | "pterosaur" | "pseudosuchian";
+export const GROUP_LABEL: Record<Group, string> = { dinosaur: "恐竜", pterosaur: "翼竜（恐竜ではない）", pseudosuchian: "ワニの側の仲間（恐竜ではない）" };
 
 // Range は habitats.ts（地層の年代にも使う）で決めて、ここからも使えるようにする
 export type { Range };
@@ -34,7 +35,7 @@ export type SpeciesInfo = {
   habitats: HabitatId[];
   lengthM?: Range; // 体長。翼竜は体長の測り方が決まっておらず、ふつう翼幅で大きさを言うので、省いて wingspanM を書く
   wingspanM?: Range; // 翼幅（空を飛ぶ生き物）
-  weightT: Range;
+  weightT?: Range; // 確かめられる数字が無い種は省く（図鑑には「分かっていない」と出す）
   food: Fact[];
   known: Fact[]; // 研究で分かっていること
   debated: Fact[]; // 研究が分かれていること
@@ -652,6 +653,125 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     // 何を食べたかは今回調べていないので、目安として低い植物と針葉樹にした
     needs: { food: { plants: ["fern", "conifer"] } },
     model: { url: "/models/plateosaurus.glb", clip: "Idle" },
+  },
+  // --- ゴースト・ランチのワニの側の仲間（2026-11-04。docs/ghost-ranch.md）。三畳紀の終わりのフィールドに、コエロフィシスと一緒に放せる。
+  // 体重（2種とも）とヘスペロスクスの体長は、確かめられる数字が無いので書かない（図鑑には「分かっていない」と出る）
+  {
+    id: "effigia",
+    name: {
+      ja: "エフィギア",
+      en: "Effigia",
+      scientific: "Effigia okeeffeae",
+      meaning: {
+        text: "見つかったゴースト・ランチと、そこに住んで化石の掘り場にも興味を持っていた画家ジョージア・オキーフにちなむ名前。",
+        sources: ["nbcEffigia2006"],
+      },
+    },
+    summary: "2本足で歩く、くちばしの生き物。恐竜にそっくりだが、ワニの側の仲間。",
+    group: "pseudosuchian",
+    diet: "herbivore",
+    eraMa: { min: 201.4, max: 205.7, sources: ["bugosMcDavid2024"] },
+    habitats: ["ghostRanch"],
+    lengthM: { min: 1.8, max: 1.8, sources: ["nbcEffigia2006"] },
+    food: [
+      {
+        text: "やわらかい植物を食べる草食だったと考えられている。下あごが弱く、口の先の方だけで食べた。",
+        sources: ["bestwick2021"],
+      },
+    ],
+    known: [
+      {
+        text: "2本足で歩き、歯の無いくちばしを持つ。体の形がオルニトミムス（ダチョウのような恐竜）とそっくりだが、恐竜ではなくワニの側の仲間。遠い仲間が同じような体になる「収れん」の例。",
+        sources: ["nesbittNorell2006", "nesbitt2007"],
+      },
+      {
+        text: "1947〜48年にゴースト・ランチで掘り出し、博物館にしまってあった石のかたまりの中から、コエロフィシスの骨を探していた研究者がたまたま見つけた。",
+        sources: ["nbcEffigia2006"],
+      },
+      {
+        text: "前に別々の名前を付けられていた、シュヴォサウルスの頭の骨と「チャタージー」の体の骨が、同じ仲間のものだと分かった。",
+        sources: ["nesbitt2007"],
+      },
+    ],
+    debated: [
+      {
+        text: "ダチョウのように地面をついばんで食べた、という考えもあった。頭の骨にかかる力を計算すると、ついばむと割れてしまうほどだった。",
+        sources: ["bestwick2021"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "体重。確かめられる数字が見つかっていない。", sources: [] },
+      { text: "背中に骨の板（皮骨）があったか。資料によって書き方が分かれている。", sources: [] },
+    ],
+    dinova: [
+      {
+        text: "体の色は想像。赤い砂と泥の平原になじむ赤茶色にし、のどの明るい色は仲間への合図の色にした。",
+        sources: [],
+      },
+      { text: "骨の板は付けなかった。", sources: [] },
+      { text: "寝るときは、足の甲を地面につけてしゃがむ（二足の恐竜と同じ）。", sources: [] },
+    ],
+    // 「やわらかい植物」が何かは分かっていない。三畳紀のフィールドで低い所に生える、シダとソテツの形の植物を目安にした
+    needs: { food: { plants: ["fern", "cycad"] } },
+    model: { url: "/models/effigia.glb", clip: "Idle" },
+  },
+  {
+    id: "hesperosuchus",
+    name: {
+      ja: "ヘスペロスクス",
+      en: "Hesperosuchus",
+      scientific: "Hesperosuchus agilis",
+      meaning: { text: "「西のワニ」という意味。", sources: [] },
+    },
+    summary: "細い足で地面を走った、ワニの遠い親せき。",
+    group: "pseudosuchian",
+    diet: "carnivore",
+    eraMa: { min: 201.4, max: 205.7, sources: ["bugosMcDavid2024"] },
+    habitats: ["ghostRanch"],
+    food: [
+      {
+        text: "小さな動物を食べた肉食と考えられている。歯は笹の葉の形で、前と後ろのふちがぎざぎざ。",
+        sources: ["clark2000"],
+      },
+    ],
+    known: [
+      {
+        text: "今のワニとちがい、足を体の真下にまっすぐ立てて、つま先で歩いた。後ろ足は長く強く、前足は細い。",
+        sources: ["clark2000"],
+      },
+      { text: "背中に、骨の板（皮骨）が2列に並んでいた。", sources: ["clark2000"] },
+      {
+        text: "コエロフィシスのおなかの中にあった「子どもの骨」は、このヘスペロスクスに近いワニの仲間の骨だった。コエロフィシスは仲間を食べたのではなく、これを食べていた。",
+        sources: ["nesbitt2006"],
+      },
+      { text: "ジャッカルくらいの大きさだった。", sources: ["margulisOhnuma2026"] },
+    ],
+    debated: [
+      {
+        text: "ゴースト・ランチで1948年に掘られた石の中の2頭は、どちらもヘスペロスクスと思われていた。2026年に CT で調べ直すと、口先の短い方は別の仲間で、エオスフォロスクスという新しい名前が付いた。",
+        sources: ["margulisOhnuma2026"],
+      },
+      {
+        text: "4本足で歩いたか、ときどき2本足で走ったか。2本足と言われた根拠の骨は、のちに別の動物のものと分かった。",
+        sources: [],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "体長と体重の数字。", sources: [] },
+    ],
+    dinova: [
+      {
+        text: "体の色は想像。水辺の緑の所で待ちぶせできるよう、オリーブ灰色に黒い斑点にした。",
+        sources: [],
+      },
+      { text: "ゲームでは体長 1.2m にした（ジャッカルくらいの大きさから決めた目安）。", sources: [] },
+      { text: "口を閉じると、唇で歯が隠れる形にした。唇があったかは分かっていない。", sources: [] },
+    ],
+    // 獲物の種は図鑑にいないので書かない（コエロフィシスと同じ）
+    needs: { food: { prey: [] } },
+    model: { url: "/models/hesperosuchus.glb", clip: "Idle" },
   },
   // 白亜紀の終わり（マーストリヒチアン期）の2種（2026-10-25。docs/maastrichtian.md）。
   // 経営のフィールドに放せる種を増やすため。ティラノから「守る」役と「逃げる」役

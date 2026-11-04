@@ -71,6 +71,10 @@ const BODY: Record<SpeciesId, { front: number; back: number; radius: number; hei
   ankylosaurus: { front: 0.36, back: 0.36, radius: 0.14, height: 0.34 },
   // オルニトミムス: GLB の胴の幅 ±0.06（たたんだ腕を入れて ±0.09）・高さ 0.54（頭のてっぺん）→ 太さ 0.07、線分は ±0.4
   ornithomimus: { front: 0.4, back: 0.4, radius: 0.07, height: 0.54 },
+  // エフィギア: GLB の胴の幅 ±0.05（足を開いた所で ±0.11）・高さ 0.48（頭のてっぺん）→ 太さ 0.06、線分は ±0.4
+  effigia: { front: 0.4, back: 0.4, radius: 0.06, height: 0.48 },
+  // ヘスペロスクス: GLB の胴の幅 ±0.077・高さ 0.375（頭のてっぺん）→ 太さ 0.08、線分は ±0.42
+  hesperosuchus: { front: 0.42, back: 0.42, radius: 0.08, height: 0.38 },
 };
 
 type View = "third" | "first";

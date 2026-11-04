@@ -7,7 +7,7 @@
 ## 今の作り方（まとめ）
 
 Gemini（参考画像）→ rembg（背景を消す）→ TRELLIS.2 の公式デモ → Blender（面を減らす・骨入れ・動き）→ Three.js。お金は0円。
-2026-10-25 までに11種（トリケラトプス・ティラノ・エドモントサウルス・マイアサウラ・エイニオサウルス・ステゴサウルス・アロサウルス・コエロフィシス・プラテオサウルス・アンキロサウルス・オルニトミムス）と、翼竜のプテラノドンを作った。
+2026-10-25 までに11種（トリケラトプス・ティラノ・エドモントサウルス・マイアサウラ・エイニオサウルス・ステゴサウルス・アロサウルス・コエロフィシス・プラテオサウルス・アンキロサウルス・オルニトミムス）と、翼竜のプテラノドンを作った。2026-11-04 に、ワニの側の仲間のエフィギア（二足）とヘスペロスクス（四足）を足した（参考画像は Claude が Chrome の拡張で Gemini を操作して作った。`docs/ghost-ranch.md`）。
 
 | 段階 | 手順の書いてある所 | つまずきやすい所 |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Gemini（参考画像）→ rembg（背景を消す）→ TRELLIS.2 の公式デ
 | 色の明るさ | `tools/glb/texture_brightness.py` | TRELLIS.2 の色は参考画像より暗い。種によっては `--per-channel` で赤・緑・青を別々に合わせる（`docs/two-medicine.md`） |
 | 骨と動き | `tools/blender/README.md`・`rig_quadruped.py`・`rig_biped.py`・`rig_pterosaur.py` | `-- <種>` で種を選ぶ。骨の位置などの数字は `tools/blender/species/`。自動のウェイトが失敗したら種のファイルの `HEAT_SCALE` を上げる。羽毛のかけらなどで倍率を変えても全部失敗するときは `PROXY_VOXEL`（すき間の無い代わりの形で重みを計算して写す。`docs/maastrichtian.md`） |
 
-種ごとの記録（数字・出典・確かめたこと）: `docs/edmontosaurus.md`・`docs/two-medicine.md`・`docs/morrison.md`・`docs/triassic.md`・`docs/maastrichtian.md`・`docs/pteranodon.md`。
+種ごとの記録（数字・出典・確かめたこと）: `docs/ghost-ranch.md`・`docs/edmontosaurus.md`・`docs/two-medicine.md`・`docs/morrison.md`・`docs/triassic.md`・`docs/maastrichtian.md`・`docs/pteranodon.md`。
 トリケラトプスとティラノは下の「実験の記録」。
 
 ## 恐竜の色

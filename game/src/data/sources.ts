@@ -579,6 +579,45 @@ export const SOURCES = {
     url: "https://doi.org/10.1371/journal.pone.0306819",
   },
 
+  // --- ゴースト・ランチのワニの側の仲間（エフィギア・ヘスペロスクス。2026-11-04。docs/ghost-ranch.md）。
+  // 論文は Crossref で題名・著者・年を確かめた。中身は要旨と紹介記事で確かめた（本文は読んでいない）
+  nesbittNorell2006: {
+    label: "Nesbitt & Norell 2006",
+    title: "Extreme convergence in the body plans of an early suchian (Archosauria) and ornithomimid dinosaurs (Theropoda)",
+    where: "Proceedings of the Royal Society B",
+    url: "https://doi.org/10.1098/rspb.2005.3426",
+  },
+  nesbitt2007: {
+    label: "Nesbitt 2007",
+    title: "The anatomy of Effigia okeeffeae (Archosauria, Suchia), theropod-like convergence, and the distribution of related taxa",
+    where: "Bulletin of the American Museum of Natural History",
+    url: "https://doi.org/10.1206/0003-0090(2007)302[1:TAOEOA]2.0.CO;2",
+  },
+  nbcEffigia2006: {
+    label: "AP通信 2006",
+    title: "Crocodile ancestor found in museum basement",
+    where: "NBC News（Associated Press）",
+    url: "https://www.nbcnews.com/id/wbna11023757",
+  },
+  bestwick2021: {
+    label: "Bestwick ら 2021",
+    title: "Cranial functional morphology of the pseudosuchian Effigia and implications for its ecological role in the Triassic",
+    where: "The Anatomical Record",
+    url: "https://doi.org/10.1002/ar.24827",
+  },
+  clark2000: {
+    label: "Clark ら 2000",
+    title: "A new specimen of Hesperosuchus agilis from the Upper Triassic of New Mexico and the interrelationships of basal crocodylomorph archosaurs",
+    where: "Journal of Vertebrate Paleontology",
+    url: "https://doi.org/10.1671/0272-4634(2000)020[0683:ANSOHA]2.0.CO;2",
+  },
+  margulisOhnuma2026: {
+    label: "Margulis-Ohnuma ら 2026",
+    title: "A short-snouted 'sphenosuchian' with unusual feeding anatomy demonstrates that ecological specialization occurred early in crocodylomorph evolution",
+    where: "Proceedings of the Royal Society B",
+    url: "https://doi.org/10.1098/rspb.2026.0130",
+  },
+
   // --- 白亜紀の終わりの2種（アンキロサウルス・オルニトミムス。2026-10-25。docs/maastrichtian.md）。
   // 論文は Crossref で題名・著者・年を確かめ、中身は本文（Arbour & Mallon 2017 は CC BY の PDF）か要旨で確かめた
   nhmAnkylosaurus: {

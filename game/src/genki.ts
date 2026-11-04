@@ -5,7 +5,7 @@
 
 import { HABITATS, PLANT_LABEL, type PlantKind } from "./data/habitats";
 import { SPECIES_INFO, mainHabitat } from "./data/species";
-import { homeRange, type Dino, type SpeciesId } from "./dinos";
+import { SPECIES, homeRange, type Dino, type SpeciesId } from "./dinos";
 import type { FenceSystem } from "./fences";
 import type { Flora, FloraKind, PlantableKind } from "./flora";
 import { CELL, cellAt, cellCenter, cellKey } from "./grid";
@@ -51,7 +51,9 @@ const info = (id: SpeciesId) => SPECIES_INFO.find((s) => s.id === id)!;
 // 1頭が要る食べ物の量。roaming は、なわばりで数えるとき
 export function foodNeed(id: SpeciesId, roaming = false): number {
   const w = info(id).weightT;
-  return (roaming ? NEED_ROAM : NEED) * ((w.min + w.max) / 2) ** 0.75;
+  // 体重の分からない種（エフィギアなど）は、ゲームの目安として、体の形の近いコエロフィシス（2m・27kg）から体長の3乗で見積もる
+  const t = w ? (w.min + w.max) / 2 : 0.027 * (SPECIES[id].length / 2) ** 3;
+  return (roaming ? NEED_ROAM : NEED) * t ** 0.75;
 }
 
 // その種が食べる植物（パークに生えている種類だけ）。肉食・魚食は null

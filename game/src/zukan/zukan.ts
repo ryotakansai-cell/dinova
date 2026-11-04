@@ -34,7 +34,7 @@ function sizeTag(s: SpeciesInfo): string {
   return s.lengthM ? range(s.lengthM, "m") : "";
 }
 
-// 恐竜でない生き物（翼竜）だけ、「恐竜ではない」のタグを出す
+// 恐竜でない生き物（翼竜・ワニの側の仲間）だけ、「恐竜ではない」のタグを出す
 function groupTag(s: SpeciesInfo): string {
   return s.group && s.group !== "dinosaur" ? `<span class="zk-tag zk-not-dino">${esc(GROUP_LABEL[s.group])}</span>` : "";
 }
@@ -48,7 +48,7 @@ function usedSources(s: SpeciesInfo): SourceId[] {
     ICS_SOURCE,
     ...(s.lengthM?.sources ?? []),
     ...(s.wingspanM?.sources ?? []),
-    ...s.weightT.sources,
+    ...(s.weightT?.sources ?? []),
     ...hs.flatMap((h) => [...h.facts.flatMap((f) => f.sources), ...h.eraMa.sources]),
     ...companionsOf(s.id).flatMap((c) => encounterFacts(s.id, c.id)).flatMap((f) => f.sources),
     ...[s.food, s.known, s.debated, s.unknown, s.dinova].flat().flatMap((f) => f.sources),
@@ -74,7 +74,7 @@ function card(s: SpeciesInfo): string {
       <span class="zk-card-text">
         <b>${esc(s.name.ja)}</b>
         <small>${esc(s.name.en)}</small>
-        <span class="zk-tags">${groupTag(s)}<span class="zk-tag zk-${s.diet}">${DIET_LABEL[s.diet]}</span><span class="zk-tag">${sizeTag(s)}</span></span>
+        <span class="zk-tags">${groupTag(s)}<span class="zk-tag zk-${s.diet}">${DIET_LABEL[s.diet]}</span>${sizeTag(s) ? `<span class="zk-tag">${sizeTag(s)}</span>` : ""}</span>
       </span>
     </button></li>`;
 }
@@ -219,7 +219,7 @@ export function createZukan(): Zukan {
           <dt>見つかった地層</dt><dd>${hs.map((h) => esc(h.name)).join("・")}</dd>
           ${s.lengthM ? `<dt>体長</dt><dd>${range(s.lengthM, "m")}${sourceLinks(s.lengthM.sources)}</dd>` : ""}
           ${s.wingspanM ? `<dt>翼幅</dt><dd>${range(s.wingspanM, "m")}${sourceLinks(s.wingspanM.sources)}</dd>` : ""}
-          <dt>体重</dt><dd>${weight(s.weightT)}（推定）${sourceLinks(s.weightT.sources)}</dd>
+          <dt>体重</dt><dd>${s.weightT ? `${weight(s.weightT)}（推定）${sourceLinks(s.weightT.sources)}` : "分かっていない（確かめられる数字が無い）"}</dd>
         </dl>
       </section>
       ${

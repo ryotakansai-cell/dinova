@@ -268,6 +268,10 @@ function buildFreeLayout() {
     spawn("coelophysis", mid, mid + 4);
     spawn("coelophysis", mid + 2, mid + 2);
     spawn("coelophysis", mid - 1, mid + 6);
+    // 同じ掘り場から見つかったワニの側の仲間（docs/ghost-ranch.md）。エフィギアは草食なので2頭、ヘスペロスクスは池（真ん中から南 36m）のそばに
+    spawn("effigia", mid - 6, mid - 2);
+    spawn("effigia", mid - 4, mid - 3);
+    spawn("hesperosuchus", mid + 3, mid + 11);
     return;
   }
   addFreeRects();
