@@ -216,67 +216,70 @@ function drawSpray(ctx: CanvasRenderingContext2D, rnd: () => number) {
 // 化石の木（Agathoxylon）にどの葉がついていたかは分かっていない（Ash & Creber 2000）ので、チンル層に多い錐のような葉にした。
 // 枝の軸から小枝が左右に出て、どれも短い葉が前向きにびっしりつく。メタセコイアの平たい葉の並びより、細くごつごつした枝になる
 function drawShoot(ctx: CanvasRenderingContext2D, rnd: () => number) {
+  // 2026-11-04 に描き直した。前は小枝のあいだを暗い緑で塗りつぶし、その上に短い葉を左右に並べていたので、
+  // 近くで見ると平たい「魚の骨」のようで、暗く汚れて見えた（オーナーの感想「木がきたなくてあらい」）。
+  // 今は、うろこのような葉でおおわれた、ひものように太い小枝（Brachyphyllum・Pagiophyllum の枝の化石の形）が、
+  // 枝分かれしながら広がる形にした。1本ずつ、ふちを暗く・真ん中を明るく塗って丸みを出し、先の若い所は黄みのある明るい緑にする
   const ox = 512;
   const cy = 128;
-  // 錐のような葉を、軸 (x0, y0) から向き (dx, dy) へ len px ぶん、左右に前向きにつける
-  const awls = (x0: number, y0: number, dx: number, dy: number, len: number, leaf: number) => {
-    const px = -dy;
-    const py = dx;
-    for (let u = 0; u < len; u += 3.2) {
-      const n = leaf * (1 - 0.4 * (u / len));
-      for (const sg of [-1, 1]) {
-        const a = 0.75 + rnd() * 0.25;
-        const ex = Math.cos(a) * dx + sg * Math.sin(a) * px;
-        const ey = Math.cos(a) * dy + sg * Math.sin(a) * py;
-        const bx = x0 + dx * u;
-        const by = y0 + dy * u;
-        ctx.fillStyle = hsl(96 + rnd() * 16, 30 + rnd() * 14, 26 + rnd() * 14);
-        // 付け根が太く、先がとがった細い三角
+  // ひものような小枝を1本描く。(x0, y0) から向き a（ラジアン）へ len px、太さ w px から先へ細くなる。少しずつ曲げる
+  const rope = (x0: number, y0: number, a: number, len: number, w: number) => {
+    const pts: [number, number][] = [[x0, y0]];
+    const bend = (rnd() - 0.5) * 0.5;
+    for (let k = 1; k <= 8; k++) {
+      const t = k / 8;
+      const ang = a + bend * t;
+      const [px, py] = pts[k - 1];
+      pts.push([px + Math.cos(ang) * (len / 8), py + Math.sin(ang) * (len / 8)]);
+    }
+    // 3回重ねて塗る: 暗いふち → 本体の緑 → 上側の明るいすじ
+    const layers: [number, string, number][] = [
+      [1.35, hsl(110, 32, 15), 0],
+      [1.0, hsl(98 + rnd() * 12, 34 + rnd() * 10, 28 + rnd() * 6), 0],
+      [0.38, hsl(84 + rnd() * 10, 40, 42 + rnd() * 8), -0.22],
+    ];
+    ctx.lineCap = "round";
+    for (const [k, color, shift] of layers) {
+      ctx.strokeStyle = color;
+      for (let i = 0; i < 8; i++) {
+        const t = i / 8;
+        ctx.lineWidth = Math.max(1.2, w * k * (1 - 0.55 * t));
         ctx.beginPath();
-        ctx.moveTo(bx - dx * 1.6, by - dy * 1.6);
-        ctx.lineTo(bx + ex * n, by + ey * n);
-        ctx.lineTo(bx + dx * 1.6, by + dy * 1.6);
-        ctx.fill();
+        ctx.moveTo(pts[i][0], pts[i][1] + shift * w);
+        ctx.lineTo(pts[i + 1][0], pts[i + 1][1] + shift * w);
+        ctx.stroke();
       }
     }
+    // うろこのような葉の、小さな明るい点
+    ctx.fillStyle = "rgba(190,215,120,0.35)";
+    for (let i = 0; i < len / 3; i++) {
+      const t = rnd();
+      const q = pts[Math.min(7, Math.floor(t * 8))];
+      ctx.fillRect(q[0] + (rnd() - 0.5) * w, q[1] + (rnd() - 0.5) * w, 1.4, 1.4);
+    }
+    // 先の若い所
+    const tip = pts[8];
+    ctx.fillStyle = hsl(78, 48, 50);
+    ctx.beginPath();
+    ctx.arc(tip[0], tip[1], Math.max(1.2, w * 0.35), 0, Math.PI * 2);
+    ctx.fill();
+    return pts;
   };
-  // 小枝のあいだの内側を、暗い緑で塗りつぶす（drawSpray と同じ理由。遠くで透明なすき間が縞になってちらつかないように）
-  ctx.fillStyle = hsl(104, 30, 19);
-  ctx.beginPath();
-  ctx.moveTo(ox + 8, cy);
-  for (const sg of [-1, 1]) {
-    for (let k = 0; k <= 20; k++) {
-      const s = sg < 0 ? k / 20 : 1 - k / 20;
-      const len = ((1 - s) * 80 + 18) * 0.7;
-      ctx.lineTo(ox + 8 + 492 * s * 0.95 + Math.cos(0.8) * len, cy + sg * Math.sin(0.8) * len);
+  // 幹につく側から先へ、小枝を左右に出す。小枝からもう一度小さな枝を出す（二度の枝分かれ）
+  let side = 1;
+  for (let s = 0.03; s < 0.95; s += 0.055) {
+    side = -side;
+    const bx = ox + 10 + 480 * s;
+    const len = (1 - s) * 95 + 22;
+    const a = side * (0.65 + rnd() * 0.35);
+    const pts = rope(bx, cy, a, len, 7 - 2.5 * s);
+    for (const at of [0.35, 0.7]) {
+      const q = pts[Math.round(at * 8)];
+      rope(q[0], q[1], a + side * (0.5 + rnd() * 0.3) * (rnd() < 0.5 ? 1 : -1), len * 0.42, 4.2 - 1.5 * s);
     }
   }
-  ctx.closePath();
-  ctx.fill();
-  ctx.lineCap = "round";
-  let side = 1;
-  for (let s = 0.04; s < 0.94; s += 0.065) {
-    side = -side;
-    const bx = ox + 8 + 492 * s;
-    const len = (1 - s) * 80 + 18;
-    const th = 0.8 + (rnd() - 0.5) * 0.3;
-    const dx = Math.cos(th);
-    const dy = side * Math.sin(th);
-    ctx.strokeStyle = "#4e4430";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(bx, cy);
-    ctx.lineTo(bx + dx * len, cy + dy * len);
-    ctx.stroke();
-    awls(bx, cy, dx, dy, len, 11);
-  }
-  ctx.strokeStyle = "#4e4430";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(ox + 8, cy);
-  ctx.lineTo(ox + 500, cy);
-  ctx.stroke();
-  awls(ox + 8, cy, 1, 0, 492, 12);
+  // 枝の軸（いちばん上に描き、小枝の付け根を隠す）
+  rope(ox + 6, cy, 0, 496, 9);
 }
 
 // 大きなトクサ（Neocalamites）の茎1本。節で区切られた緑の茎に、節ごとに細い葉が輪のようにつき、先に胞子をつくる穂がつく。
@@ -594,16 +597,19 @@ function chinleConiferGeometry(branches: number, sides: number, spread = 1): THR
     // 長さは不規則に。上ほど短い（0.17 + 0.05 にしたら、枝が短くまばらで枯れ木や竹のように見えたので長くした）
     const reach = (0.22 * Math.pow(1 - t, 0.5) + 0.07) * (0.6 + rnd() * 0.7);
     const yaw = rnd() * Math.PI * 2;
-    // 1本の枝を、ひねりの違う2枚の板にする（横から見ても、上から見ても薄く見えないように）
-    for (const extra of [0, 1.2]) {
+    // 1本の枝を、ひねりの違う3枚の板にする（水平と、左右に傾けた2枚。横から見ても上から見ても薄く見えないように）。
+    // 2枚のときは、近くで見ると枝が平たい板に見えた（2026-11-04）
+    const pitch = -0.05 + rnd() * 0.35 + t * 0.2; // 水平から少し上向き。上の枝ほど立つ
+    for (const extra of [0, 1.0, -1.0]) {
       frond(b, {
         base: new THREE.Vector3(0, y, 0),
-        yaw: yaw + extra * 0.15,
-        pitch: -0.05 + rnd() * 0.35 + t * 0.2, // 水平から少し上向き。上の枝ほど立つ
-        droop: 0,
+        yaw: yaw + extra * 0.12,
+        pitch,
+        // 近い形は2節に分けて、枝先を少し上へ反らせる（ナンヨウスギの仲間の枝のように）。遠い形はまっすぐ
+        droop: spread > 1 ? 0 : -0.25,
         length: reach,
         width: reach * 0.8 * spread,
-        segs: 1,
+        segs: spread > 1 ? 1 : 2,
         uv: SHOOT_UV,
         alongU: true,
         roll: extra + (rnd() - 0.5) * 0.6,
@@ -697,17 +703,20 @@ function fernGeometry(fronds: number, segs: number): THREE.BufferGeometry {
   return b.build();
 }
 
-// ソテツ。太く短い幹の上に、かたい葉が冠のように広がる
+// ソテツ。太く短い幹の上に、かたい葉が冠のように広がる。
+// 2026-11-04 に直した: 前は太い円柱（根元 0.15・上 0.11）のてっぺんに葉が乗っていて、オーナーに「砲台の上に草が生えているようで、あらい」と言われた。
+// 幹を上へすぼめ（0.13 → 0.075）、角を増やし、外の葉を幹の上の端より少し下から出して、てっぺんを葉で包むようにした
 function cycadGeometry(fronds: number, segs: number, sides: number): THREE.BufferGeometry {
   const b = new Builder();
   const rnd = seeded(31);
-  trunk(b, 0.15, 0.11, -0.05, 0.6, sides, CYCAD_BARK_UV, 1);
+  trunk(b, 0.13, 0.075, -0.05, 0.56, sides, CYCAD_BARK_UV, 1);
   const bend = segs > 1 ? 1 : 0;
   for (let c = 0; c < fronds; c++) {
     const yaw = (c / fronds) * Math.PI * 2 + rnd() * 0.3;
     const inner = c % 3 === 0;
+    const y = inner ? 0.57 : 0.5 + rnd() * 0.04;
     frond(b, {
-      base: new THREE.Vector3(Math.cos(yaw) * 0.05, 0.58, Math.sin(yaw) * 0.05),
+      base: new THREE.Vector3(Math.cos(yaw) * 0.06, y, Math.sin(yaw) * 0.06),
       yaw,
       // 葉は斜め上へ伸びて、先が垂れる
       pitch: bend ? (inner ? 1.2 : 0.95 + rnd() * 0.2) : inner ? 0.9 : 0.55,
@@ -1367,8 +1376,8 @@ export class Flora {
       },
       {
         id: "cycad",
-        near: cycadGeometry(14, 2, 7),
-        far: cycadGeometry(7, 1, 5),
+        near: cycadGeometry(20, 3, 10),
+        far: cycadGeometry(9, 1, 6),
         material: leaf,
         key: "leaf",
         lodDistance: 130, // 遠い形は真上から見ると幹の黒い点が目立ったので、パーク全体を見る距離までは近い形にする
@@ -1382,8 +1391,8 @@ export class Flora {
         reach: 0.9, // 葉の先まで
         shadow: true,
         avoidFences: true,
-        solid: 0.15, // 幹の根元の太さ（葉は通り抜けられる）
-        solidTop: 0.6, // 幹のてっぺん（その上の葉は通り抜けられる）
+        solid: 0.13, // 幹の根元の太さ（葉は通り抜けられる。2026-11-04 に幹を細くしたので 0.15 から合わせた）
+        solidTop: 0.56, // 幹のてっぺん（その上の葉は通り抜けられる）
       },
       {
         id: "rock",

@@ -320,8 +320,11 @@ function mixLayer(w: number[] | undefined, layer: number, t: number) {
 // layers を渡すと、地面の写真の素材の割合（4つ）も入れる
 export function groundAt(x: number, z: number, out: number[], layers?: number[]): number {
   const { h, edge } = sample(x, z);
-  const n1 = Math.sin(x * 0.21 + z * 0.13) * Math.cos(z * 0.17 - x * 0.07);
-  const n2 = Math.sin(x * 0.05 - z * 0.06 + 1.3);
+  // まだら（n1）と、ところどころの低い植物（n2）。2026-11-04 まで sin のくり返しで作っていたので、
+  // 上から見ると斜めのしまが同じ間かくで並び、どこまで行っても同じ景色に見えた（オーナーの感想）。なめらかな乱数の地図にした。
+  // 乱数の地図（fbm）は −0.6〜+0.6 くらいに集まるので、前の sin と同じ −1〜+1 の幅になるよう 1.7倍する
+  const n1 = Math.max(-1, Math.min(1, 1.7 * fbm(x / 7 + 3.1, z / 7 - 8.4, 71, 3)));
+  const n2 = Math.max(-1, Math.min(1, 1.7 * fbm(x / 28 - 5.7, z / 28 + 2.2, 73, 3)));
   const c = palette();
   out[0] = c.base[0];
   out[1] = c.base[1];
