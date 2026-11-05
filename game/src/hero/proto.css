@@ -1,0 +1,103 @@
+/* 主人公を作る画面の試作。色は図鑑（zukan.css）にそろえる */
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #1b1e17;
+  color: #ece9df;
+  font: 14px/1.6 system-ui, sans-serif;
+  overflow: hidden;
+}
+#view {
+  position: fixed;
+  inset: 0 360px 0 0;
+}
+#panel {
+  position: fixed;
+  inset: 0 0 0 auto;
+  width: 360px;
+  box-sizing: border-box;
+  padding: 12px 16px 24px;
+  overflow-y: auto;
+  background: #22261d;
+  border-left: 1px solid #ffffff22;
+}
+#panel h2 {
+  margin: 4px 0 8px;
+  font-size: 17px;
+}
+#panel h3 {
+  margin: 16px 0 6px;
+  font-size: 14px;
+  color: #c9d8a8;
+}
+.row {
+  display: grid;
+  grid-template-columns: 6.5em 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+.row small {
+  display: flex;
+  justify-content: space-between;
+  grid-column: 2;
+  color: #b9b5a6;
+  margin-top: -6px;
+}
+input[type="range"] {
+  width: 100%;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.choices button,
+.voice button {
+  font: inherit;
+  min-height: 34px;
+  padding: 4px 10px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+  color: #ece9df;
+  cursor: pointer;
+}
+.choices button[aria-pressed="true"] {
+  background: #6b8f3a;
+  border-color: #a6c96a;
+}
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.swatches button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #ffffff44;
+  cursor: pointer;
+}
+.swatches button[aria-pressed="true"] {
+  border-color: #fff;
+  outline: 2px solid #a6c96a;
+}
+.note {
+  color: #b9b5a6;
+  font-size: 12px;
+}
+/* スマホの幅では、下に画面を出す */
+@media (max-width: 640px) {
+  #view {
+    inset: 0 0 50% 0;
+  }
+  #panel {
+    inset: 50% 0 0 0;
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid #ffffff22;
+  }
+}
