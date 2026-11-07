@@ -14,6 +14,12 @@
       "port": 5173
     },
     {
+      "name": "mesh2motion",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "C:\\dev\\dinova-ext\\mesh2motion-app", "run", "dev", "--", "--port", "5180", "--strictPort", "--host", "127.0.0.1"],
+      "port": 5180
+    },
+    {
       "name": "dinova-build-preview",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "C:\\dev\\dinova\\game", "run", "preview", "--", "--port", "4173", "--strictPort"],
