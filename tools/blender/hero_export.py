@@ -115,6 +115,24 @@ def snapshot():
     return {"__body__": mix_coords(basemesh), **{name: mix_coords(o) for name, o in parts.items()}}
 
 
+# 愛嬌のある初めの形（2026-11-07）。MakeHuman のままだと本物の人に近く、無表情に見えた（docs/hero.md の「分かった課題」）。
+# 頭を少し大きく（アニメ映画のキャラのように、6頭身くらいへ寄せる）・目を大きく・口角を少し上げて・顔を少し若くした形を、
+# 最初から焼き込む。つまみは、この形を真ん中として動く
+STYLE = {
+    # 最初の 頭0.35・目0.6 では、まだ本物の人に近く、目が小さく見えたので大きくした
+    "head/head-scale-vert-incr": 0.5, "head/head-scale-horiz-incr": 0.5, "head/head-scale-depth-incr": 0.35,
+    "eyes/l-eye-scale-incr": 1.0, "eyes/r-eye-scale-incr": 1.0,
+    # 目を大きくしても、まぶたの開きが細いままで小さく見えたので、上下のまぶたを開く（目の高さ。真ん中・内・外の3か所）
+    "eyes/l-eye-height1-incr": 0.6, "eyes/r-eye-height1-incr": 0.6,
+    "eyes/l-eye-height2-incr": 0.8, "eyes/r-eye-height2-incr": 0.8,
+    "eyes/l-eye-height3-incr": 0.6, "eyes/r-eye-height3-incr": 0.6,
+    "mouth/mouth-angles-up": 0.45,
+    "head/head-age-decr": 0.4,
+    "nose/nose-scale-horiz-decr": 0.2, "nose/nose-scale-vert-decr": 0.2,
+}
+for t, w in STYLE.items():
+    TargetService.load_target(basemesh, str(TARGETS / f"{t}.target.gz"), weight=w, name=f"style_{Path(t).name}")
+
 # 真ん中の形
 set_macro(basemesh, {})
 refit()

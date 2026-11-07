@@ -23,9 +23,10 @@ camera.position.set(0.7, 1.05, 4.6);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0.88, 0);
 controls.enableDamping = true;
-scene.add(new THREE.HemisphereLight(0xe8eeff, 0x4a4030, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-sun.position.set(2, 4, 3);
+// 光は正面の少し上から（横から当てると、アニメ風の陰で顔の半分が暗くなったため）
+scene.add(new THREE.HemisphereLight(0xe8eeff, 0x5a5040, 2.0));
+const sun = new THREE.DirectionalLight(0xffffff, 2.0);
+sun.position.set(0.8, 3, 4);
 scene.add(sun);
 const ground = new THREE.Mesh(new THREE.CircleGeometry(1.2, 48), new THREE.MeshStandardMaterial({ color: 0x8a5a3e, roughness: 1 }));
 ground.rotation.x = -Math.PI / 2;
@@ -60,11 +61,14 @@ const HAIR: { id: string; label: string }[] = [
   { id: "afro01", label: "アフロ" },
   { id: "none", label: "なし" },
 ];
+// 太いまゆ毛を最初に（細く薄いと、顔がさびしく見えた。2026-11-07）
 const EYEBROWS: { id: string; label: string }[] = [
+  { id: "eyebrow010", label: "太い" },
   { id: "eyebrow001", label: "ふつう" },
   { id: "eyebrow005", label: "細い" },
-  { id: "eyebrow010", label: "太い" },
 ];
+// 目の色（目の絵はゲームで描くので、どの色でも選べる）
+const EYE_COLORS = ["#5a3a22", "#8a5a2b", "#3d6b3a", "#3a6e9e", "#6b7f8a", "#2a2a2a", "#9a6abf"];
 const SKIN = ["#f7dcc8", "#efc4a2", "#dda77e", "#c48b5f", "#a26a43", "#7d4e2f", "#58351f", "#3c2416"];
 const HAIR_COLORS = ["#1d1a17", "#3d2718", "#70452a", "#a0663a", "#c9a05a", "#e3d2a6", "#8a8a8a", "#b0442c", "#3b5ea8"];
 const CLOTHES_COLORS = ["#8a7a55", "#5d6b3a", "#3f5368", "#7a4f35", "#a8a29a", "#2f2f2f"];
@@ -98,29 +102,109 @@ function grayTexture(tex: THREE.Texture): THREE.Texture {
   return out;
 }
 
+// --- 愛嬌を出す見た目（2026-11-07。docs/hero.md）。MakeHuman の材質はリアルな作りなので、読み込んだあとに差し替える
+// アニメ風の陰: 明るさを 2段に分ける（なめらかなリアルな陰の代わりに、はっきりした段の陰）。
+// 3段（110・190・255）にしたら、顔の鼻や口のまわりにまだらな影が出たので、2段にした
+const TOON_RAMP = (() => {
+  const t = new THREE.DataTexture(new Uint8Array([185, 255]), 2, 1, THREE.RedFormat);
+  t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+})();
+function toToon(src: THREE.MeshStandardMaterial): THREE.MeshToonMaterial {
+  return new THREE.MeshToonMaterial({ color: src.color, map: src.map, gradientMap: TOON_RAMP, alphaTest: src.alphaTest, side: src.side });
+}
+
+// 輪郭線: 同じ形を少しふくらませて裏側だけを暗い色で描く（よく使う「裏返した殻」の方法）。
+// 骨とシェイプキーは元の部品と同じものを使うので、体つきを変えても輪郭線が付いてくる
+const OUTLINE = 0.0035; // 線の太さ（m）
+function addOutline(m: THREE.SkinnedMesh, map?: THREE.Texture | null) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0x2b1f17, side: THREE.BackSide, map: map ?? null, alphaTest: map ? 0.5 : 0 });
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>\ntransformed += normalize(objectNormal) * ${OUTLINE.toFixed(4)};`);
+  };
+  const o = new THREE.SkinnedMesh(m.geometry, mat);
+  o.bind(m.skeleton, m.bindMatrix);
+  o.morphTargetInfluences = m.morphTargetInfluences;
+  o.morphTargetDictionary = m.morphTargetDictionary;
+  o.position.copy(m.position);
+  o.quaternion.copy(m.quaternion);
+  o.scale.copy(m.scale);
+  o.frustumCulled = false;
+  o.name = `${m.name}_outline`;
+  m.parent!.add(o);
+  outlines.set(m, o);
+}
+const outlines = new Map<THREE.Mesh, THREE.Mesh>();
+
+// 目の絵を描き直す。MakeHuman の目の絵は本物の目の写真のような作りで、赤茶の虹彩と白目の血管まで描かれていて、
+// 小さく見ると暗く不気味だった。白い白目・大きめの虹彩・光の点（キャッチライト）の、アニメ風の目にする。
+// 虹彩の中心と大きさは、元の絵（data/eyes/materials/brown_eye.png。1024px）の位置に合わせた
+const EYE_CENTERS: [number, number][] = [[723, 303], [297, 727]];
+function eyeTexture(iris: string): THREE.Texture {
+  const c = document.createElement("canvas");
+  c.width = c.height = 1024;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#f6f3ee";
+  ctx.fillRect(0, 0, 1024, 1024);
+  const col = new THREE.Color(iris);
+  const dark = col.clone().multiplyScalar(0.45).getStyle();
+  for (const [x, y] of EYE_CENTERS) {
+    // 虹彩: ふちが濃く、真ん中へ明るい
+    const g = ctx.createRadialGradient(x, y, 20, x, y, 140);
+    g.addColorStop(0, col.clone().lerp(new THREE.Color("#ffffff"), 0.25).getStyle());
+    g.addColorStop(0.75, col.getStyle());
+    g.addColorStop(1, dark);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, 140, 0, Math.PI * 2);
+    ctx.fill();
+    // ひとみ
+    ctx.fillStyle = "#15110e";
+    ctx.beginPath();
+    ctx.arc(x, y, 55, 0, Math.PI * 2);
+    ctx.fill();
+    // 光の点（大きいのと小さいの）
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(x - 48, y - 48, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(x + 42, y + 44, 10, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = false; // glTF の絵と同じ向き
+  return t;
+}
+
 const started = performance.now();
 // モデルは public/ ではなく、このページの横に置く（public/ は公開版に必ず送られるため。このページはビルドに入れない試作）
 new GLTFLoader().load(new URL("./hero-proto.glb", import.meta.url).href, (gltf) => {
   model = gltf.scene;
+  const found: THREE.Mesh[] = [];
   model.traverse((o) => {
-    if (!(o as THREE.Mesh).isMesh) return;
-    const m = o as THREE.Mesh;
+    if ((o as THREE.Mesh).isMesh) found.push(o as THREE.Mesh);
+  });
+  for (const m of found) {
     meshes.push(m);
     byName.set(m.name, m);
     m.frustumCulled = false; // シェイプキーで形が変わると、最初の大きさの箱では消えてしまうことがあるため
-    const mat = m.material as THREE.MeshStandardMaterial;
+    const src = m.material as THREE.MeshStandardMaterial;
     // 部品の名前は hero_export.py が付けた「種類_素材の名前」（hair_short02 など）。体は Human
-    if (/^(hair_|eyebrows_|eyelashes_|clothes_male_worksuit01)/.test(m.name) && mat.map) {
-      mat.map = grayTexture(mat.map);
-      mat.needsUpdate = true;
-    }
-    // 髪やまつ毛は透ける絵なので、ふちを抜く
+    if (/^(hair_|eyebrows_|eyelashes_|clothes_male_worksuit01)/.test(m.name) && src.map) src.map = grayTexture(src.map);
+    const mat = toToon(src);
+    // 髪やまつ毛は透ける絵なので、ふちを抜く。alphaToCoverage は、ふちをなめらかにする（はっきり切ると生え際がギザギザだった）
     if (/^(hair_|eyebrows_|eyelashes_)/.test(m.name)) {
       mat.alphaTest = 0.5;
-      mat.transparent = false;
+      mat.alphaToCoverage = true;
       mat.side = THREE.DoubleSide;
     }
-  });
+    if (/^eyes_/.test(m.name)) mat.map = eyeTexture(state.eyeColor);
+    m.material = mat;
+    if (/^(Human|clothes_|hair_)/.test(m.name) && (m as THREE.SkinnedMesh).isSkinnedMesh) addOutline(m as THREE.SkinnedMesh, /^hair_/.test(m.name) ? mat.map : null);
+  }
   scene.add(model);
   const box = new THREE.Box3().setFromObject(model);
   baseHeight = box.max.y - box.min.y;
@@ -134,7 +218,8 @@ const state = {
   sliders: Object.fromEntries(SLIDERS.map((s) => [s.id, 0])) as Record<string, number>,
   height: 1.7,
   hair: "short02",
-  eyebrows: "eyebrow001",
+  eyebrows: "eyebrow010",
+  eyeColor: EYE_COLORS[0],
   skin: SKIN[2],
   hairColor: HAIR_COLORS[1],
   browColor: HAIR_COLORS[1],
@@ -161,6 +246,8 @@ function apply() {
   for (const h of HAIR) {
     const m = byName.get(`hair_${h.id}`);
     if (m) m.visible = h.id === state.hair;
+    const o = m && outlines.get(m);
+    if (o) o.visible = h.id === state.hair;
   }
   for (const e of EYEBROWS) {
     const m = byName.get(`eyebrows_${e.id}`);
@@ -173,6 +260,15 @@ function apply() {
   color(/^hair_/, state.hairColor);
   color(/^(eyebrows_|eyelashes_)/, state.browColor);
   color(/^clothes_male_worksuit01/, state.clothes);
+  // 目の色は、目の絵を描き直す（変わったときだけ）
+  const eyes = meshes.find((m) => /^eyes_/.test(m.name));
+  if (eyes && eyes.userData.eyeColor !== state.eyeColor) {
+    const mat = eyes.material as THREE.MeshToonMaterial;
+    mat.map?.dispose();
+    mat.map = eyeTexture(state.eyeColor);
+    mat.needsUpdate = true;
+    eyes.userData.eyeColor = state.eyeColor;
+  }
 }
 
 // --- 声（言葉ではなく、短い声。2つの音を重ねて、母音のような響きを作る）
@@ -254,7 +350,7 @@ function buildPanel(loadMs: number) {
     render();
     panel.appendChild(box);
   };
-  const swatches = (title: string, list: string[], key: "skin" | "hairColor" | "browColor" | "clothes") => {
+  const swatches = (title: string, list: string[], key: "skin" | "hairColor" | "browColor" | "clothes" | "eyeColor") => {
     h3(title);
     const box = document.createElement("div");
     box.className = "swatches";
@@ -280,6 +376,7 @@ function buildPanel(loadMs: number) {
   swatches("肌の色", SKIN, "skin");
   choices("髪型", HAIR, "hair");
   swatches("髪の色", HAIR_COLORS, "hairColor");
+  swatches("目の色", EYE_COLORS, "eyeColor");
   choices("まゆ毛", EYEBROWS, "eyebrows");
   swatches("まゆ毛・まつ毛の色", HAIR_COLORS, "browColor");
   swatches("服の色", CLOTHES_COLORS, "clothes");
@@ -302,11 +399,11 @@ function buildPanel(loadMs: number) {
   range("声の高さ", 0.6, 1.8, 0.01, 1, (v) => {
     state.voicePitch = v;
   }, ["低い", "高い"]);
-  panel.insertAdjacentHTML("beforeend", `<p class="note">まだ無いもの: 目の色・顔のパーツの形の種類・ひげ・帽子とリュック・服の種類・歩く動き</p>`);
+  panel.insertAdjacentHTML("beforeend", `<p class="note">まだ無いもの: 顔のパーツの形の種類・ひげ・帽子とリュック・服の種類・歩く動き</p>`);
 }
 
 renderer.setAnimationLoop(() => {
   controls.update();
   renderer.render(scene, camera);
 });
-Object.assign(window, { __hero: { state, meshes, apply, renderer, camera, controls } });
+Object.assign(window, { __hero: { state, meshes, apply, renderer, camera, controls, scene } });
