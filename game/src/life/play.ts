@@ -23,7 +23,24 @@ const BODY_R = 0.1; // 体の太さ（体長に対する割合）。当たり判
 const BODY_SEG = 0.4; // 体の中心から頭・しっぽの側へ、当たり判定の線分を何割のばすか
 const HEIGHT = 0.42; // 体の高さ（体長に対する割合）。walk.ts の BODY の height の多くが 0.4 前後
 const WADE = 0.3; // 歩いて入れる水の深さ（体の高さに対する割合）
-const RUN_X = 2.2; // Shift で速く歩くときの速さの倍率。歩く動きを同じ倍率で速く再生する（足がすべらないように）
+// ふだんの速さ（歩く動きの速さの何倍か）。オーナーが遊んで「歩くのが遅い」（2026-11-15）。動きも同じ倍率で速く再生するので、足はすべらない
+const WALK_X = 1.6;
+// Shift で走るときの速さ（m/秒。大人）。研究で見積もられた値があるものはそれを、無いものは今の動物を参考にした目安にした（docs/life.md の「走る」）。
+//   ティラノ 5.4: Sellers ら 2017（PeerJ。走ると骨が持たず、速歩きが限界。約 20km/時）
+//   アロサウルス 9.4: Sellers & Manning 2007（Proc. R. Soc. B。筋肉の値でぶれが大きい。Bates ら 2010 で 4.5〜10.7）
+//   エドモントサウルス 14: Sellers ら 2009（若い個体の模型で、二本足で走る。四本足で 16）
+//   ほかは目安（研究で決まった値ではない）: 大きな角竜はゾウやサイを参考に 7、よろい竜は重いので 4、
+//   ダチョウに似たオルニトミムスとエフィギアは足の長い二足なので速く、小さな肉食は 9〜10
+const RUN_SPEED: Record<SpeciesId, number> = {
+  trex: 5.4, allosaurus: 9.4, edmontosaurus: 14,
+  triceratops: 7, einiosaurus: 7, maiasaura: 10, stegosaurus: 4, ankylosaurus: 4, plateosaurus: 5,
+  ornithomimus: 15, effigia: 10, coelophysis: 10, hesperosuchus: 6,
+};
+// 走る専用の動きがまだ無いので、歩く動きを速く再生する。この倍率より速いときは、足が少しすべって見える（しかたない）
+const ANIM_MAX_X = 3.5;
+// 走る力（スタミナ）: 走ると減り、走っていないと戻る。大きな体は長く走れない、という形にした目安（体長 10m で約 8秒）
+const staminaDrain = (length: number) => 1 / Math.max(4, 14 - 0.6 * length);
+const STAMINA_BACK = 1 / 10; // 1秒に戻る量（10秒で満タン）
 // のど（0〜1）が、ゲームの時計の1時間に増える量。AI の恐竜（dinos.ts の THIRST_PER_GAME_HOUR）と同じ半日で渇く
 const THIRST_PER_HOUR = 1 / 12;
 // おなか（0〜1）が1時間に減る量。草食は栄養の少ない植物を食べ続ける暮らし、肉食はたまに大きな食事をする暮らしなので、
@@ -52,7 +69,7 @@ export type Life = {
   toggle(on?: boolean): void;
   update(dt: number, gameHours: number): void;
   debug: {
-    state(): { species: SpeciesId | null; x: number; z: number; heading: number; hunger: number; thirst: number; action: Action; speed: number };
+    state(): { species: SpeciesId | null; x: number; z: number; heading: number; hunger: number; thirst: number; action: Action; speed: number; stamina: number };
     start(species: SpeciesId): Promise<void>;
     // 入力の代わりに、向き（ラジアン。0 で +Z）へ seconds 秒進ませる（1/60 秒ずつ）
     move(heading: number, seconds: number, run?: boolean): { x: number; z: number };
@@ -112,6 +129,8 @@ export function createLife(deps: LifeDeps): Life {
   let action: Action = "none";
   let actionLeft = 0;
   let speedNow = 0;
+  let stamina = 1;
+  let tired = false; // 走る力を使い切ったら、半分戻るまで走れない（Shift を押しっぱなしで、走る・歩くが細かく切り替わらないように）
   let noticeTimer = 0;
   const pos = new THREE.Vector2();
   let saved: { pos: THREE.Vector3; target: THREE.Vector3; fov: number; near: number } | null = null;
@@ -168,6 +187,8 @@ export function createLife(deps: LifeDeps): Life {
     current = null;
     action = "none";
     hunger = thirst = 0.4;
+    stamina = 1;
+    tired = false;
     if (!active) enter();
     // 見下ろしで見ていた所の近くの、乾いた陸に降りる
     const t = saved!.target;
@@ -458,8 +479,8 @@ export function createLife(deps: LifeDeps): Life {
     const bar = (label: string, v: number) =>
       `<div class="life-bar"><span>${label}</span><i><b style="width:${Math.round((1 - v) * 100)}%"></b></i></div>`;
     hud.innerHTML = `<b>${SPECIES[species].name}</b>（${DIET_JA[dietOf(species)]}）
-      ${bar("おなか", hunger)}${bar("のど", thirst)}
-      <small>WASD: 歩く・Shift: 速く / ドラッグ: 見回す・ホイール: 近づく / E: 食べる・F: 水を飲む・R: 休む / 恐竜をクリック: 図鑑 / Esc: もどる</small>`;
+      ${bar("おなか", hunger)}${bar("のど", thirst)}${bar("走る力", 1 - stamina)}
+      <small>WASD: 歩く・Shift: 走る（速さ ${RUN_SPEED[species]}m/秒） / ドラッグ: 見回す・ホイール: 近づく / E: 食べる・F: 水を飲む・R: 休む / 恐竜をクリック: 図鑑 / Esc: もどる</small>`;
   }
 
   // --- 毎フレーム
@@ -478,7 +499,15 @@ export function createLife(deps: LifeDeps): Life {
       const len = Math.hypot(fwd, side);
       // おなかやのどが空っぽだと、力が出ずに遅くなる（まだ倒れはしない）
       const weak = hunger >= 1 || thirst >= 1 ? 0.5 : 1;
-      const base = SPECIES[species].speed * (input?.run ? RUN_X : 1) * weak;
+      const running = !!input?.run && len > 0 && !tired;
+      if (running) {
+        stamina = Math.max(0, stamina - staminaDrain(length()) * dt);
+        if (stamina <= 0) {
+          tired = true;
+          showNotice("走る力を使い切った。少し歩いて休む");
+        }
+      }
+      const base = (running ? RUN_SPEED[species] : SPECIES[species].speed * WALK_X) * weak;
       if (len > 0) {
         // カメラから見て前・右（前は (sin yaw, cos yaw)）
         const f = fwd / len;
@@ -504,12 +533,17 @@ export function createLife(deps: LifeDeps): Life {
       actionLeft -= dt;
       if (actionLeft <= 0) finishAction();
     }
+    // 走っていない間は、走る力が戻る
+    if (!(input?.run && action === "none" && !tired && Math.hypot(input.fwd, input.side) > 0)) {
+      stamina = Math.min(1, stamina + STAMINA_BACK * dt);
+      if (tired && stamina >= 0.5) tired = false;
+    }
     // 歩く動きの速さを、実際に進んだ速さに合わせる（足が地面をすべらないように）
     speedNow += ((dt > 0 ? moved / dt : 0) - speedNow) * Math.min(1, dt * 8);
     if (action === "none") {
       if (speedNow > 0.05) {
         const a = play("Walk", 0.25);
-        if (a) a.timeScale = Math.max(0.3, speedNow / SPECIES[species].speed);
+        if (a) a.timeScale = Math.max(0.3, Math.min(ANIM_MAX_X, speedNow / SPECIES[species].speed));
       } else if (input && Math.hypot(input.fwd, input.side) > 0) {
         // 向きを変えている・何かに当たっている: その場で足を動かす（止まったまま回ると、すべって見える）
         const a = play("Walk", 0.25);
@@ -553,7 +587,7 @@ export function createLife(deps: LifeDeps): Life {
     toggle,
     update,
     debug: {
-      state: () => ({ species, x: pos.x, z: pos.y, heading, hunger, thirst, action, speed: speedNow }),
+      state: () => ({ species, x: pos.x, z: pos.y, heading, hunger, thirst, action, speed: speedNow, stamina }),
       start,
       move(h, seconds, run = false) {
         for (let t = 0; t < seconds; t += 1 / 60) {
