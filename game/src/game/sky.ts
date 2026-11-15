@@ -189,6 +189,7 @@ export function createSky(parts: { scene: THREE.Scene; renderer: THREE.WebGLRend
     lightColor, // その光の色 × 強さ（葉の逆光・水面の照り返しに使う）
     exposure: 1,
     fogDensity: 0.004,
+    rain: 0, // 雨の強さ（0 晴れ 〜 1）。main.ts が天気に合わせて書きかえる
   };
 
   function update(dt: number) {
@@ -214,6 +215,14 @@ export function createSky(parts: { scene: THREE.Scene; renderer: THREE.WebGLRend
     skyUniforms.uGroundCol.value.copy(skyUniforms.uHorizon.value).multiplyScalar(0.55);
     // 雲の量は、ゆっくり変わる（晴れ 0.35 〜 雲の多い日 0.65）
     own.uCloudCover.value = 0.5 + 0.15 * Math.sin(own.uTime.value * 0.011) + 0.05 * Math.sin(own.uTime.value * 0.037 + 2);
+    // 雨: 空が雲でおおわれ、灰色になる
+    const rain = state.rain;
+    own.uCloudCover.value += (1.05 - own.uCloudCover.value) * rain;
+    const gray = 0.2 + 0.3 * day;
+    skyUniforms.uZenith.value.lerp(tmpA.setRGB(gray * 0.75, gray * 0.8, gray * 0.9), rain * 0.8);
+    skyUniforms.uHorizon.value.lerp(tmpA.setRGB(gray, gray * 1.03, gray * 1.08), rain * 0.8);
+    own.uCloudLit.value.lerp(tmpA.setRGB(gray * 1.1, gray * 1.12, gray * 1.15), rain * 0.85);
+    own.uCloudDark.value.lerp(tmpA.setRGB(gray * 0.55, gray * 0.58, gray * 0.64), rain * 0.85);
     own.uStars.value = night;
     // 太陽の円: 低いほど赤く。とても明るい値（まわりへにじむ）
     own.uSunDisc.value.setRGB(1, 0.62 + 0.33 * smooth(0, 0.35, h), 0.3 + 0.6 * smooth(0, 0.4, h)).multiplyScalar(48 * smooth(-0.03, 0.03, h));
@@ -231,6 +240,8 @@ export function createSky(parts: { scene: THREE.Scene; renderer: THREE.WebGLRend
     // 光が地平線すれすれだと、影がどこまでも伸びて影の絵が足りなくなるので、影を落とす向きは少し持ち上げる
     lightDir.y = Math.max(lightDir.y, 0.14);
     lightDir.normalize();
+    // 雨の間は、日の光が雲にさえぎられて弱い
+    lightColor.multiplyScalar(1 - 0.7 * rain);
     sun.color.copy(lightColor);
     sun.intensity = 1;
 
@@ -243,7 +254,7 @@ export function createSky(parts: { scene: THREE.Scene; renderer: THREE.WebGLRend
     state.exposure = 1.0 + 1.5 * night + 0.1 * day + 0.25 * (1 - day) * (1 - night);
     // 朝は低い所に霧がたまる（川や沼のある低地）。昼は遠くがかすむだけ
     const morning = Math.exp(-((clock.hours - 6.5) ** 2) / 3.5);
-    state.fogDensity = 0.0035 + 0.022 * morning + 0.004 * night;
+    state.fogDensity = 0.0035 + 0.022 * morning + 0.004 * night + 0.014 * rain;
 
     // 環境マップ: 太陽の高さが少し変わったら作り直す
     if (Math.abs(h - envAt) > 0.035) {

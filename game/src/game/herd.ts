@@ -27,6 +27,7 @@ export type HerdWorld = {
   onCall?: (c: Creature) => void; // 鳴いた（音を出す）
   onHunted?: (hunter: Creature) => void; // 肉食の恐竜が、自分の恐竜をねらって走り出した
   onCaught?: (hunter: Creature) => void; // 自分の恐竜が、つかまった
+  onAlarm?: (who: Creature, threat: Creature) => void; // まわりの恐竜が、肉食の恐竜に気づいた（仲間に知らせる声）
   onRepelled?: (hunter: Creature) => void; // 自分の恐竜が、向き合って追い払った
 };
 
@@ -257,6 +258,7 @@ export class Npc {
       const t = this.nearestThreat(world);
       const fleeAt = t ? 16 + t.c.length * 1.6 + (t.c.speed > t.c.walkTop * 1.3 ? 14 : 0) : 0;
       if (t && t.d < fleeAt * (STANDS_GROUND.has(c.species) ? 0.9 : 1)) {
+        if (this.state !== "flee" && this.state !== "alert") world.onAlarm?.(c, t.c);
         this.threat = t.c;
         if (STANDS_GROUND.has(c.species)) {
           if (this.state !== "alert") c.stop();
@@ -269,6 +271,7 @@ export class Npc {
         }
       } else if (t && t.d < fleeAt * 2.1 && this.state !== "flee" && this.state !== "sleep") {
         // 遠くに見えたら、手を止めて見張る
+        if (this.state !== "alert") world.onAlarm?.(c, t.c);
         this.threat = t.c;
         if (this.state !== "alert") c.stop();
         this.state = "alert";

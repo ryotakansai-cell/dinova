@@ -69,6 +69,7 @@ export function createAudio() {
     amb.wind = layer("lowpass", 220, 0.3);
     amb.leaves = layer("highpass", 3200, 0.5);
     amb.water = layer("bandpass", 1100, 0.7);
+    amb.rain = layer("highpass", 1500, 0.4);
     // 虫: 高い音を、細かく入り切りする
     insectOsc = ctx.createOscillator();
     insectOsc.frequency.value = 4300;
@@ -131,9 +132,10 @@ export function createAudio() {
       else void ctx.resume();
     },
     // 毎フレーム: まわりの音の大きさを、今の場所と時刻に合わせる。どれも 0〜1
-    ambient(a: { wind: number; forest: number; water: number; night: number }) {
+    ambient(a: { wind: number; forest: number; water: number; night: number; rain?: number }) {
       if (!ctx) return;
       const t = ctx.currentTime;
+      amb.rain.gain.setTargetAtTime(0.05 * (a.rain ?? 0), t, 0.8);
       const gust = 0.6 + 0.4 * Math.sin(t * 0.37) * Math.sin(t * 0.13 + 1);
       // 1回目は大きすぎ（砂嵐のよう）、2回目は小さすぎて聞こえなかった（オーナーが聞いて）。その間にした
       amb.wind.gain.setTargetAtTime(0.06 + 0.12 * a.wind * gust, t, 0.6);

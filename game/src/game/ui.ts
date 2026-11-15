@@ -108,7 +108,7 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
   infoCard.hidden = true;
   let infoId: SpeciesId | null = null;
   const vital = (cls: string, label: string) => `<div class="g-vital ${cls}"><span>${label}</span><i><b></b></i></div>`;
-  const vitals = el("div", "g-vitals g-glass", vital("food", "おなか") + vital("water", "のど") + vital("stamina", "走る力") + vital("growth", "育ち"));
+  const vitals = el("div", "g-vitals g-glass", vital("food", "おなか") + vital("water", "のど") + vital("stamina", "走る力") + vital("growth", "育ち") + vital("life", "いのち"));
   const center = el("div", "g-center", `<div class="g-notice g-glass" role="status" aria-live="polite"></div><div class="g-prompt g-glass"></div>`);
   const keys = el("div", "g-keys g-glass", `
     <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 歩く　<kbd>Shift</kbd> 走る</div>
@@ -130,6 +130,7 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
     water: vitals.querySelector<HTMLElement>(".water")!,
     stamina: vitals.querySelector<HTMLElement>(".stamina")!,
     growth: vitals.querySelector<HTMLElement>(".growth")!,
+    life: vitals.querySelector<HTMLElement>(".life")!,
   };
 
   // --- メニュー
@@ -325,6 +326,20 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
     },
     togglePhoto() {
       return hud.classList.toggle("photo");
+    },
+    // 残りの命（1 生まれたて 〜 0 寿命）と、何日目か
+    life(left: number, day: number) {
+      setBar(bars.life, left, left < 0.2);
+      const label = `${day}日目`;
+      const span = bars.life.querySelector("span")!;
+      if (span.textContent !== label) span.textContent = label;
+    },
+    // 見つけたもののカード（恐竜のカードと同じ場所に出す）
+    find(name: string, lines: string[], count: string) {
+      infoId = null;
+      infoCard.innerHTML = `<b>${esc(name)}を見つけた</b> <small>${esc(count)}</small>${lines.map((l) => `<p>${esc(l)}</p>`).join("")}
+        <div class="g-row"><button type="button" class="g-btn" data-act="closeinfo">とじる</button></div>`;
+      infoCard.hidden = false;
     },
     // 育ちの棒の横に、今の体長を出す
     growth(g: number, length: number) {

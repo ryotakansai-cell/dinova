@@ -78,6 +78,7 @@ const mouth = new THREE.Vector2();
 
 export class Player {
   readonly creature: Creature;
+  age = 0; // 生まれてからの時間（ゲームの時計の時）
   food = 0.6;
   water = 0.6;
   stamina = 1;
@@ -263,6 +264,7 @@ export class Player {
     this.callCool = Math.max(0, this.callCool - dt);
     this.blockedNote = Math.max(0, this.blockedNote - dt);
     // 眠っている間は、おなかとのどがゆっくり減る
+    this.age += gameHours;
     const slow = this.sleeping ? 0.4 : 1;
     this.food = Math.max(0, this.food - gameHours * FOOD_PER_HOUR[c.diet] * slow);
     this.water = Math.max(0, this.water - gameHours * WATER_PER_HOUR * slow);

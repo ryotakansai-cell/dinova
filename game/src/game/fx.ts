@@ -120,6 +120,61 @@ export function createFx(scene: THREE.Scene) {
   motes.renderOrder = 4;
   scene.add(motes);
 
+  // --- 雨。カメラのまわりの箱の中を、細い線になって落ちる（点を縦長に描いて、真ん中の細い所だけ残す）
+  const RAIN = 1500;
+  const rp = new Float32Array(RAIN * 3);
+  const rs = new Float32Array(RAIN);
+  for (let i = 0; i < RAIN; i++) {
+    rp[i * 3] = Math.random() * 32;
+    rp[i * 3 + 1] = Math.random() * 22;
+    rp[i * 3 + 2] = Math.random() * 32;
+    rs[i] = Math.random();
+  }
+  const rgeo = new THREE.BufferGeometry();
+  rgeo.setAttribute("position", new THREE.BufferAttribute(rp, 3));
+  rgeo.setAttribute("aSeed", new THREE.BufferAttribute(rs, 1));
+  const rainUniforms = { uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uScale: { value: 600 }, uRain: { value: 0 }, uColor: { value: new THREE.Color(1, 1, 1) } };
+  const rainDrops = new THREE.Points(
+    rgeo,
+    new THREE.ShaderMaterial({
+      uniforms: rainUniforms,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        attribute float aSeed;
+        uniform float uTime;
+        uniform vec3 uCam;
+        uniform float uScale;
+        varying float vAlpha;
+        void main() {
+          vec3 p = position;
+          p.y = mod(p.y - uTime * (17.0 + 6.0 * aSeed), 22.0);
+          p.x += p.y * 0.12;
+          p.xz = mod(p.xz - uCam.xz + 16.0, 32.0) - 16.0 + uCam.xz;
+          p.y += uCam.y - 9.0;
+          vec4 mv = viewMatrix * vec4(p, 1.0);
+          gl_Position = projectionMatrix * mv;
+          float d = -mv.z;
+          gl_PointSize = clamp(0.7 * uScale / max(0.5, d), 2.0, 90.0);
+          vAlpha = smoothstep(16.0, 8.0, d) * smoothstep(0.4, 1.5, d);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uRain;
+        uniform vec3 uColor;
+        varying float vAlpha;
+        void main() {
+          float w = abs(gl_PointCoord.x - 0.5);
+          float a = vAlpha * uRain * 0.45 * smoothstep(0.035, 0.0, w);
+          if (a < 0.004) discard;
+          gl_FragColor = vec4(uColor, a);
+        }`,
+    }),
+  );
+  rainDrops.frustumCulled = false;
+  rainDrops.renderOrder = 5;
+  rainDrops.visible = false;
+  scene.add(rainDrops);
+
   return {
     // (x, y, z) から、n 個の粒を出す。size は m、splash は水しぶきか
     puff(x: number, y: number, z: number, size: number, n: number, splash = false) {
@@ -141,7 +196,12 @@ export function createFx(scene: THREE.Scene) {
       }
     },
     // light: 光の色（土ぼこりの明るさ）。day: 0 夜 〜 1 昼（粒は昼だけ）。sunView: カメラから見た太陽の向き
-    update(dt: number, camera: THREE.PerspectiveCamera, light: THREE.Color, day: number, sunView: THREE.Vector3, ground: number, pixelHeight: number) {
+    update(dt: number, camera: THREE.PerspectiveCamera, light: THREE.Color, day: number, sunView: THREE.Vector3, ground: number, pixelHeight: number, rain = 0) {
+      rainDrops.visible = rain > 0.02;
+      rainUniforms.uTime.value += dt;
+      rainUniforms.uCam.value.copy(camera.position);
+      rainUniforms.uRain.value = rain;
+      rainUniforms.uColor.value.copy(light).multiplyScalar(0.25).addScalar(0.45);
       for (let i = 0; i < PUFFS; i++) {
         const age = data[i * 4];
         if (age >= 1) continue;
@@ -166,12 +226,13 @@ export function createFx(scene: THREE.Scene) {
       puffUniforms.uScale.value = scale;
       puffUniforms.uLight.value.copy(light).multiplyScalar(0.5).addScalar(0.12);
       moteUniforms.uScale.value = scale;
+      rainUniforms.uScale.value = scale;
       moteUniforms.uTime.value += dt;
       moteUniforms.uCam.value.copy(camera.position);
       moteUniforms.uColor.value.copy(light).multiplyScalar(0.4 * day);
       moteUniforms.uSunView.value.copy(sunView);
       moteUniforms.uGround.value = ground;
-      motes.visible = day > 0.05;
+      motes.visible = day > 0.05 && rain < 0.3;
     },
   };
 }

@@ -19,6 +19,7 @@ import { createZukan } from "./zukan/zukan";
 import { createAudio } from "./game/audio";
 import { FollowCamera } from "./game/camera";
 import { Creature, RUN_CLIP_SPEED, RUN_SPEED, YOUNG_TREX, type Variant } from "./game/creature";
+import { FIND_TEXT, createFinds } from "./game/finds";
 import { createFx } from "./game/fx";
 import { createHerds, standsGround, type Npc } from "./game/herd";
 import { createInput } from "./game/input";
@@ -52,6 +53,7 @@ scene.add(terrain.group);
 const flora = createFlora(() => false, { openCenter: false, lush: true });
 scene.add(flora.group);
 const fx = createFx(scene);
+const finds = createFinds(scene, flora);
 const audio = createAudio();
 try {
   const v = Number(localStorage.getItem("dinova.volume"));
@@ -115,6 +117,15 @@ const herds = createHerds(scene, {
     audio.call(h.species, h.object.position.distanceTo(camera.position), panOf(h.object.position));
     ui.toast(`${SPECIES[h.species].name}がねらっている！`, "走って逃げよう。群れの中にいると、ねらわれにくい");
   },
+  // まわりの恐竜が肉食の恐竜に気づいた: 同じ種の仲間が近くにいれば、鳴いて知らせてくれる（群れにいると、早く気づける）
+  onAlarm(who, threat) {
+    const me = player?.creature;
+    if (!me || mode !== "play" || me.diet === "carnivore" || who.species !== me.species || alarmCool > 0) return;
+    if (who.pos.distanceTo(me.pos) > 70) return;
+    alarmCool = 25;
+    audio.call(who.species, who.object.position.distanceTo(camera.position), panOf(who.object.position));
+    ui.toast("仲間が鳴いて知らせた", `${SPECIES[threat.species].name}が近くにいる（${Math.round(threat.pos.distanceTo(me.pos))}m）`);
+  },
   // 角やよろいを向けて、追い払った
   onRepelled(h) {
     hunter = null;
@@ -135,9 +146,52 @@ const herds = createHerds(scene, {
 // 自分をねらっている肉食の恐竜（画面の上に知らせを出す）と、その残りの秒。最後に安全だった場所
 let hunter: Creature | null = null;
 let hunterLeft = 0;
+let alarmCool = 0;
 const safe = new THREE.Vector2();
 let safeTimer = 0;
 const mouthPos = new THREE.Vector2();
+
+// --- 天気（2026-11-15）: 晴れと雨が、数分ごとに入れかわる。雨の間と、やんだすぐあとは、水辺の巣が流されやすい
+const weather = { rain: 0, raining: false, left: 150 + Math.random() * 120, sinceRain: 999 };
+function updateWeather(dt: number) {
+  weather.left -= dt;
+  if (weather.left <= 0) {
+    weather.raining = !weather.raining;
+    weather.left = weather.raining ? 70 + Math.random() * 80 : 170 + Math.random() * 200;
+    if (mode === "play") ui.notice(weather.raining ? "雨がふってきた。水辺は、水があふれやすい" : "雨がやんだ");
+  }
+  weather.rain += ((weather.raining ? 1 : 0) - weather.rain) * Math.min(1, dt * 0.12);
+  weather.sinceRain = weather.rain > 0.4 ? 0 : weather.sinceRain + dt;
+  sky.state.rain = weather.rain;
+}
+
+// --- 寿命（2026-11-15）: 4日（本物の 48分）で一生が終わる。卵を残せていれば命はつながり、残せなければその家系は途絶える。
+// 一生の長さはゲームの都合（本物のティラノは 28歳ごろまで。CLAUDE.md）。死んだ所が水辺なら、化石になる（docs/life.md）
+const LIFE_HOURS = 96;
+function endOfLife() {
+  const p = player!;
+  const c = p.creature;
+  const fossil = wetnessAt(c.pos.x, c.pos.y) > 0.25;
+  const again = () => void start(c.species, c.variant?.key === YOUNG_TREX.key || (c.species === "trex" && !!c.variant));
+  ui.story("命が終わった", [
+    `${c.name}として、${Math.floor(p.age / 24)}日を生きた。`,
+    "卵を残せなかったので、この家系はここで途絶えた。",
+    fossil
+      ? "水辺で息を引きとったので、体はすぐに泥に埋まった。長い時間のあと、化石になって見つかるかもしれない。"
+      : "体は土にかえった。死んだ生き物のほとんどは、化石にならない。水辺で、すぐに埋まったときだけ化石になる。",
+  ], [
+    { label: "同じ恐竜で、もう一度生きる", primary: true, act: () => { generation = 1; trait = { speed: 1, size: 1 }; again(); } },
+    { label: "出会った別の生き物として生きる", act: () => {
+      generation = 1;
+      trait = { speed: 1, size: 1 };
+      input.enabled = false;
+      mode = "choose";
+      const allowed = new Set<string>([...seen]);
+      if (seen.has("trex")) allowed.add(YOUNG_TREX.key);
+      ui.showChooser(allowed);
+    } },
+  ]);
+}
 
 // --- 命をつなぐ（2026-11-15）: 大人になる → 同じ種の相手に求愛する → 巣の場所を選んで卵を産む → 子として続けるか、別の生き物になる
 // 求愛のしかた・巣の場所の危なさは、化石から分かったことではなく想像（docs/game.md）。オスとメスは、まだ分けていない
@@ -201,7 +255,9 @@ function layEggs() {
   // 川や池のすぐそばは、水があふれると卵が流される。森の奥は、卵をねらう小さな生き物が多い。
   // 少し高くて開けた、水場から遠すぎない所がいちばん安全、という形にした目安
   const place = wet > 0.3 ? "water" : forest > 0.6 ? "forest" : "open";
-  const chance = { water: 0.45, forest: 0.6, open: 0.92 }[place];
+  // 雨の間と、やんで2分以内は、水辺の巣はほとんど流される
+  const wetDays = weather.sinceRain < 120;
+  const chance = { water: wetDays ? 0.12 : 0.45, forest: 0.6, open: wetDays ? 0.85 : 0.92 }[place];
   const where = { water: "水辺のすぐそば", forest: "森の奥", open: "開けた、少し高い所" }[place];
   const hatched = Math.random() < chance;
   if (nest) scene.remove(nest);
@@ -581,6 +637,8 @@ function tick(dt: number) {
   const sim = paused ? 0 : hitStop > 0 ? dt * 0.05 : dt;
   // 眠っている間は、時間が早く進む
   const gameHours = gameClock.update(sim * (player?.sleeping ? 14 : 1));
+  updateWeather(sim);
+  alarmCool = Math.max(0, alarmCool - sim);
   sky.update(sim);
 
   if (mode === "play" && player) {
@@ -632,7 +690,16 @@ function tick(dt: number) {
 
   renderer.getDrawingBufferSize(size);
   const ground = heightAt(camera.position.x, camera.position.z);
-  fx.update(sim, camera, st.lightColor, 1 - st.night, sunView, ground, size.y);
+  fx.update(sim, camera, st.lightColor, 1 - st.night, sunView, ground, size.y, weather.rain);
+  // 見つけるもの: 近づいたら、短いカードを出す
+  if (mode === "play" && player && sim > 0) {
+    const f = finds.update(sim, player.creature.pos, player.creature.length * 0.5 + 3.5);
+    if (f) {
+      const t = FIND_TEXT[f.kind];
+      audio.ui();
+      ui.find(t.name, t.lines, `見つけた種類 ${finds.known}/${finds.total}`);
+    }
+  } else finds.update(sim, focus2, -1);
 
   // --- ゆっくりでよいもの（0.2秒ごと）: 音の大きさ・画面の数字・「見つけた」の知らせ
   slowTimer -= dt;
@@ -640,10 +707,12 @@ function tick(dt: number) {
     slowTimer = 0.2;
     const cx = camera.position.x;
     const cz = camera.position.z;
-    audio.ambient({ wind: Math.min(1, wind), forest: forestAt(cx, cz), water: wetnessAt(cx, cz), night: st.night });
+    audio.ambient({ wind: Math.min(1, wind), forest: forestAt(cx, cz), water: wetnessAt(cx, cz), night: st.night, rain: weather.rain });
     if (mode === "play" && player) {
       ui.vitals(player.food, player.water, player.stamina, player.tired);
       ui.growth(player.growth, player.creature.length);
+      ui.life(1 - player.age / LIFE_HOURS, Math.floor(player.age / 24) + 1);
+      if (player.age >= LIFE_HOURS && !ui.storyOpen) endOfLife();
       ui.clock(gameClock.hours);
       ui.prompt(input.enabled ? (player.prompt()?.label ?? null) : null);
       const me = player.creature;
@@ -707,5 +776,7 @@ Object.assign(window, {
     start,
     tick,
     land: { heightAt, forestAt, waterDepthAt },
+    weather,
+    finds,
   },
 });

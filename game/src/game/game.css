@@ -350,6 +350,12 @@ button {
 .g-vital.growth i b {
   background: #d9a7e8;
 }
+.g-vital.life {
+  grid-template-columns: 6.6em 1fr;
+}
+.g-vital.life i b {
+  background: #f08a8a;
+}
 .g-vital.low {
   color: #ffb199;
 }
