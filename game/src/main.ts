@@ -248,6 +248,24 @@ function layEggs() {
   }
 }
 
+// 点 p と、恐竜 c の体（頭からしっぽまでの線分）の距離
+function bodyDist(c: Creature, p: THREE.Vector2): number {
+  const hx = Math.sin(c.heading) * c.length * 0.45;
+  const hz = Math.cos(c.heading) * c.length * 0.45;
+  const t = Math.max(-1, Math.min(1, ((p.x - c.pos.x) * hx + (p.y - c.pos.y) * hz) / (hx * hx + hz * hz)));
+  return Math.hypot(p.x - c.pos.x - hx * t, p.y - c.pos.y - hz * t);
+}
+// かみついた直後、ほんの一瞬だけ時間を止める残りの秒（当たった手ごたえ）
+let hitStop = 0;
+
+// いまの目標（画面の上に出す。「何をしたらよいか分からない」というオーナーの感想から）
+function goalText(): string {
+  const p = player!;
+  if (p.growth < 1) return p.creature.diet === "carnivore" ? "目標: 獲物や死体を食べて、大きく育つ" : "目標: 植物を食べて、大きく育つ";
+  if (!mate) return "目標: 同じ種の相手を探して、そばで E（求愛）";
+  return "目標: 巣にしたい所で B（開けた所が安全。水辺と森の奥は危ない）";
+}
+
 // 肉食の自分が、口の届く所でできること: 死体を食べる・獲物にかみつく
 function preyAction() {
   const me = player!.creature;
@@ -255,15 +273,16 @@ function preyAction() {
   for (const n of herds.npcs) {
     const c = n.creature;
     if (c.diet === "carnivore") continue;
-    const d = c.pos.distanceTo(mouthPos);
     const name = SPECIES[c.species].name;
     if (n.dead) {
-      if (n.meals > 0 && d < c.length * 0.35 + 1.5) {
+      if (n.meals > 0 && bodyDist(c, mouthPos) < c.length * 0.12 + 1.8) {
         return { label: `${name}の死体を食べる`, done: () => (n.meals--, { food: 0.45, note: n.meals > 0 ? "肉を食べた。肉は栄養が多いので、しばらく食べなくてよい" : "食べつくした" }) };
       }
       continue;
     }
-    if (d > c.length * 0.3 + 1.2) continue;
+    // 口と、相手の体（頭からしっぽまでの線）の近さで決める。前は相手の体の真ん中との近さで決めていて、
+    // 長い体のしっぽや頭にかみつこうとしても届かなかった（オーナーが遊んで気づいた）
+    if (bodyDist(c, mouthPos) > c.length * 0.12 + me.length * 0.08 + 1.2) continue;
     // 自分より ずっと大きな相手は、しとめられない（若いティラノは、小さく速い獲物をねらった。docs/life.md）
     if (c.length > me.length * 1.3) {
       return { label: `${name}（大きすぎる）`, done: () => ({ food: 0, note: `${name}は大きすぎて、しとめられない。小さな獲物をねらおう` }) };
@@ -273,7 +292,20 @@ function preyAction() {
     if (standsGround(c.species) && face > 0.2 * me.pos.distanceTo(c.pos)) {
       return { label: `${name}（こちらを向いている）`, done: () => ({ food: 0, note: `${name}は、角やよろいをこちらに向けている。うしろに回らないと、かみつけない` }) };
     }
-    return { label: `${name}にかみつく`, done: () => (n.kill(), { food: 0, note: `${name}をしとめた。もう一度 E で食べる` }) };
+    return {
+      label: `${name}にかみつく`,
+      quick: true,
+      done: () => {
+        n.kill();
+        // かみついた手ごたえ: 音・相手の声・土ぼこり・画面のゆれ・ほんの一瞬だけ時間が止まる
+        audio.bite();
+        audio.call(c.species, c.object.position.distanceTo(camera.position), panOf(c.object.position));
+        fx.puff(mouthPos.x, c.object.position.y + 0.3, mouthPos.y, 0.5 + c.length * 0.1, 10);
+        follow.bump(0.35);
+        hitStop = 0.14;
+        return { food: 0, note: `${name}をしとめた。もう一度 E で食べる` };
+      },
+    };
   }
   return null;
 }
@@ -523,7 +555,8 @@ function tick(dt: number) {
   const reading = document.body.classList.contains("zukan-open");
   const paused = mode === "play" && ui.paused;
   if (mode === "play") input.enabled = !paused && !reading;
-  const sim = paused ? 0 : dt;
+  hitStop = Math.max(0, hitStop - dt);
+  const sim = paused ? 0 : hitStop > 0 ? dt * 0.05 : dt;
   // 眠っている間は、時間が早く進む
   const gameHours = gameClock.update(sim * (player?.sleeping ? 14 : 1));
   sky.update(sim);
@@ -600,8 +633,7 @@ function tick(dt: number) {
         safeTimer = 10;
         if (herds.creatures().every((c) => c.diet !== "carnivore" || c.pos.distanceTo(me.pos) > 70)) safe.copy(me.pos);
       }
-      if (mate && !hunter) ui.sense("相手ができた。巣にしたい所で B（水辺は洪水、森の奥は卵をねらう生き物に気をつける）");
-      else if (hunter) ui.sense(`${SPECIES[hunter.species].name}が追ってくる（${Math.round(hunter.pos.distanceTo(me.pos))}m）`, true);
+      if (hunter) ui.sense(`${SPECIES[hunter.species].name}が追ってくる（${Math.round(hunter.pos.distanceTo(me.pos))}m）`, true);
       else if (me.diet === "carnivore") {
         // 肉食: いちばん近い死体を、においで知る（ティラノは、においを感じる脳の部分が大きかった。docs/life.md の遊びの原則）
         let best = Infinity;
@@ -617,8 +649,8 @@ function tick(dt: number) {
           // a が + のとき、カメラから見て左（three.js は、+Z を向くと +X が左）
           dir = ["うしろ", "右うしろ", "右", "右前", "前", "左前", "左", "左うしろ", "うしろ"][Math.round((a + Math.PI) / (Math.PI / 4))];
         }
-        ui.sense(best < Infinity ? `肉のにおいがする: ${dir}へ ${Math.round(best)}m` : null);
-      } else ui.sense(null);
+        ui.sense(best < Infinity ? `肉のにおいがする: ${dir}へ ${Math.round(best)}m` : goalText());
+      } else ui.sense(goalText());
       for (const c of herds.creatures()) {
         if (seen.has(c.species) || c.pos.distanceTo(me.pos) > 45) continue;
         seen.add(c.species);

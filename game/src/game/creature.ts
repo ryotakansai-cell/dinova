@@ -103,6 +103,7 @@ export class Creature {
   private lookP = 0;
   private turn = 0; // 向きを変えている速さ（ラジアン/秒。なめらかにしたもの）
   private lastHeading = 0;
+  private strikeT = 0; // かみつく動きの残りの秒
   private walkSpeed: number;
   private runClip: number | null;
 
@@ -205,6 +206,14 @@ export class Creature {
     return this.overrides.some((o) => o.live);
   }
 
+  // かみつく: 頭をすばやく前へ突き出して戻す（0.45秒）。専用の動きを骨入れで作るまでの、その場で足す動き
+  strike() {
+    this.strikeT = 0.45;
+  }
+  private get strikeAmount(): number {
+    return this.strikeT > 0 ? Math.sin(Math.PI * (1 - this.strikeT / 0.45)) : 0;
+  }
+
   // 位置と向きを決めたあとで、毎フレーム呼ぶ
   update(dt: number) {
     // --- 立つ・歩く・走る の重み
@@ -258,8 +267,12 @@ export class Creature {
     const yaw = this.dead ? 0 : THREE.MathUtils.clamp(this.lookYaw + this.turn * 0.25, -0.75, 0.75) * base;
     this.lookY += (yaw - this.lookY) * k;
     this.lookP += (THREE.MathUtils.clamp(this.lookPitch, -0.45, 0.45) * base - this.lookP) * k;
+    this.strikeT = Math.max(0, this.strikeT - dt);
+    const strike = this.strikeAmount;
     for (const bone of [this.neck, this.head]) {
       if (!bone) continue;
+      // かみつくとき、首と頭を前の下へ振り下ろす
+      if (strike > 0) bone.quaternion.multiply(qTmp.setFromEuler(eTmp.set(0.32 * strike, 0, 0)));
       // 骨の X の回転がうなずき（+ が下）、Z の回転が左右（tools/blender の決まり）。
       // 前を向く骨は、骨の Z 軸が下を向いている（ブラウザで骨の向きを読んで確かめた）ので、体の向き（上の軸まわり）とは回る向きが逆
       bone.quaternion.multiply(qTmp.setFromEuler(eTmp.set(-this.lookP * 0.5, 0, -this.lookY * 0.5)));
@@ -279,7 +292,9 @@ export class Creature {
     const front = heightAt(this.pos.x + sx, this.pos.y + sz);
     const back = heightAt(this.pos.x - sx, this.pos.y - sz);
     const o = this.object;
-    o.position.set(this.pos.x, (front + back) / 2, this.pos.y);
+    // かみつくとき、体ごと少し前へ出る
+    const lunge = this.strikeAmount * this.length * 0.1;
+    o.position.set(this.pos.x + Math.sin(this.heading) * lunge, (front + back) / 2, this.pos.y + Math.cos(this.heading) * lunge);
     o.rotation.y = this.heading;
     const pitch = Math.max(-0.25, Math.min(0.25, -Math.atan2(front - back, half * 2)));
     o.rotation.x += (pitch - o.rotation.x) * 0.25;

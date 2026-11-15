@@ -209,6 +209,19 @@ export function createAudio() {
       // 大きな種は、息の音を少し足す
       if (v.kind === "boom" || v.kind === "bellow") burst(180, 0.7, 0.16 * gain, v.len);
     },
+    // かみついた: 重い当たりの音と、あごが閉じる音
+    bite() {
+      if (!ctx) return;
+      const o = ctx.createOscillator();
+      const { g, t } = envGain(0.7, 0.004, 0.28);
+      o.frequency.setValueAtTime(95, t);
+      o.frequency.exponentialRampToValueAtTime(30, t + 0.25);
+      o.connect(g);
+      o.start(t);
+      o.stop(t + 0.3);
+      burst(500, 0.8, 0.35, 0.12);
+      burst(2400, 1.5, 0.18, 0.06, 0, "bandpass");
+    },
     eat() {
       if (!ctx) return;
       for (let k = 0; k < 4; k++) setTimeout(() => ctx && burst(1500 + Math.random() * 900, 1.2, 0.1, 0.09, 0, "bandpass"), 600 + k * 520);

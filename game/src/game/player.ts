@@ -57,7 +57,7 @@ export type Prompt =
   | { kind: "eat"; label: string; plant: { kind: FloraKind; x: number; z: number } }
   | { kind: "drink"; label: string }
   | { kind: "wake"; label: string }
-  | { kind: "prey"; label: string; done: () => { food: number; note: string } };
+  | { kind: "prey"; label: string; quick?: boolean; done: () => { food: number; note: string } };
 
 export type PlayerDeps = {
   flora: Flora;
@@ -67,7 +67,8 @@ export type PlayerDeps = {
   onDrank?: () => void;
   onCall?: () => void;
   // 肉食の恐竜が、口の届く所でできること（かみつく・死体を食べる）。main.ts が、まわりの恐竜を見て決める
-  prey?: () => { label: string; done: () => { food: number; note: string } } | null;
+  // quick: かみつく（頭を下げて食べる動きではなく、すばやく突き出す動きにする）
+  prey?: () => { label: string; quick?: boolean; done: () => { food: number; note: string } } | null;
   // 同じ種の相手に近づいたときにできること（求愛）。どの食べ方の恐竜でも
   social?: () => { label: string; done: () => { food: number; note: string } } | null;
 };
@@ -182,7 +183,10 @@ export class Player {
       const r = p.done();
       this.eating = { ...p, done: () => r };
       this.action = "eat";
-      this.actionLeft = Math.min(2.6, c.play("Drink") || 2);
+      if (p.quick) {
+        c.strike();
+        this.actionLeft = 0.55;
+      } else this.actionLeft = Math.min(2.6, c.play("Drink") || 2);
       return;
     }
     this.eating = p;
