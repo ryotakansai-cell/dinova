@@ -349,9 +349,10 @@ function preyAction() {
       return { label: `${name}（大きすぎる）`, done: () => ({ food: 0, note: `${name}は大きすぎて、しとめられない。小さな獲物をねらおう` }) };
     }
     // 角やよろいのある相手は、こちらを向いていたら、かみつけない（想像。docs/game.md）
+    // 2026-11-15: 「こちらを向いている」の幅を、前の約 80度から 約 40度（角の正面）にせばめた。横からなら、かみつける
     const face = Math.sin(c.heading) * (me.pos.x - c.pos.x) + Math.cos(c.heading) * (me.pos.y - c.pos.y);
-    if (standsGround(c.species) && face > 0.2 * me.pos.distanceTo(c.pos)) {
-      return { label: `${name}（こちらを向いている）`, done: () => ({ food: 0, note: `${name}は、角やよろいをこちらに向けている。うしろに回らないと、かみつけない` }) };
+    if (standsGround(c.species) && face > 0.75 * me.pos.distanceTo(c.pos)) {
+      return { label: `${name}（こちらを向いている）`, done: () => ({ food: 0, note: `${name}は、角やよろいをこちらに向けている。横かうしろに回らないと、かみつけない` }) };
     }
     return {
       label: `${name}にかみつく`,
@@ -535,7 +536,12 @@ async function start(id: SpeciesId, young = false, at?: THREE.Vector2) {
     onCall() {
       audio.call(c.species, 0);
       const heard = herds.playerCalled(c);
-      ui.notice(heard ? "仲間が鳴き返した。しばらく、まわりに集まってくる" : "鳴いた。近くに、同じ種の仲間はいない");
+      // 草食の声は、肉食の恐竜にも聞こえる。仲間を呼べるが、ねらわれるきっかけにもなる
+      const lured = c.diet === "carnivore" ? 0 : herds.lureHunters(c);
+      ui.notice(
+        (heard ? "仲間が鳴き返した。しばらく、まわりに集まってくる" : "鳴いた。近くに、同じ種の仲間はいない") +
+          (lured ? "。でも、声は肉食の恐竜にも聞こえた" : ""),
+      );
     },
   });
   c.onStep = onStep;

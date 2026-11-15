@@ -171,8 +171,18 @@ export class Creature {
 
   // ふつうに歩く速さ（歩く動きの 1.6倍。docs/life.md の「走る」でオーナーが決めた速さ）と、走る速さ
   get walkTop(): number {
-    // 歩く速さが、走る速さを追いこさないように（大人のティラノは、歩く動きの2倍がほぼ走る速さになる）
-    return Math.min(this.walkSpeed * this.walkX, this.topRun * 0.75);
+    // ふつうの速さは「小走り」: 走る動きを、ゆっくり（0.55倍）再生したときの速さ（2026-11-15）。
+    // その前は、歩く動きを 2〜4倍で再生して速くしていたが、足だけがせかせか動いて変に見えた（オーナーの感想「モーションが変」）。
+    // 走る動きが無い種は、歩く動きの 1.6倍まで。走る速さの 75% は超えない
+    // 小さな体（子ども）は足の運びが速いので、少し速めに再生する（大人の 4割の体長で 0.76倍）。どの体でも、秒速 1.5m は出るようにする
+    // （体の大きさに比例させるだけだと、子どものアンキロサウルスが秒速 0.7m になった）
+    const small = 1 - Math.min(1, this.length / SPECIES[this.species].length);
+    const jog = this.runClip ? this.runClip * (0.55 + 0.35 * small) : 0;
+    return Math.min(Math.max(this.walkSpeed * 1.6, jog, 1.5), this.topRun * 0.75);
+  }
+  // ゆっくり歩く速さ（まわりの恐竜が、群れの中を歩くとき。歩く動きがちょうど合う速さ）
+  get stroll(): number {
+    return this.walkSpeed * 1.3;
   }
   get runTop(): number {
     return this.topRun;
@@ -221,7 +231,8 @@ export class Creature {
   update(dt: number) {
     // --- 立つ・歩く・走る の重み
     const v = this.speed;
-    const runFrom = this.walkTop * 1.25;
+    // 歩く動きが合うのは、その動きの 1.7倍の速さまで。それより速ければ、走る動きをゆっくり再生する（小走り）
+    const runFrom = this.walkSpeed * 1.7;
     let want: Loop = v < 0.06 ? "Idle" : this.runClip && v > runFrom ? "Run" : "Walk";
     if (!this.loops.has(want)) want = "Walk";
     let over = 0;
@@ -243,9 +254,9 @@ export class Creature {
     }
     // 再生の速さを、進む速さに合わせる
     const walk = this.loops.get("Walk");
-    if (walk) walk.action.timeScale = Math.max(0.35, Math.min(4.2, v / this.walkSpeed));
+    if (walk) walk.action.timeScale = Math.max(0.35, Math.min(this.runClip ? 1.9 : 3.6, v / this.walkSpeed));
     const run = this.loops.get("Run");
-    if (run && this.runClip) run.action.timeScale = Math.max(0.5, v / this.runClip);
+    if (run && this.runClip) run.action.timeScale = Math.max(0.42, v / this.runClip);
 
     // --- 足音の合図: 歩く・走る動きの中の位置から、足が地面につく時を数える
     const moving = want === "Run" ? run : want === "Walk" ? walk : null;

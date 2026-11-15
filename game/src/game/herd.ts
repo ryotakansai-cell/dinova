@@ -214,6 +214,8 @@ export class Npc {
       let d = o.pos.distanceTo(me.pos);
       // しのび足（ゆっくり歩く）の相手には、近づかれるまで気づきにくい。眠っているときは、もっと気づかない
       if (o.speed < o.walkTop * 0.55) d *= 1.9;
+      // うしろから来る相手には、気づきにくい（自分の向いている側の半分だけが、よく見える）
+      if (Math.sin(me.heading) * (o.pos.x - me.pos.x) + Math.cos(me.heading) * (o.pos.y - me.pos.y) < 0) d *= 1.5;
       if (this.state === "sleep") d *= 2.2;
       if (!best || d < best.d) best = { c: o, d };
     }
@@ -345,7 +347,7 @@ export class Npc {
         }
         tmp.subVectors(this.target, c.pos);
         // 群れからはぐれて遠いときは、小走りで追いつく
-        const hurry = this.state === "walk" && dist > 22 ? Math.min(c.runTop * 0.6, c.walkTop * 2.4) : c.walkTop * 0.75;
+        const hurry = this.state === "walk" && dist > 22 ? c.walkTop : c.stroll;
         moved = this.steer(dt, Math.atan2(tmp.x, tmp.y), hurry, world);
         this.stuck = moved < hurry * dt * 0.25 ? this.stuck + dt : 0;
         break;
@@ -433,7 +435,7 @@ export class Npc {
           this.rest();
           break;
         }
-        moved = this.steer(dt, Math.atan2(tmp.x, tmp.y), this.state === "charge" ? c.runTop : c.walkTop * 0.5, world);
+        moved = this.steer(dt, Math.atan2(tmp.x, tmp.y), this.state === "charge" ? c.runTop : c.stroll, world);
         break;
       }
       case "feed": {
@@ -450,7 +452,8 @@ export class Npc {
         // その場で、相手の方へ体を向ける
         let diff = Math.atan2(t.pos.x - c.pos.x, t.pos.y - c.pos.y) - c.heading;
         diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-        const turn = (STANDS_GROUND.has(c.species) ? 1.4 : 0.5) / Math.sqrt(Math.max(1, c.length / 2));
+        // 2026-11-15: 向き直る速さを半分に（1.4 → 0.7）。速すぎて、どこから近づいても角を向けられ、トリケラトプスを襲えなかった
+        const turn = (STANDS_GROUND.has(c.species) ? 0.7 : 0.5) / Math.sqrt(Math.max(1, c.length / 2));
         if (Math.abs(diff) > 0.5 || STANDS_GROUND.has(c.species)) c.heading += Math.sign(diff) * Math.min(Math.abs(diff), turn * dt);
         c.lookYaw = THREE.MathUtils.clamp(diff, -0.7, 0.7);
         this.vel = 0;
@@ -498,6 +501,10 @@ export class Npc {
   }
 
   // 自分の恐竜が鳴いた。同じ種なら、少し間をおいて鳴き返す
+  // 草食の鳴き声を聞いた肉食: おなかがすいていなくても、ようすを見に来る（すぐ狩りに出る）
+  lure() {
+    if (this.creature.diet === "carnivore" && !this.dead && this.state !== "feed") this.hungry = Math.min(this.hungry, rand(2, 7));
+  }
   hear(delay: number, from?: THREE.Vector2) {
     this.callIn = delay;
     this.comeTo = from ? from.clone() : null;
@@ -571,6 +578,16 @@ export function createHerds(scene: THREE.Scene, world: HerdWorld) {
       }
     },
     npcOf: (c: Creature) => owner.get(c) ?? null,
+    // 草食の自分が鳴いた: 声は肉食の恐竜にも聞こえる（140m 以内）。聞いた頭数を返す
+    lureHunters(player: Creature): number {
+      let n = 0;
+      for (const m of npcs) {
+        if (m.creature.diet !== "carnivore" || m.dead || m.creature.pos.distanceTo(player.pos) > 140) continue;
+        m.lure();
+        n++;
+      }
+      return n;
+    },
     // 自分の恐竜が鳴いた: 同じ種の群れ（150m 以内）が鳴き返し、しばらくついて来る
     playerCalled(player: Creature): number {
       let heard = 0;
