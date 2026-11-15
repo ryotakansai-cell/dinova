@@ -21,6 +21,7 @@ import { currentFieldId } from "./world/fields";
 import { createSandbox, type Sandbox } from "./sandbox";
 import { createClock } from "./clock";
 import { createWalk } from "./walk";
+import { createLife } from "./life/play";
 
 // --- 描画の準備
 // 画面の細かさ（setPixelRatio）は、下で作る画質の自動調整（quality.ts）が決める
@@ -66,7 +67,7 @@ const SHADOW_MAX_Y = 32;
 // 影を描く距離（m）。見下ろしているときは、見ている所までの距離の2倍（画面の奥の端あたりまで）。
 // 寄るほど範囲が狭くなり、影が細かくなる。歩くモードは目の高さから遠くまで見えるので、決まった距離にする
 function shadowDistance(): number {
-  return walk.active ? 120 : Math.max(90, 2 * camera.position.distanceTo(controls.target));
+  return walk.active || life.active ? 120 : Math.max(90, 2 * camera.position.distanceTo(controls.target));
 }
 // 影の深さを少しずらす。ずらさないと、葉が自分の影を細かい縞のように落とし（shadow acne）、カメラを動かすとちらついた
 sun.shadow.bias = -0.0005;
@@ -427,6 +428,12 @@ selectTool("view");
 // 歩くモード（人の目の高さでフィールドを歩く。walk.ts）。ボタンは道具の列のすぐあと。
 // 図鑑はこのあとで作るが、開くのは恐竜を選んだときなので間に合う
 const walk = createWalk({ camera, controls, scene, fences, dinos, flora, onPickDino: (d) => zukan.open(d.species) });
+// 恐竜になって動かす試作（life/play.ts。docs/life.md）。歩くモードとは同時に使わない（同じカメラを借りるため）
+const life = createLife({
+  camera, controls, scene, dinos, flora, fences,
+  onPickDino: (d) => zukan.open(d.species),
+  beforeEnter: () => walk.toggle(false),
+});
 
 // ゲームの時計（clock.ts）と、時刻で変わる光と空（daytime.ts）。時間帯のボタンと、時間を止めるボタンは道具の列のすぐあとに置く
 const gameClock = createClock();
@@ -715,8 +722,10 @@ let statusTimer = 0;
 renderer.setAnimationLoop(() => {
   // タブを切り替えて戻ったときに、恐竜が一気にワープしないよう、1フレームの時間に上限を付ける
   const dt = Math.min(clock.getDelta(), 0.1);
-  // 歩いている間は、見下ろしのカメラを動かさない（同じカメラを walk.ts が動かす）
-  if (walk.active) walk.update(dt);
+  // 歩いている間・恐竜になっている間は、見下ろしのカメラを動かさない（同じカメラを walk.ts・life/play.ts が動かす）
+  if (life.active) {
+    // カメラは、ゲームの時計を進めたあとで life.update が動かす
+  } else if (walk.active) walk.update(dt);
   else {
     keyboardMove(dt);
     controls.update();
@@ -724,9 +733,10 @@ renderer.setAnimationLoop(() => {
   }
   // ゲームの時計を進める。恐竜の歩き・動きは本物の秒（dt）、のどの渇きはゲームの時間（gameHours）で進める
   const gameHours = gameClock.update(dt);
+  if (life.active) life.update(dt, gameHours);
   for (const d of dinos) d.update(dt, fences, gameHours);
-  // 頭の上の元気の顔。歩くモードでは出さない（人の目の高さで見るときは、景色に集中できるように）
-  genkiView!.syncFaces(dinos, !walk.active);
+  // 頭の上の元気の顔。歩くモード・恐竜になっている間は出さない（景色に集中できるように）
+  genkiView!.syncFaces(dinos, !walk.active && !life.active);
   const sky = { flora, version: fences.version };
   for (const f of flyers) f.update(dt, sky);
   terrain.update(camera);
@@ -750,4 +760,4 @@ renderer.setAnimationLoop(() => {
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, sandbox, clock: gameClock, walk, quality, look, genki, genkiView, terrain, water } });
+Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, sandbox, clock: gameClock, walk, life, quality, look, genki, genkiView, terrain, water } });

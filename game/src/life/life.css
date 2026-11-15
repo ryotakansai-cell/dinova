@@ -1,0 +1,140 @@
+/* 恐竜になって動かす試作（life/play.ts）の画面の部品。色と角の丸みは、歩くモード（walk.css）と図鑑にそろえる */
+
+/* 画面全体の透明な板。恐竜になっている間のドラッグとクリックを、見下ろしの操作より先に受け取る */
+#life-layer {
+  position: fixed;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+#life-layer[hidden] {
+  display: none;
+}
+
+/* 左上: 種の名前・おなか・のど・操作 */
+.life-hud {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #1b1e17d9;
+  color: #ece9df;
+  font: 14px/1.5 system-ui, sans-serif;
+  pointer-events: none;
+}
+.life-hud small {
+  display: block;
+  margin-top: 6px;
+  color: #c8c4b6;
+  font-size: 12px;
+}
+.life-bar {
+  display: grid;
+  grid-template-columns: 4em 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.life-bar i {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: #ffffff26;
+  overflow: hidden;
+}
+.life-bar b {
+  display: block;
+  height: 100%;
+  background: #a6c96a;
+}
+
+/* 真ん中下: 短いお知らせ */
+.life-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #1b1e17e6;
+  color: #ece9df;
+  font: 14px/1.5 system-ui, sans-serif;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+.life-notice.show {
+  opacity: 1;
+}
+
+/* 種を選ぶ画面 */
+.life-chooser {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 16px;
+  border-radius: 12px;
+  background: #22261d;
+  color: #ece9df;
+  font: 14px/1.6 system-ui, sans-serif;
+  box-shadow: 0 8px 32px #0008;
+  z-index: 30;
+}
+.life-chooser[hidden] {
+  display: none;
+}
+.life-chooser h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+.life-chooser .note {
+  margin: 0 0 12px;
+  color: #c8c4b6;
+  font-size: 13px;
+}
+.life-species {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 8px;
+}
+.life-chooser button {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid #ffffff33;
+  border-radius: 8px;
+  background: #2b2f27;
+  color: #ece9df;
+  cursor: pointer;
+  text-align: left;
+}
+.life-chooser button:hover {
+  border-color: #a6c96a;
+}
+.life-species small {
+  display: block;
+  color: #c8c4b6;
+  font-size: 12px;
+}
+.life-cancel {
+  margin-top: 12px;
+}
+
+/* 恐竜になっている間は、見下ろしのときの道具（柵・植える など）を隠し、恐竜になるボタンだけ残す */
+body.living #toolbar > :not(.life-toggle) {
+  display: none;
+}
+/* 見下ろすときの数（恐竜 12頭など）と操作の説明は、恐竜の表示（.life-hud）と重なるので隠す */
+body.living #status,
+body.living #hint {
+  display: none;
+}
