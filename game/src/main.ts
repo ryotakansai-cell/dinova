@@ -115,6 +115,11 @@ const herds = createHerds(scene, {
     audio.call(h.species, h.object.position.distanceTo(camera.position), panOf(h.object.position));
     ui.toast(`${SPECIES[h.species].name}がねらっている！`, "走って逃げよう。群れの中にいると、ねらわれにくい");
   },
+  // 角やよろいを向けて、追い払った
+  onRepelled(h) {
+    hunter = null;
+    ui.toast(`${SPECIES[h.species].name}を追い払った`, "角やよろいを向けて待ちかまえると、手を出してこない");
+  },
   // つかまった: 画面を暗くして、少し前にいた安全な所からやり直す（血は見せない）
   onCaught(h) {
     if (!player) return;
@@ -348,9 +353,16 @@ let mode: Mode = "loading";
 const playable = SPECIES_IDS.filter((id) => inField(id));
 let seen = new Set<SpeciesId>();
 
+// 種ごとの得意なこと（恐竜えらびのカードに出す）。遅い種は、遅いなりの身の守り方がある（どれも想像をふくむ。docs/game.md）
+const STRENGTH: Partial<Record<SpeciesId, string>> = {
+  triceratops: "大人になれば、角を相手に向けるだけでティラノを追い払える。走るのは苦手。",
+  edmontosaurus: "群れで暮らし、二本足で速く走れる。逃げるのが得意。",
+  ankylosaurus: "骨のよろい。大人になれば、向き合うだけで襲われない。とても遅い。",
+  ornithomimus: "いちばん足が速い。小さいので、見つかる前に逃げる。",
+};
 // 恐竜えらびに出すもの。肉食は、速く走れる若いティラノを先に（大人も選べる）
 const choices = playable.flatMap((id) => {
-  const adult = { key: id as string, species: id, name: SPECIES[id].name, length: SPECIES[id].length, runTop: RUN_SPEED[id] };
+  const adult = { key: id as string, species: id, name: SPECIES[id].name, length: SPECIES[id].length, runTop: RUN_SPEED[id], summary: STRENGTH[id] };
   if (id !== "trex") return [adult];
   const y = YOUNG_TREX;
   return [
@@ -392,14 +404,22 @@ const ui = createUi(choices, {
   rest: () => player?.rest(),
   call: () => player?.call(),
   toggleRun: () => input.toggleRun(),
+  fullscreen: toggleFullscreen,
+  openZukan: (id) => zukan.open(id),
 }, { qualityAuto: quality.auto, volume: audio.volume });
 
+// 全画面（ブラウザのタブやブックマークの枠を隠す）。もどるのは Esc（ブラウザの決まり）か、もう一度 F
+function toggleFullscreen() {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void document.documentElement.requestFullscreen?.().catch(() => ui.notice("このブラウザでは、全画面にできなかった"));
+}
 const raycaster = new THREE.Raycaster();
 const input = createInput(ui.layer, {
   interact: () => player?.interact(),
   rest: () => player?.rest(),
   call: () => player?.call(),
   nest: layEggs,
+  fullscreen: toggleFullscreen,
   pause() {
     if (document.body.classList.contains("zukan-open")) zukan.close();
     else if (ui.helpOpen) ui.setHelp(false);
@@ -415,7 +435,8 @@ const input = createInput(ui.layer, {
     const list = herds.creatures();
     const hit = raycaster.intersectObjects(list.map((c) => c.object), true)[0];
     const c = hit && list.find((d) => d.object.getObjectById(hit.object.id));
-    if (c) zukan.open(c.species);
+    // まず短いカードを出す。長い解説（研究のいま）は、カードのボタンから
+    if (c) ui.info(c.species);
   },
 });
 
@@ -436,14 +457,15 @@ async function start(id: SpeciesId, young = false, at?: THREE.Vector2) {
   audio.start();
   // 草食は、子ども（大人の 4割の体長）から始めて、食べて育つ。若いティラノは 6m から 9m まで育つ。
   // 大人のティラノだけは、育たない（重くて走れない大人を、そのまま遊ぶ用）。
-  // 小さいうちは走るのが少し遅い、という形にした目安（研究の値ではない）
+  // 小さいうちは走るのが少し遅い、という形にした目安（研究の値ではない）。
+  // 子どもの歩く速さは、歩く動きの 4倍にした（小さな体は足の運びが速い。2.4倍では秒速 0.9m で、歩くのがつらかった）
   // 親から受け継いだ個体差（第1世代は、ふつうの体）
-  const adult = { length: SPECIES[id].length * trait.size, run: RUN_SPEED[id] * trait.speed, walkX: 1.6 };
+  const adult = { length: SPECIES[id].length * trait.size, run: RUN_SPEED[id] * trait.speed, walkX: 2.0 };
   const child: Variant | null = young
     ? { ...YOUNG_TREX, length: YOUNG_TREX.length * trait.size, runTop: YOUNG_TREX.runTop * trait.speed }
     : id === "trex"
       ? null
-      : { key: id, name: SPECIES[id].name, length: adult.length * 0.4, runTop: adult.run * 0.7, runClip: "Run", runClipSpeed: RUN_CLIP_SPEED[id] ?? 0, walkX: 2.4 };
+      : { key: id, name: SPECIES[id].name, length: adult.length * 0.4, runTop: adult.run * 0.7, runClip: "Run", runClipSpeed: RUN_CLIP_SPEED[id] ?? 0, walkX: 4 };
   const c = await Creature.create(id, child);
   if (player) scene.remove(player.creature.object);
   player = new Player(c, {
@@ -461,7 +483,7 @@ async function start(id: SpeciesId, young = false, at?: THREE.Vector2) {
     },
   });
   c.onStep = onStep;
-  if (child) player.startGrowing(young ? { length: 9 * trait.size, run: 7.5 * trait.speed, walkX: 2.0 } : adult);
+  if (child) player.startGrowing(young ? { length: 9 * trait.size, run: 7.5 * trait.speed, walkX: 2.2 } : adult);
   if (mate) mate.partner = null;
   mate = null;
   if (nest && !at) {

@@ -27,6 +27,7 @@ export type HerdWorld = {
   onCall?: (c: Creature) => void; // 鳴いた（音を出す）
   onHunted?: (hunter: Creature) => void; // 肉食の恐竜が、自分の恐竜をねらって走り出した
   onCaught?: (hunter: Creature) => void; // 自分の恐竜が、つかまった
+  onRepelled?: (hunter: Creature) => void; // 自分の恐竜が、向き合って追い払った
 };
 
 const tmp = new THREE.Vector2();
@@ -391,7 +392,7 @@ export class Npc {
             pn.kill();
             this.state = "feed";
             this.timer = (c.play("Drink") || 4) + 6;
-            this.hungry = rand(150, 260);
+            this.hungry = rand(90, 160);
           } else {
             // 自分の恐竜をつかまえた
             world.onCaught?.(c);
@@ -400,6 +401,18 @@ export class Npc {
             this.rest();
           }
           break;
+        }
+        // 角やよろいのある大人（体長 5m から）が、こちらを向いて待ちかまえていたら、あきらめる（自分の恐竜だけ。想像）
+        if (!pn && STANDS_GROUND.has(p.species) && p.length >= 5 && dist < 13) {
+          const face = Math.sin(p.heading) * (c.pos.x - p.pos.x) + Math.cos(p.heading) * (c.pos.y - p.pos.y);
+          if (face > 0.5 * dist) {
+            world.onRepelled?.(c);
+            this.prey = null;
+            this.hungry = rand(90, 150);
+            this.vel = 0;
+            this.rest();
+            break;
+          }
         }
         // 死体へは歩いて行く。生きた獲物には、気づかれるまで歩いて近づき、近くから走り出す
         const dash = !pn?.dead && (dist < 22 || this.state === "charge");
@@ -500,6 +513,8 @@ const LAYOUT: { species: SpeciesId; x: number; z: number; n: number; range: numb
   { species: "ornithomimus", x: 140, z: 76, n: 4, range: 90 },
   { species: "ankylosaurus", x: 60, z: 40, n: 1, range: 60 },
   { species: "trex", x: -170, z: 110, n: 1, range: 170 },
+  // 始める所の東にも1頭（前は、始める所の近くにティラノがいなくて、草食はほとんど襲われなかった）
+  { species: "trex", x: 250, z: 40, n: 1, range: 190 },
   { species: "edmontosaurus", x: 230, z: 150, n: 6, range: 80 },
   { species: "triceratops", x: -230, z: -170, n: 4, range: 70 },
   { species: "ornithomimus", x: 160, z: -220, n: 5, range: 100 },

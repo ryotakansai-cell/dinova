@@ -20,7 +20,8 @@ import type { Creature } from "./creature";
 // おなか・のど（1 が満ちている、0 が空っぽ）が、ゲームの時計の1時間に減る量。
 // 草食は栄養の少ない植物を食べ続ける暮らし、肉食はたまに大きな食事をする暮らしなので、草食を早く（8時間）、肉食をゆっくり（1日）にした。
 // 研究で決まった数字ではなく、暮らしの違いが分かるようにしたゲームの目安（docs/life.md）
-const FOOD_PER_HOUR = { herbivore: 1 / 8, carnivore: 1 / 24 } as const;
+// 2026-11-15: 肉食を 1日 → 14時間にした（おなかがすかないと、狩りに出る理由が無いため）
+const FOOD_PER_HOUR = { herbivore: 1 / 8, carnivore: 1 / 14 } as const;
 const WATER_PER_HOUR = 1 / 12;
 // 走る力: 走ると減り、走っていないと戻る。大きな体は長く走れない、という形にした目安（体長 10m で約 8秒）
 const staminaDrain = (length: number) => 1 / Math.max(4, 14 - 0.6 * length);
@@ -114,8 +115,9 @@ export class Player {
   private grow(amount: number) {
     if (!this.grow0 || this.growth >= 1) return;
     const before = this.growth;
-    // おなかを 4.5 回ぶん満たすと、大人になる（草食で 30回ほど、肉食で 10回ほど食べる。10〜15分のめやす。ゲームの都合で、本物よりずっと速い）
-    this.growth = Math.min(1, this.growth + amount / 4.5);
+    // おなかを 3 回ぶん満たすと、大人になる。おなかがいっぱいだと食べられないので、おなかの減る速さで決まり、草食で 12分ほど
+    // （ゲームの都合で、本物よりずっと速い）
+    this.growth = Math.min(1, this.growth + amount / 3);
     const g = this.growth;
     const c = this.creature;
     c.resize(this.grow0.length + (this.grow1.length - this.grow0.length) * g);
@@ -147,7 +149,8 @@ export class Player {
       // のどが満ちているときは、足元の植物を優先する
       if (this.water < 0.85 || !this.edible.length) return { kind: "drink", label: "水を飲む" };
     }
-    if (this.edible.length && waterDepthAt(c.pos.x, c.pos.y) < 0.15) {
+    // おなかがいっぱいのときは、食べられない（前は、いくらでも食べ続けて、すぐ大人になれた。オーナーが遊んで気づいた）
+    if (this.edible.length && this.food < 0.97 && waterDepthAt(c.pos.x, c.pos.y) < 0.15) {
       c.mouth(mouth, 0.42);
       const small = this.deps.flora.nearestPlant(mouth.x, mouth.y, 0.16 * c.length + 1.2, this.edible.filter((k) => FOOD[k]?.gone));
       if (small) return { kind: "eat", label: `${PLANT_NAME[small.kind]}を食べる`, plant: small };
@@ -167,6 +170,7 @@ export class Player {
     if (this.action !== "none") return;
     if (!p) {
       if (c.diet === "carnivore") this.deps.notify("肉食の恐竜は、植物を食べない。獲物に近づいてかみつくか、死体を見つけて食べる");
+      else if (this.food >= 0.97) this.deps.notify("おなかがいっぱい。歩いたり走ったりして、おなかがすいたら、また食べられる");
       else this.deps.notify("ここには食べられる植物が無い。水は、水辺で水の方を向いて飲む");
       return;
     }
@@ -233,7 +237,8 @@ export class Player {
     if (this.action === "eat" && this.eating?.kind === "prey") {
       const r = this.eating.done();
       this.food = Math.min(1, this.food + r.food);
-      this.grow(r.food);
+      // 肉は栄養が多いので、同じ量でも 3倍育つ（肉食は食べる回数が少ない）
+      this.grow(r.food * 3);
       if (r.food > 0) this.deps.onAte?.("rock");
       this.deps.notify(r.note);
     }

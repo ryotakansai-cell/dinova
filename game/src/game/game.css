@@ -436,6 +436,46 @@ kbd {
   font-size: 12px;
   color: var(--sub);
 }
+.g-info {
+  right: 16px;
+  top: 64px;
+  width: min(320px, calc(100vw - 32px));
+  padding: 14px 16px;
+  pointer-events: auto;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.g-info[hidden] {
+  display: none;
+}
+.g-info b {
+  font-size: 17px;
+}
+.g-info small {
+  color: var(--sub);
+}
+.g-info .g-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 6px 0;
+}
+.g-info p {
+  margin: 6px 0;
+}
+.g-info ul {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: var(--sub);
+}
+.g-info .g-row {
+  display: flex;
+  gap: 8px;
+}
+.g-info .g-btn {
+  padding: 7px 14px;
+  font-size: 13px;
+}
 .g-sense {
   left: 50%;
   top: 16px;

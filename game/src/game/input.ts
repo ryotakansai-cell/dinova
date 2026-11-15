@@ -10,6 +10,7 @@ export type InputEvents = {
   rest(): void;
   call(): void;
   nest(): void;
+  fullscreen(): void;
   pause(): void;
   help(): void;
   photo(): void;
@@ -37,7 +38,8 @@ export function createInput(layer: HTMLElement, events: InputEvents) {
     if (!enabled) return;
     keys.add(k);
     if (e.repeat) return;
-    if (k === "e" || k === "f") events.interact();
+    if (k === "e") events.interact();
+    if (k === "f") events.fullscreen();
     if (k === "r") events.rest();
     if (k === "q" || k === " ") events.call();
     if (k === "b") events.nest();

@@ -5,6 +5,7 @@
 import "./game.css";
 import { fieldTitle } from "../data/field";
 import { DIET_LABEL, SPECIES_INFO } from "../data/species";
+import { speciesEra } from "../data/field";
 import { SPECIES, type SpeciesId } from "../dinos";
 import { ModelViewer } from "../zukan/viewer";
 // 恐竜えらびに出す1つ（種と、その育ちぐあい）
@@ -20,6 +21,8 @@ export type UiEvents = {
   setTime(hours: number): void;
   setQualityAuto(auto: boolean): void;
   setVolume(v: number): void;
+  fullscreen(): void;
+  openZukan(id: SpeciesId): void;
   interact(): void;
   rest(): void;
   call(): void;
@@ -97,8 +100,13 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
   hud.hidden = true;
   const who = el("div", "g-who g-glass", `<b></b><span class="g-pill"></span><span class="g-clock"></span>`);
   const top = el("div", "g-top", `
+    <button type="button" class="g-btn" data-act="fullscreen" title="全画面（F）。Esc でもどる">全画面</button>
     <button type="button" class="g-btn" data-act="zukan">図鑑</button>
     <button type="button" class="g-btn" data-act="menu" aria-label="メニュー">メニュー</button>`);
+  // 恐竜をクリックしたときの短いカード（ひとこと・2〜3行）。長い解説（研究のいま）は、ここから図鑑をひらく
+  const infoCard = el("div", "g-info g-glass");
+  infoCard.hidden = true;
+  let infoId: SpeciesId | null = null;
   const vital = (cls: string, label: string) => `<div class="g-vital ${cls}"><span>${label}</span><i><b></b></i></div>`;
   const vitals = el("div", "g-vitals g-glass", vital("food", "おなか") + vital("water", "のど") + vital("stamina", "走る力") + vital("growth", "育ち"));
   const center = el("div", "g-center", `<div class="g-notice g-glass" role="status" aria-live="polite"></div><div class="g-prompt g-glass"></div>`);
@@ -114,7 +122,7 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
     <button type="button" class="g-btn" data-act="run" aria-pressed="false">走る</button>
     <button type="button" class="g-btn" data-act="rest">休む</button>
     <button type="button" class="g-btn primary" data-act="interact">食べる<br>飲む</button>`);
-  hud.append(who, top, vitals, center, keys, toast, touch, sense);
+  hud.append(who, top, vitals, center, keys, toast, touch, sense, infoCard);
   const notice = center.querySelector<HTMLElement>(".g-notice")!;
   const prompt = center.querySelector<HTMLElement>(".g-prompt")!;
   const bars = {
@@ -134,6 +142,7 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
       <button type="button" class="g-btn primary" data-act="resume">つづける</button>
       <button type="button" class="g-btn" data-act="reselect">恐竜をえらびなおす</button>
       <button type="button" class="g-btn" data-act="zukan">図鑑をひらく</button>
+      <button type="button" class="g-btn" data-act="fullscreen">全画面にする（F。Esc でもどる）</button>
       <button type="button" class="g-btn" data-act="help">操作の説明</button>
       <div class="g-line"><span>時刻</span>
         <button type="button" class="g-btn" data-time="6.5">朝</button><button type="button" class="g-btn" data-time="12">昼</button>
@@ -169,6 +178,7 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
         <tr><td><kbd>B</kbd></td><td>巣を作って卵を産む（大人になって、同じ種の相手に求愛したあと）</td></tr>
         <tr><td><kbd>R</kbd></td><td>横になって眠る・起きる（眠ると時間が早く進む）</td></tr>
         <tr><td>恐竜をクリック</td><td>その恐竜の図鑑をひらく</td></tr>
+        <tr><td><kbd>F</kbd></td><td>全画面（ブラウザの枠を隠す。Esc でもどる）</td></tr>
         <tr><td><kbd>P</kbd> / <kbd>Esc</kbd></td><td>写真用に表示を隠す / メニュー</td></tr>
       </table>
       <p>ゲームパッドも使えます（左スティックで歩く・右スティックで見回す・A で食べる・B か右の引き金で走る・Y で鳴く・X で休む）。</p>
@@ -194,6 +204,12 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
     reselect: events.reselect,
     help: () => api.setHelp(true),
     closehelp: () => api.setHelp(false),
+    fullscreen: events.fullscreen,
+    closeinfo: () => (infoCard.hidden = true),
+    moreinfo: () => {
+      infoCard.hidden = true;
+      if (infoId) events.openZukan(infoId);
+    },
     interact: events.interact,
     rest: events.rest,
     call: events.call,
@@ -237,6 +253,20 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
       chooser.hidden = true;
       title.hidden = false;
       hud.hidden = true;
+    },
+    // 恐竜の短いカードを出す
+    info(id: SpeciesId) {
+      const s = info(id);
+      infoId = id;
+      // 分かっていること・食べ物から、短い文を 3つまで
+      const points = [...s.known.slice(0, 2), ...s.food.slice(0, 1)].map((f) => f.text.split("。")[0] + "。").slice(0, 3);
+      infoCard.innerHTML = `
+        <b>${esc(s.name.ja)}</b> <small>${esc(s.name.en)}</small>
+        <div class="g-tags"><span class="g-pill ${s.diet}">${DIET_LABEL[s.diet]}</span><span class="g-pill">体長 ${SPECIES[id].length}m</span><span class="g-pill">${esc(speciesEra(id))}</span></div>
+        <p>${esc(s.summary)}</p>
+        <ul>${points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+        <div class="g-row"><button type="button" class="g-btn primary" data-act="moreinfo">くわしく（研究のいま）</button><button type="button" class="g-btn" data-act="closeinfo">とじる</button></div>`;
+      infoCard.hidden = false;
     },
     // 節目の知らせを出す。ボタンを押すと閉じて、その関数を呼ぶ
     story(head: string, lines: string[], buttons: { label: string; primary?: boolean; act: () => void }[]) {

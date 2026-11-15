@@ -108,7 +108,9 @@ export class Creature {
   private runClip: number | null;
 
   readonly variant: Variant | null;
-  walkX = 1.6; // ふつうに歩く速さ（歩く動きの何倍か）
+  // ふつうに歩く速さ（歩く動きの何倍か）。2026-11-15 に 1.6 → 2.0（オーナー「遅い恐竜はストレスがたまる」。
+  // 研究の見積もりがあるのは走る速さだけで、歩く速さはゲームの目安。動きも同じ倍率で速く再生するので、足はすべらない）
+  walkX = 2.0;
   topRun: number; // 走る速さ（m/秒）
   private clipSpeed: number | null = null; // 走る動きが1秒に進む距離（体長 1 の単位）
 
@@ -169,7 +171,8 @@ export class Creature {
 
   // ふつうに歩く速さ（歩く動きの 1.6倍。docs/life.md の「走る」でオーナーが決めた速さ）と、走る速さ
   get walkTop(): number {
-    return this.walkSpeed * this.walkX;
+    // 歩く速さが、走る速さを追いこさないように（大人のティラノは、歩く動きの2倍がほぼ走る速さになる）
+    return Math.min(this.walkSpeed * this.walkX, this.topRun * 0.75);
   }
   get runTop(): number {
     return this.topRun;
@@ -240,7 +243,7 @@ export class Creature {
     }
     // 再生の速さを、進む速さに合わせる
     const walk = this.loops.get("Walk");
-    if (walk) walk.action.timeScale = Math.max(0.35, Math.min(this.runClip ? 3 : 3.6, v / this.walkSpeed));
+    if (walk) walk.action.timeScale = Math.max(0.35, Math.min(4.2, v / this.walkSpeed));
     const run = this.loops.get("Run");
     if (run && this.runClip) run.action.timeScale = Math.max(0.5, v / this.runClip);
 
