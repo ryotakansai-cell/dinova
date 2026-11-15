@@ -5,7 +5,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DINOVA ─ よみがえり恐竜パーク</title>
-    <meta name="description" content="化石から復元した恐竜を、最新の研究どおりの環境で育てる恐竜パークと恐竜図鑑のブラウザゲーム（作りかけ）。" />
+    <meta name="description" content="白亜紀の終わりの大地で、恐竜として生きるブラウザゲームと恐竜図鑑（作りかけ）。最新の研究に合わせた恐竜と植物。" />
     <!-- 作りかけの間は検索エンジンに載せない（public/_headers でも同じ指示を送る）。完成版で外す -->
     <meta name="robots" content="noindex, nofollow" />
   </head>
@@ -14,9 +14,8 @@
     <!-- 地面ができるまでかぶせる画面（2026-10-26）。地形は Web Worker が作って少し遅れて届くので、その間は空の色が透けて
          「一瞬白くなってから緑になる」ように見えた。JS より先に出るよう HTML に直接書き、地面がそろったら main.ts が消す -->
     <div id="loading" role="status" aria-live="polite"><b>DINOVA</b><span>大地をつくっています…</span></div>
+    <!-- 図鑑とクレジットが、自分のボタンを足す場所（前の画面の名残。ここでは隠してある） -->
     <div id="toolbar"></div>
-    <div id="status"></div>
-    <div id="hint"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

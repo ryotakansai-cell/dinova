@@ -12,8 +12,11 @@ X の回転は前後の振り（下を向く骨では + が後ろ向き、前を
 
 import math
 
+import gait_ik
+
 TAIL_BONES = 5
 _geom = {}
+_legs = {}
 # 立っている動き（歩く・休む・飲む）で体を上げる量。立ち姿で左右の足先を真ん中へそろえると、足先が少し下がって地面に沈む種がある。
 # ティラノは 0（沈みは 0.5cm ほど）。伏せる動きは、上げた分から滑らかに下げる
 STAND_RAISE = 0.0
@@ -32,6 +35,13 @@ def configure(geom):
     """geom: {"L"/"R": {"hip", "knee", "ankle", "ball", "toe"}: (y, z)}。rig_biped.py から骨の位置を受け取る。"""
     _geom.clear()
     _geom.update(geom)
+    # 走る動き用: 足先（指の付け根）の位置から関節の角度を計算する足（gait_ik.py）。ひざは前へ折れる
+    _legs.clear()
+    for side in ("L", "R"):
+        g = geom[side]
+        _legs[side] = gait_ik.Leg(
+            [f"thigh.{side}", f"shin.{side}", f"foot.{side}", f"toe.{side}"],
+            [g["hip"], g["knee"], g["ankle"], g["ball"], g["toe"]], -1)
 
 
 def _down_angle(a, b):
@@ -207,10 +217,71 @@ def drink(t):
     return pose, STAND_RAISE
 
 
+# --- 走る（2026-11-15）。恐竜を自分で動かす試作（game/src/life）で、歩く動きを速く再生すると足がすべって見えたので足した。
+# 足先を置く位置から関節の角度を計算する（gait_ik.py）ので、体を上下させても、足は地面の同じ所に残る。
+# 初めの数字はティラノ: Sellers ら 2017（PeerJ 5: e3420）は、大人のティラノは走る（両足が浮く）と骨が持たず、
+# 速歩きが限界（約 5.4m/秒）と見積もった。そこで RUN_DUTY を 0.5 より大きくして、いつもどちらかの足が地面についている形にする。
+# 速く走れる種（オルニトミムスなど）は、種のファイルで RUN_DUTY を 0.5 より小さくして、両足が浮く時を作る。
+# 1周期で進む距離（体長 1 の単位）は 2×RUN_STRIDE_HALF ÷ RUN_DUTY。ゲームは、進む速さに合わせて再生の速さを変える（run_speed()）
+RUN_FRAMES = 28
+RUN_DUTY = 0.54
+RUN_STRIDE_HALF = 0.11
+RUN_LIFT = 0.06  # 足を上げる高さ
+RUN_CROUCH = 0.012  # 走る間、腰を落とす量（足に曲がる余裕を作る）
+RUN_BOB = 0.007  # 体の上下。足が地面についている真ん中でいちばん低く、けり出したあとでいちばん高い
+RUN_LAND = deg(-8)  # 着地のときの足の甲の傾き（前へ倒す）
+RUN_PUSH = deg(26)  # けり出すときの足の甲の傾き（かかとが上がる）
+RUN_FLEX = deg(30)  # 足を上げている間、かかとをさらに引き上げる
+RUN_TOE = deg(35)  # 足を上げている間、指を下へ向ける
+RUN_LEAN = deg(3)  # 胸を前へ倒す（頭は首で起こして、前を向いたままにする）
+RUN_TAIL = 3.5  # しっぽの左右の揺れ（度。先へ行くほど大きい）
+
+
+def run(t):
+    pose = {}
+    mid = (_geom["L"]["ball"][0] + _geom["R"]["ball"][0]) / 2
+    foot_rest = (_legs["L"].rest[2] + _legs["R"].rest[2]) / 2
+    # 体の上下: 左足が地面についている真ん中（t = RUN_DUTY/2）と、右足のそれ（半周期あと）で、いちばん低くなる
+    bob = -RUN_BOB * math.cos(4 * math.pi * (t - RUN_DUTY / 2))
+    up = bob - RUN_CROUCH + STAND_RAISE
+    for side, ph in (("L", 0.0), ("R", 0.5)):
+        leg = _legs[side]
+        off, lift, foot, swing = gait_ik.run_foot((t + ph) % 1.0, RUN_DUTY, RUN_STRIDE_HALF, RUN_LIFT, RUN_LAND, RUN_PUSH, RUN_FLEX)
+        ground = leg.joints[3][1] + STAND_RAISE  # 立ち姿と同じ高さに足先を置く（STAND_RAISE は体ごと上げる量なので、足先にも足す）
+        pose.update(leg.solve((mid + off, ground + lift), foot_rest + foot, toe=RUN_TOE * swing, up=up))
+    s = math.sin(2 * math.pi * (t - RUN_DUTY / 2))
+    c = math.cos(2 * math.pi * (t - RUN_DUTY / 2))
+    # 体: 腰を少しひねり、胸は反対へひねって打ち消す。頭はゆれを打ち消して前を向いたまま（鳥が走るときと同じ）
+    pose["hips"] = (0, deg(2.5) * s, deg(2) * c)
+    pose["chest"] = (RUN_LEAN, -deg(2) * s, -deg(1.5) * c)
+    pose["neck"] = (-RUN_LEAN * 0.6 + deg(2) * math.cos(4 * math.pi * (t - RUN_DUTY / 2)), 0, -deg(1) * c)
+    pose["head"] = (-RUN_LEAN * 0.4 + deg(1.5) * math.cos(4 * math.pi * (t - RUN_DUTY / 2) + 0.6), 0, 0)
+    for side, sg in (("L", 1), ("R", -1)):
+        pose[f"arm_upper.{side}"] = (deg(-10) + deg(5) * sg * s, 0, 0)
+    # しっぽ: 腰のひねりと反対へ大きく揺れてつり合いを取り、体の上下に少し遅れて上下する
+    for i in range(TAIL_BONES):
+        pose[f"tail{i + 1}"] = (
+            deg(1.2) * math.cos(4 * math.pi * (t - RUN_DUTY / 2) - 0.7 * (i + 1)),
+            0,
+            -deg(RUN_TAIL + 0.9 * i) * math.sin(2 * math.pi * (t - RUN_DUTY / 2) - 0.5 * i) / TAIL_BONES * 2,
+        )
+    return pose, up
+
+
+def run_speed(fps=30):
+    """走る動きで、体が1秒に進む距離（体長 1 の単位）。ゲーム（game/src/game/gaits.ts）は、進む速さ ÷ これ で再生の速さを決める。"""
+    return 2 * RUN_STRIDE_HALF / (RUN_DUTY * RUN_FRAMES / fps)
+
+
+def run_short():
+    """走る動きを焼いたあとで、足が届かなかった長さのいちばん大きな値（0 なら、足先はいつも決めた所に届いている）。"""
+    return max(leg.short for leg in _legs.values())
+
+
 def motions():
     """動きの一覧。種のファイルで WALK_FRAMES などを書き換えたあとに呼び直す（hadrosaur_motions.py と同じ形）。"""
     return [
-        ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Drink", DRINK_FRAMES, drink),
+        ("Walk", WALK_FRAMES, walk), ("Run", RUN_FRAMES, run), ("Idle", IDLE_FRAMES, idle), ("Drink", DRINK_FRAMES, drink),
         ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
     ]
 

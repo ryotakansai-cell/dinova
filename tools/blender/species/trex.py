@@ -27,3 +27,28 @@ LEGS = {
     "L": [(0.05, -0.01, 0.29), (0.055, -0.065, 0.19), (0.045, 0.02, 0.08), (0.045, 0.0, 0.02), (0.05, -0.075, 0.008)],
     "R": [(-0.06, -0.03, 0.29), (-0.07, -0.09, 0.20), (-0.058, -0.045, 0.08), (-0.06, -0.07, 0.02), (-0.065, -0.165, 0.008)],
 }
+
+
+# --- 若いティラノの走り（2026-11-15）。恐竜として生きるゲームで、遊ぶ人が動かす「若いティラノ」用。
+# 大人は走ると骨が持たない（Sellers ら 2017）ので Run は速歩きにしたが、若い個体は体が軽く、足が長く、速く走れたと考えられている。
+# 同じ骨と形のまま、両足が浮く時のある走り（RunYoung）をもう1つ付ける。若い個体は体つき（足の長さの割合）も大人と違うが、
+# モデルは大人のものを小さくして使うので、そこは研究どおりではない（若い個体のモデルを作るまでの間に合わせ）。
+# 1周期で 2×0.13÷0.36 = 0.72（体長 6m で 4.3m）進む。24コマで焼き、ゲームが進む速さに合わせて再生する
+_YOUNG = dict(RUN_FRAMES=24, RUN_DUTY=0.36, RUN_STRIDE_HALF=0.13, RUN_LIFT=0.085, RUN_CROUCH=0.03, RUN_BOB=0.011,
+              RUN_LAND=biped_motions.deg(-10), RUN_PUSH=biped_motions.deg(30), RUN_FLEX=biped_motions.deg(38),
+              RUN_LEAN=biped_motions.deg(6), RUN_TAIL=3.0)
+
+
+def run_young(t):
+    keep = {k: getattr(biped_motions, k) for k in _YOUNG}
+    for k, v in _YOUNG.items():
+        setattr(biped_motions, k, v)
+    try:
+        return biped_motions.run(t)
+    finally:
+        for k, v in keep.items():
+            setattr(biped_motions, k, v)
+
+
+MOTIONS = MOTIONS + [("RunYoung", _YOUNG["RUN_FRAMES"], run_young)]
+print(f"[rig] run young speed {2 * _YOUNG['RUN_STRIDE_HALF'] / (_YOUNG['RUN_DUTY'] * _YOUNG['RUN_FRAMES'] / 30):.4f} body lengths/s")

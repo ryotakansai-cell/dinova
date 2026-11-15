@@ -67,9 +67,26 @@ export const FIELD_LOOKS: Record<FieldId, FieldLook> = {
       mud: 0x4b3f2c,
       bed: 0x3a3324,
     },
-    forest: { open: 0.5, riverside: 0.5, reach: 50, wobble: 0 },
+    // 2026-11-15: 森を少し減らし、水辺の森の幅を狭く・不ぞろいにした（前は open 0.5・riverside 0.5・reach 50・wobble 0）。
+    // 池の多い真ん中が、ほとんど全部うっそうとした森になり、恐竜の目の高さでは暗くて見通しがきかなかった。
+    // 開けたシダの原と、森と、水辺の木立が入りまじる景色にする（ヘル・クリーク層は、川・沼・森のある低地。data/habitats.ts）
+    forest: { open: 0.6, riverside: 0.3, reach: 20, wobble: 0.7 },
     marshDry: 0,
     plants: "hellCreek",
+    // 2026-11-15: 白亜紀の終わりにも、三畳紀と同じ地面の写真の素材を貼る（恐竜の目の高さで見ると、色だけの地面はのっぺりして見えたため）。
+    // 色あいは上の ground の色が決め、素材は模様と明暗だけを足す（ground-material.ts）
+    textures: {
+      layers: ["ground103", "ground080", "ground068", "ground100"],
+      avg: [
+        [0.1996, 0.1426, 0.0841],
+        [0.4598, 0.3444, 0.1642],
+        [0.1649, 0.1086, 0.0257],
+        [0.183, 0.1368, 0.0616],
+      ],
+      tile: 5,
+      detail: 0.9,
+      bump: 1.2,
+    },
     flora: {},
   },
   // 赤い砂と泥の、季節で乾く平原。緑が濃いのは川や池のまわりだけ（docs/ghost-ranch.md）。

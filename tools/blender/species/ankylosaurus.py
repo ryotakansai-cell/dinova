@@ -34,6 +34,14 @@ hadrosaur_motions.SLEEP_FOOT = {"hind": -hadrosaur_motions.math.pi / 2 + deg(34)
 # 頭がとても低い（口先 z 0.14）ので、首と頭は少しだけ下げる
 hadrosaur_motions.EAT = {"chest": deg(5), "neck": deg(14), "head": deg(14)}
 hadrosaur_motions.DRINK = {"chest": deg(6), "neck": deg(17), "head": deg(16)}
+# 走る（2026-11-15）。四本足でしか歩けないので、斜めの足どうしを同時に出す速歩（trot）にする。重い体なので、足が浮く時はほんの少し。
+# 1周期で 2×0.056÷0.44 = 0.255（体長 7m で 1.8m）進み、16コマ（0.53秒）で 3.3m/秒。ゲームの走る速さ 4m/秒（目安）では 1.2倍で再生する。
+# よろい竜がどのくらい速く走れたかは、研究で決まっていない（重い体と短い足から、速くはなかったと考えられている）
+hadrosaur_motions.RUN.update({
+    "gait": "trot", "frames": 16, "duty": 0.44, "stride": 0.056, "forward": 0.0,
+    "lift": {"front": 0.022, "hind": 0.026}, "crouch": 0.02, "bob": 0.004,
+    "land": deg(-4), "push": deg(14), "flex": deg(18), "toe": deg(20),
+})
 
 # しっぽの先の半分（こぶの柄）は、骨が組み合わさって固く、曲がらなかった（Arbour & Mallon 2017 の「stiff distal tail」）。
 # そこで tail3〜5 は、親の骨に対して曲げない（柄とこぶが1本の棒として、付け根の曲がりに合わせて動く）

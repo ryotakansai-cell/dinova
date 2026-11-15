@@ -13,7 +13,21 @@ front_upper.L など）を前提にしている。骨の位置は恐竜ごとに
 
 import math
 
+import gait_ik
+
 TAIL_BONES = 4
+_legs = {}
+
+
+def configure(legs):
+    """種のファイル（species/triceratops.py の bones）から、足の関節の位置（横から見た (y, z)）を受け取る。走る動きで使う。
+    legs: {("front", "L"): [付け根, ひじ・ひざ, 手首・かかと, 足先], ...}"""
+    _legs.clear()
+    for (part, side), joints in legs.items():
+        names = [f"{part}_upper.{side}", f"{part}_lower.{side}", f"{part}_toe.{side}"]
+        # 前足はひじが後ろ、後ろ足はひざが前へ折れる
+        _legs[(part, side)] = gait_ik.Leg(names, joints, 1 if part == "front" else -1)
+
 LEGS = [(part, side) for part in ("front", "hind") for side in ("L", "R")]
 
 
@@ -154,7 +168,55 @@ def get_up(t):
     return _sleep_pose(1 - smooth(t))
 
 
+# --- 走る（2026-11-15）。恐竜を自分で動かす試作（game/src/life）で、歩く動きを速く再生すると足がすべって見えたので足した。
+# 斜めの足どうし（左後ろと右前、右後ろと左前）を同時に出す速歩（trot）。足が地面についている割合を 0.5 より小さくして、4本とも浮く時を作る。
+# トリケラトプスがどう走ったか（速歩か、サイのような駆け足か）は、化石では分かっていない。ゲームの走る速さ 7m/秒も、ゾウやサイを参考にした目安。
+# 歩く動き（上の walk）は足を振る角度で書いてあるが、走る動きは足先を置く位置から関節の角度を計算する（gait_ik.py）。
+# 足を大きく前後に出しても、足先は地面の同じ所に残る。
+# 1周期で 2×0.075÷0.36 = 0.417（体長 8m で 3.3m）進む。18コマ（0.6秒）で 5.6m/秒ぶん。ゲームは進む速さに合わせて再生の速さを変える
+RUN_FRAMES = 18
+RUN_DUTY = 0.36
+RUN_STRIDE_HALF = 0.075
+RUN_LIFT = {"front": 0.035, "hind": 0.04}
+RUN_CROUCH = 0.035  # 腰と肩を落とす量。立ち姿では足がほぼ伸びきっているので、落とさないと前後に足が届かない
+RUN_BOB = 0.007
+# 足先の傾き: ゾウのように厚い足なので、着地は傾けず、けり出しも小さく。最初は 着地 −6°・けり出し 20° で、足の裏の肉が 0.0125（8m で 10cm）沈んだ
+RUN_LAND = deg(0)
+RUN_PUSH = deg(10)
+RUN_FLEX = deg(28)
+_RUN_PHASE = {("hind", "L"): 0.0, ("front", "R"): 0.0, ("hind", "R"): 0.5, ("front", "L"): 0.5}
+
+
+def run(t):
+    pose = {}
+    wave = math.cos(4 * math.pi * (t - RUN_DUTY / 2))
+    up = -RUN_CROUCH - RUN_BOB * wave
+    for (part, side), ph in _RUN_PHASE.items():
+        leg = _legs[(part, side)]
+        off, lift, foot, _ = gait_ik.run_foot((t + ph) % 1.0, RUN_DUTY, RUN_STRIDE_HALF, RUN_LIFT[part], RUN_LAND, RUN_PUSH, RUN_FLEX)
+        end = leg.joints[3]
+        pose.update(leg.solve((end[0] + off, end[1] + lift), leg.rest[2] + foot, up=up))
+    s = math.sin(2 * math.pi * (t - RUN_DUTY / 2))
+    # 胸と腰はひねらない（足が付いているので、ひねると足先が左右にずれる）。重い頭は、体の上下に少し遅れてうなずく
+    pose["neck"] = (deg(2) * wave, 0, deg(1) * s)
+    pose["head"] = (deg(2.5) * math.cos(4 * math.pi * (t - RUN_DUTY / 2) + 0.7), 0, 0)
+    for i in range(TAIL_BONES):
+        pose[f"tail{i + 1}"] = (deg(1.5) * math.cos(4 * math.pi * (t - RUN_DUTY / 2) - 0.7 * (i + 1)), 0,
+                                deg(3 + i) * math.sin(2 * math.pi * (t - RUN_DUTY / 2) - 0.6 * i))
+    return pose, up
+
+
+def run_speed(fps=30):
+    """走る動きで、体が1秒に進む距離（体長 1 の単位）。"""
+    return 2 * RUN_STRIDE_HALF / (RUN_DUTY * RUN_FRAMES / fps)
+
+
+def run_short():
+    """走る動きを焼いたあとで、足が届かなかった長さのいちばん大きな値。"""
+    return max(leg.short for leg in _legs.values())
+
+
 MOTIONS = [
-    ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat),
+    ("Walk", WALK_FRAMES, walk), ("Run", RUN_FRAMES, run), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat),
     ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
 ]

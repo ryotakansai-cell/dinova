@@ -28,6 +28,8 @@ npm run deploy   # ビルドして Cloudflare に送る（https://dinova.sukinot
 | `src/genki.ts`・`genki-view.ts` | 恐竜の元気（区画の水と食べる植物）と、その見せ方（様子のカード・植える植物を選ぶ列）。`docs/genki.md` |
 | `src/shadow.ts` | 太陽の影を描く範囲を、カメラに映っている所に毎フレーム合わせる（`docs/performance.md`） |
 | `src/quality.ts` | 画質の自動調整（重いときだけ影と画面の細かさを下げる）と、重さの表示（URL に `?fps`）。`docs/performance.md` |
+| `src/main.ts`・`src/game/` | 恐竜として生きるゲーム（入口。2026-11-15。`docs/game.md`） |
+| `sandbox.html`・`src/sandbox-main.ts` | 前の入口（見下ろしの「自由に作る」）。開発のときだけ `http://localhost:5173/sandbox.html` で開く |
 | `public/models/` | 恐竜の GLB（`models/trellis2/` の動き付きの版をコピーしたもの） |
 
 恐竜のモデルを作り直したら、`public/models/` にコピーし直す。

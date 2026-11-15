@@ -20,6 +20,8 @@ quadruped_motions.py（トリケラトプス）と違うところ:
 
 import math
 
+import gait_ik
+
 TAIL_BONES = 5
 HIND_FORWARD = -0.02
 FPS = 30
@@ -286,12 +288,78 @@ def get_up(t):
     return _rest_pose(1 - smooth(t))
 
 
+# --- 走る（2026-11-15）。恐竜を自分で動かす試作（game/src/life）で、歩く動きを速く再生すると足がすべって見えたので足した。
+# 走り方は2通りで、種のファイルが RUN["gait"] で選ぶ:
+#   "biped": 後ろ足だけで走る。前足は地面につけず、胸の下にたたむ。エドモントサウルスの初めの数字。
+#     Sellers ら 2009（Palaeontologia Electronica 12(3)）の模型では、エドモントサウルスのいちばん速い走り方の1つが二本足
+#     （約 14m/秒。四本足の駆け足は 16、跳ぶのは 17 だが骨への負担が大きい）。筋肉と骨の模型からの見積もりで、測った値ではない
+#   "trot": 斜めの足どうし（左後ろと右前、右後ろと左前）を同時に出す速歩。よろい竜・角竜など、四本足でしか歩けない種
+# 足先は歩く動きと同じく、地面についている間、体の進む速さと同じ速さで後ろへ動かす（足がすべらない）。
+# 着地では足の甲を前へ倒し、けり出すときにかかとを上げる（鳥の走り方。足が届く範囲も広がる）。
+# 1周期で進む距離（体長 1 の単位）は 2×stride ÷ duty。duty が 0.5 より小さいと、どの足も地面についていない時ができる
+RUN = {
+    "gait": "biped",
+    "frames": 20,
+    "duty": 0.38,
+    "stride": 0.12,  # 足先を前後に動かす幅の半分
+    "forward": 0.03,  # 走る間、後ろ足を置く真ん中を、立ち姿よりどれだけ前にするか（股の関節の真下に近づける）
+    "lift": {"front": 0.03, "hind": 0.06},
+    "crouch": 0.03,  # 腰を落とす量
+    "bob": 0.008,  # 体の上下
+    # 最初は 着地 −10°・けり出し 38° で、足の裏の肉が 0.0115（11m で 13cm）沈んだので、傾きを小さくした
+    "land": deg(-5), "push": deg(28), "flex": deg(38), "toe": deg(30),
+    "pitch": deg(-4),  # 胸の傾き（− は前が上がる）。biped で前足を地面から離す
+    "tuck": 0.045,  # biped で、前足の先を地面から上げておく高さ
+}
+
+
+def run(t):
+    pose = {}
+    r = RUN
+    duty = r["duty"]
+    # 体の上下: 足が地面についている真ん中でいちばん低く、けり出したあとでいちばん高い（1周期に2回）
+    wave = math.cos(4 * math.pi * (t - duty / 2))
+    up = -r["crouch"] - r["bob"] * wave
+    s = math.sin(2 * math.pi * (t - duty / 2))
+    if r["gait"] == "biped":
+        pitch = r["pitch"]
+        for side, ph in (("L", 0.0), ("R", 0.5)):
+            off, lift, foot, swing = gait_ik.run_foot((t + ph) % 1.0, duty, r["stride"], r["lift"]["hind"], r["land"], r["push"], r["flex"])
+            pose.update(_leg("hind", side, _g["hind.mid"] - r["forward"] + off, lift=lift, foot=foot, toe=r["toe"] * swing, drop=-up))
+            # 前足: 地面につけず、同じ側の後ろ足と逆に小さく振る
+            sg = 1 if side == "L" else -1
+            pose.update(_leg("front", side, _g["front.mid"] + 0.02 + 0.012 * sg * s, lift=r["tuck"] + 0.006 * wave,
+                             foot=deg(35), drop=-up, pitch=pitch))
+        pose["chest"] = (pitch, 0, 0)
+        # 胸を起こした分、首と頭を前へ倒して、頭を前へ向けたままにする。体の上下に合わせて小さくうなずく
+        pose["neck"] = (-pitch * 0.7 + deg(2) * wave, 0, deg(1.2) * s)
+        pose["head"] = (-pitch * 0.3 + deg(1.5) * math.cos(4 * math.pi * (t - duty / 2) + 0.6), 0, -deg(1.2) * s)
+    else:
+        for (part, side), ph in {("hind", "L"): 0.0, ("front", "R"): 0.0, ("hind", "R"): 0.5, ("front", "L"): 0.5}.items():
+            off, lift, foot, swing = gait_ik.run_foot((t + ph) % 1.0, duty, r["stride"], r["lift"][part], r["land"], r["push"], r["flex"])
+            if part == "hind":
+                pose.update(_leg(part, side, _g["hind.mid"] - r["forward"] + off, lift=lift, foot=foot, toe=r["toe"] * swing, drop=-up))
+            else:
+                # 前足は短いので、歩く動きと同じく、手を足全体の振りに合わせて傾ける（roll）。上げている間だけ手首を曲げる
+                pose.update(_leg(part, side, _g["front.mid"] + off, lift=lift, foot=deg(30) * swing, drop=-up, roll=True))
+        pose["neck"] = (deg(1.5) * wave, 0, deg(1.5) * s)
+        pose["head"] = (deg(1.5) * math.cos(4 * math.pi * (t - duty / 2) + 0.6), 0, -deg(1.5) * s)
+    # しっぽ: 体の上下に少し遅れて上下し、左右にも歩くときより大きく揺れる（_tail を通すので、固いしっぽの種は種のファイルの決まりに従う）
+    _tail(pose, t - duty / 2, 2.5, 0.7, lift=deg(1.0) * wave)
+    return pose, up
+
+
+def run_speed():
+    """走る動きで、体が1秒に進む距離（体長 1 の単位）。ゲーム（game/src/game/gaits.ts）は、進む速さ ÷ これ で再生の速さを決める。"""
+    return 2 * RUN["stride"] / (RUN["duty"] * RUN["frames"] / FPS)
+
+
 def motions():
     """動きの一覧を、今の数字（WALK_FRAMES など）で作り直す。
     体の大きさが違う種（マイアサウラなど）は、species/<種>.py でこのモジュールの数字を書き換えてから呼ぶ。
     MOTIONS は読み込んだときの数字で固まってしまうため。"""
     return [
-        ("Walk", WALK_FRAMES, walk), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat), ("Drink", DRINK_FRAMES, drink),
+        ("Walk", WALK_FRAMES, walk), ("Run", RUN["frames"], run), ("Idle", IDLE_FRAMES, idle), ("Eat", EAT_FRAMES, eat), ("Drink", DRINK_FRAMES, drink),
         ("LieDown", LIE_FRAMES, lie_down), ("Sleep", SLEEP_FRAMES, sleep), ("GetUp", GETUP_FRAMES, get_up),
     ]
 

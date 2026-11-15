@@ -36,8 +36,13 @@ const RUN_SPEED: Record<SpeciesId, number> = {
   triceratops: 7, einiosaurus: 7, maiasaura: 10, stegosaurus: 4, ankylosaurus: 4, plateosaurus: 5,
   ornithomimus: 15, effigia: 10, coelophysis: 10, hesperosuchus: 6,
 };
-// 走る専用の動きがまだ無いので、歩く動きを速く再生する。この倍率より速いときは、足が少しすべって見える（しかたない）
+// 走る動き（Run）が無い種は、歩く動きを速く再生する。この倍率より速いときは、足が少しすべって見える（しかたない）
 const ANIM_MAX_X = 3.5;
+// 走る動き（Run）で、体が1秒に進む距離（体長 1 の単位）。tools/blender の rig_*.py が「run speed」として出す値（2026-11-15）。
+// 進む速さ ÷（これ × 体長）で再生の速さを決めるので、足がすべらない。ここに無い種は、まだ Run を付けていない（GLB を作り直していない）
+const RUN_CLIP_SPEED: Partial<Record<SpeciesId, number>> = {
+  triceratops: 0.6944, edmontosaurus: 0.9474, trex: 0.4365, ankylosaurus: 0.4773, ornithomimus: 1.125,
+};
 // 走る力（スタミナ）: 走ると減り、走っていないと戻る。大きな体は長く走れない、という形にした目安（体長 10m で約 8秒）
 const staminaDrain = (length: number) => 1 / Math.max(4, 14 - 0.6 * length);
 const STAMINA_BACK = 1 / 10; // 1秒に戻る量（10秒で満タン）
@@ -541,7 +546,12 @@ export function createLife(deps: LifeDeps): Life {
     // 歩く動きの速さを、実際に進んだ速さに合わせる（足が地面をすべらないように）
     speedNow += ((dt > 0 ? moved / dt : 0) - speedNow) * Math.min(1, dt * 8);
     if (action === "none") {
-      if (speedNow > 0.05) {
+      const runClip = RUN_CLIP_SPEED[species];
+      // ふつうの速さ（歩く動きの WALK_X 倍）より 2割速ければ、走る動きに切り替える
+      if (runClip && speedNow > SPECIES[species].speed * WALK_X * 1.2 && clips.some((c) => c.name === "Run")) {
+        const a = play("Run", 0.25);
+        if (a) a.timeScale = speedNow / (runClip * length());
+      } else if (speedNow > 0.05) {
         const a = play("Walk", 0.25);
         if (a) a.timeScale = Math.max(0.3, Math.min(ANIM_MAX_X, speedNow / SPECIES[species].speed));
       } else if (input && Math.hypot(input.fwd, input.side) > 0) {

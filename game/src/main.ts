@@ -1,702 +1,470 @@
-import "./style.css";
+// DINOVA の入口（2026-11-15 に作り直した）。恐竜として生きるゲーム。
+// 前の入口（見下ろしで柵・植物・恐竜を置く「自由に作る」）は sandbox-main.ts に移した（sandbox.html。試す・撮影用）。
+//
+// ここは全体をつなぐだけで、中身は game/ の下に分けてある:
+//   sky.ts 空と光 / post.ts 霧・光のにじみ・色の仕上げ / water.ts 水面 / creature.ts 恐竜1頭の見た目と動き
+//   player.ts 自分の恐竜 / camera.ts うしろから見るカメラ / herd.ts まわりの恐竜 / input.ts 操作 / audio.ts 音 / fx.ts 土ぼこりなど / ui.ts 画面
+// 大地の形（world/land.ts）・地形（terrain.ts）・植物（flora.ts）・時計（clock.ts）・図鑑（zukan/）は、前からのものを使う
+
 import * as THREE from "three";
-import { MapControls } from "three/addons/controls/MapControls.js";
-import { Dino, type SpeciesId } from "./dinos";
-import { FLYER_SPECIES, Flyer, type FlyerSpeciesId } from "./flyers";
-import { FenceSystem, edgeKey, type EdgeKey } from "./fences";
-import { createFlora, distToSegment, type PlantableKind } from "./flora";
-import { CELL, GRID, HALF, cellAt, cellCenter, cellKey, cornerPos, nearestCorner } from "./grid";
-import { createTerrain, heightAt } from "./terrain";
-import { createToolbar, isDinoTool, setStatus, type Tool } from "./ui";
-import { createWater, isWaterAt, isWaterCell } from "./water";
-import { PLANT_PER_TAP, createGenki } from "./genki";
-import { createGenkiView, type GenkiView } from "./genki-view";
-import { createZukan } from "./zukan/zukan";
-import { createCredits } from "./credits";
-import { fitShadowToView } from "./shadow";
-import { createQuality } from "./quality";
-import { createDaytime } from "./daytime";
-import { NEW_LOOK, OLD_LOOK, createLook } from "./look";
-import { currentFieldId } from "./world/fields";
-import { createSandbox, type Sandbox } from "./sandbox";
 import { createClock } from "./clock";
-import { createWalk } from "./walk";
-import { createLife } from "./life/play";
+import { createCredits } from "./credits";
+import { inField } from "./data/field";
+import { SPECIES, SPECIES_IDS, type SpeciesId } from "./dinos";
+import { createFlora, floraUniforms } from "./flora";
+import { createQuality } from "./quality";
+import { createTerrain } from "./terrain";
+import { WATER_Y, forestAt, heightAt, waterDepthAt, wetnessAt } from "./world/land";
+import { createZukan } from "./zukan/zukan";
+import { createAudio } from "./game/audio";
+import { FollowCamera } from "./game/camera";
+import { Creature, RUN_CLIP_SPEED, RUN_SPEED, YOUNG_TREX, type Variant } from "./game/creature";
+import { createFx } from "./game/fx";
+import { createHerds, standsGround, type Npc } from "./game/herd";
+import { createInput } from "./game/input";
+import { Player } from "./game/player";
+import { createPost } from "./game/post";
+import { createSky } from "./game/sky";
+import { createUi } from "./game/ui";
+import { createWaterMaterial } from "./game/water";
 
 // --- 描画の準備
-// 画面の細かさ（setPixelRatio）は、下で作る画質の自動調整（quality.ts）が決める
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// ふちのぎざぎざを減らす処理（MSAA）は、画面ではなく、場面を描く絵の側でする（post.ts）ので、ここでは切る
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
-// 影のふちのぼかし方は three.js の初期値（PCF）のまま。前は PCFSoftShadowMap を指定していたが、three.js 0.186 では無くなっていて、
-// 指定しても PCF に置き換わり、警告が出るだけだった（node_modules/three の WebGLShadowMap.js）
+// 1フレームに何回かに分けて描く（場面 → にじみ → 仕上げ）ので、描画命令の数は自分で数え直す（?fps の表示用）
+renderer.info.autoReset = false;
 document.getElementById("app")!.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xa9c4d8);
-// 遠くをかすませて、地平線が空に溶けるようにする。
-// 2026-10-25 に、地形をカメラのまわりにどこまでも作るようにしたので、霧は端を隠すためではなく、遠くの空気のかすみ。
-// 平原がずっと遠くまで見えると気持ちがよいので、かすみ始めは遠め（600m）、真っ白になるのは 3.8km 先
-// （前は 256m 四方の地図で 260〜600m、512m 四方とまわりの景色で 450〜2000m。地図の端の外に何も無いのを、霧で隠していた）
-scene.fog = new THREE.Fog(0xa9c4d8, 600, 3800);
+const camera = new THREE.PerspectiveCamera(52, innerWidth / innerHeight, 0.4, 4500);
+camera.position.set(30, 14, 80);
 
-// パークを斜め上から見下ろすカメラ
-// 描く距離の上限は、霧で真っ白になる距離（3800m）より遠く
-const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 4500);
-camera.position.set(0, 70, 80);
-const controls = new MapControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.screenSpacePanning = false; // 左ドラッグで地面に沿って動く（上下には動かない）
-controls.maxPolarAngle = 1.3; // 地面より下に回り込まないように
-controls.minDistance = 12;
-controls.maxDistance = 800; // 遊べる範囲（1km 四方）の大部分を見渡せるまで引ける。512m 四方のときは 560、256m 四方のときは 330
-
-// 光と空の色は、時間帯（daytime.ts）が決める。ここで入れる値は、時間帯を作る前の昼の見た目
-const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x4a5a2a, 1.1);
-scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffffff, 2.4);
-sun.position.set(60, 100, 40);
-sun.castShadow = true;
-// 影の絵の細かさ（画素数）は、画質の自動調整（quality.ts）が決める（PC は 4096 から始める）。
-// 影を描く範囲は、カメラに映っている所に毎フレーム合わせる（下の毎フレームの処理。shadow.ts）。
-// 前は地図全体にしていたので、地図を広げるほど影がにじんだ（docs/performance.md）
-const quality = createQuality(renderer, sun);
-// 影を落とす・受ける物の高さの範囲（地面の低い所 −6m 〜 木のてっぺん 32m）
-const SHADOW_MIN_Y = -6;
-const SHADOW_MAX_Y = 32;
-// 影を描く距離（m）。見下ろしているときは、見ている所までの距離の2倍（画面の奥の端あたりまで）。
-// 寄るほど範囲が狭くなり、影が細かくなる。歩くモードは目の高さから遠くまで見えるので、決まった距離にする
-function shadowDistance(): number {
-  return walk.active || life.active ? 120 : Math.max(90, 2 * camera.position.distanceTo(controls.target));
-}
-// 影の深さを少しずらす。ずらさないと、葉が自分の影を細かい縞のように落とし（shadow acne）、カメラを動かすとちらついた
-sun.shadow.bias = -0.0005;
-scene.add(sun);
-
-// 地形。カメラのまわりに、近くは細かく・遠くは粗い塊で、どこまでも作る（terrain.ts）。
-// マス目の線は普段は出さず、柵を置く・壊すときだけマウスの周りに出す（下の cursorGrid）
-const terrain = createTerrain();
-scene.add(terrain.group);
-// 水面（地形のくぼみは world/land.ts の heightAt に入っている。水面は1枚の板で、カメラについて動く）
-const water = createWater();
-scene.add(water.mesh);
-
-// --- 柵と恐竜
-const fences = new FenceSystem();
-scene.add(fences.group);
-const dinos: Dino[] = [];
-// 空を飛ぶ翼竜。柵の区画とは関係なく、パークの空を飛ぶ（flyers.ts）
-const flyers: Flyer[] = [];
-
-function addRect(i0: number, j0: number, i1: number, j1: number) {
-  // マス (i0, j0)〜(i1, j1) を囲む四角の柵
-  for (let i = i0; i <= i1; i++) {
-    fences.add(edgeKey("h", i, j0));
-    fences.add(edgeKey("h", i, j1 + 1));
-  }
-  for (let j = j0; j <= j1; j++) {
-    fences.add(edgeKey("v", i0, j));
-    fences.add(edgeKey("v", i1 + 1, j));
-  }
-}
-
-// パークを片づけるたびに1つ増やす番号。読み込み中に片づけた恐竜が、あとから出てこないようにする（経営と自由の切り替え）
-let worldGen = 0;
-async function spawn(species: SpeciesId, i: number, j: number) {
-  const gen = worldGen;
-  const d = await Dino.create(species, { i, j });
-  if (gen !== worldGen) return;
-  scene.add(d.object);
-  dinos.push(d);
-  refreshStatus();
-}
-
-async function spawnFlyer(species: FlyerSpeciesId, x: number, z: number) {
-  const gen = worldGen;
-  const f = await Flyer.create(species, x, z, { flora, version: fences.version });
-  if (gen !== worldGen) return;
-  scene.add(f.object);
-  flyers.push(f);
-  refreshStatus();
-}
-
-// 「自由に作る」とメニュー（sandbox.ts）。下で作る。作る前に植物を植える・知らせを出すことは無いが、型のため undefined も許す
-let sandbox: Sandbox | undefined;
-// 元気の見せ方（genki-view.ts）。道具の列のあとで作るので、それまでは undefined
-let genkiView: GenkiView | undefined;
-
-// 左上の状態。2026-10-25 に短くした（前は種ごとの頭数を全部並べていて、種が増えるたびに長くなった。頭数は「🦕 恐竜」の一覧で見られる）
-function refreshStatus() {
-  const escaped = dinos.filter((d) => d.isEscaped(fences)).length;
-  // 水場が無い区画
-  const dry = fences.regionHasWater.filter((w) => !w).length;
-  const parched = dinos.filter((d) => d.parched).length;
-  // 元気の顔ごとの頭数（😊3 😐1 のように）
-  const faces = new Map<string, number>();
-  for (const d of dinos) {
-    const f = genki.careOf(d, dinos).face;
-    faces.set(f, (faces.get(f) ?? 0) + 1);
-  }
-  const genkiLine = ["😊", "😐", "😢"].filter((f) => faces.has(f)).map((f) => `${f}${faces.get(f)}`).join(" ");
-  genkiView?.refresh();
-  setStatus(
-    `🦕 恐竜 ${dinos.length}頭` + (flyers.length ? `・${FLYER_SPECIES.pteranodon.name} ${flyers.length}（空）` : "") +
-      (fences.regions.length ? `・区画 ${fences.regions.length}` : "") +
-      (genkiLine ? `\n元気: ${genkiLine}（恐竜を${matchMedia("(pointer: coarse)").matches ? "タップ" : "クリック"}で様子）` : "") +
-      (escaped ? `\n⚠ 脱走中: ${escaped}` : "") +
-      (dry ? `\n⚠ 水場が無い区画: ${dry}` : "") +
-      (parched ? `\n⚠ のどが渇いている: ${parched}` : ""),
-  );
-}
-
-// 最初から区画を2つ用意しておく（何も無い画面から始めると、何をすればよいか分かりにくいため）
-// 位置は地図の真ん中のマス（mid）から数える。地図の広さ（GRID）を変えても真ん中に残り、
-// 池（water.ts。真ん中からの m で決めている）とも重なり方が変わらないように
-const mid = GRID / 2;
-// 最初のパークの区画。ここで先に柵を置くのは、下の植物（createFlora）が区画の中と柵のそばを避けて生えるようにするため
-function addFreeRects() {
-  addRect(mid - 10, mid - 6, mid - 3, mid + 1);
-  addRect(mid + 1, mid - 7, mid + 9, mid + 3);
-  // トゥー・メディスン層の2種。生きていた時代が約270万年はなれているので、別々の区画にする。
-  // どちらの区画にも池が入るようにした（水を飲みに行けるように）
-  addRect(mid - 8, mid + 5, mid + 1, mid + 11);
-  addRect(mid + 5, mid + 6, mid + 13, mid + 12);
-  // モリソン層（ジュラ紀）の2種。地図の奥の川をまたぐ区画にして、川を水場にした（モリソン層も川のある平原だった）。
-  // アロサウルスは肉食なので、ステゴサウルスとは別の区画にする（肉食が草食をおそう仕組みはまだ無いが、ティラノと同じ扱い）
-  addRect(mid - 14, mid - 16, mid - 6, mid - 10);
-  addRect(mid - 2, mid - 19, mid + 6, mid - 13);
-  // 三畳紀の2種。地層も国もちがうので、別々の区画にする。コエロフィシスは地図の奥の川を（化石も川の跡から出る）、
-  // プラテオサウルスは西の池をまたぐ区画にした（どちらも水を飲みに行けるように）
-  addRect(mid - 24, mid - 17, mid - 17, mid - 11);
-  addRect(mid - 18, mid + 4, mid - 11, mid + 10);
-}
-addFreeRects();
-fences.updateRegions();
-// 最初の区画の中と、そのまわり1マス以内（柵のそば）には、木・ソテツ・岩を生やさない。
-// 植物はカメラが近づいたときにその場で作るので、作るときの柵ではなく、ここで覚えた最初の区画で決める
-// （経営か自由に作るかや、遊んでいる間の柵で、生える場所が変わらないように）
-const noTrees = new Set<string>();
-for (const key of fences.regionOf.keys()) {
-  const [i, j] = key.split(",").map(Number);
-  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) noTrees.add(cellKey({ i: i + di, j: j + dj }));
-}
-const flora = createFlora((x, z) => {
-  const c = cellAt(x, z);
-  return !!c && noTrees.has(cellKey(c));
-});
-scene.add(flora.group);
-// 柵の1区間のまわりの植物と岩を取り除く（柵が岩や木を突き抜けて見えないように）
-function clearAroundFence(key: EdgeKey) {
-  const [dir, i, j] = key.split(":");
-  const a = cornerPos(Number(i), Number(j));
-  const b = dir === "h" ? cornerPos(Number(i) + 1, Number(j)) : cornerPos(Number(i), Number(j) + 1);
-  flora.clearAlongSegment(a.x, a.z, b.x, b.z);
-}
-for (const key of fences.edges) clearAroundFence(key);
-// 恐竜の元気（genki.ts）。区画の中の水と、食べる植物の数で決める
-const genki = createGenki(fences, flora);
-
-// 柵の区間（マス目の1辺）から、m より近いか。植物を植えるときに使う。
-// 柵を置いたときに植物を片づける決まり（clearAroundFence。枝や葉の先から 1.5m）と同じにして、植えたすぐあとに消えないようにする
-function nearFence(x: number, z: number, m: number): boolean {
-  const c = cellAt(x, z);
-  if (!c) return true;
-  // まわり 5×5 マスの柵だけを調べる（植える植物の枝は、いちばん大きな針葉樹でも約4.4m なので、2マス先まで見れば足りる）
-  for (let i = c.i - 2; i <= c.i + 3; i++) {
-    for (let j = c.j - 2; j <= c.j + 3; j++) {
-      const a = cornerPos(i, j);
-      if (fences.edges.has(edgeKey("h", i, j))) {
-        const b = cornerPos(i + 1, j);
-        if (distToSegment(x, z, a.x, a.z, b.x, b.z) < m) return true;
-      }
-      if (fences.edges.has(edgeKey("v", i, j))) {
-        const b = cornerPos(i, j + 1);
-        if (distToSegment(x, z, a.x, a.z, b.x, b.z) < m) return true;
-      }
-    }
-  }
-  return false;
-}
-// (x, z) が遊べる範囲（地図）の中の陸か。2026-10-25 にサファリ形式にしたので、区画の外にも植えられる
-function landInMap(x: number, z: number): boolean {
-  return !!cellAt(x, z) && !isWaterAt(x, z);
-}
-// 1本植える。区画の外・水の中・柵の近くには植えない
-function tryPlant(kind: PlantableKind, x: number, z: number): boolean {
-  if (!landInMap(x, z)) return false;
-  return flora.plant(kind, x, z, (reach) => !nearFence(x, z, 1.5 + reach));
-}
-// 植える道具で、p をタップした。シダは5本をまわりに散らして植える
-function plantAt(p: THREE.Vector3) {
-  const kind = genkiView!.plantKind;
-  const want = PLANT_PER_TAP[kind];
-  if (!landInMap(p.x, p.z)) return sandbox!.notify("水の中や、遊べる範囲の外には植えられない");
-  const spots: { x: number; z: number }[] = [];
-  for (let tries = 0; spots.length < want && tries < want * 6; tries++) {
-    const r = want > 1 ? 0.6 + Math.random() * 1.6 : 0;
-    const a = Math.random() * Math.PI * 2;
-    const s = { x: p.x + Math.cos(a) * r, z: p.z + Math.sin(a) * r };
-    if (landInMap(s.x, s.z) && !nearFence(s.x, s.z, 1.5)) spots.push(s);
-  }
-  if (!spots.length) return sandbox!.notify("柵に近すぎて植えられない");
-  let planted = 0;
-  for (const s of spots) if (tryPlant(kind, s.x, s.z)) planted++;
-  if (!planted) sandbox!.notify("柵に近すぎて植えられない（大きな植物ほど、柵から離して植える）");
-  refreshStatus();
-}
-// w×h マスの四角の中に、真ん中に近いマスから n 本植える（「自由に作る」の最初のパーク用）
-function plantInRect(kind: PlantableKind, n: number, i0: number, j0: number, i1: number, j1: number) {
-  const ci = (i0 + i1) / 2;
-  const cj = (j0 + j1) / 2;
-  const cells: { i: number; j: number }[] = [];
-  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) cells.push({ i, j });
-  cells.sort((a, b) => Math.hypot(a.i - ci, a.j - cj) - Math.hypot(b.i - ci, b.j - cj));
-  let done = 0;
-  for (const c of cells) {
-    if (done >= n) break;
-    const q = cellCenter(c);
-    if (tryPlant(kind, q.x, q.z)) done++;
-  }
-}
-
-// 「自由に作る」の最初のパーク（sandbox.ts が起動のときに組み立てる）
-function buildFreeLayout() {
-  // 白亜紀の終わり以外のフィールドは、柵を置かず、そのフィールドの生き物だけを放す。
-  // 下の区画は、時代のちがう恐竜を区画に分けて見せていたころ（柵の動物園）の形なので
-  if (currentFieldId() === "rhaetian") {
-    // コエロフィシスは1か所から千頭近く見つかっているので、群れに見えるよう4頭
-    spawn("coelophysis", mid - 2, mid + 3);
-    spawn("coelophysis", mid, mid + 4);
-    spawn("coelophysis", mid + 2, mid + 2);
-    spawn("coelophysis", mid - 1, mid + 6);
-    // 同じ掘り場から見つかったワニの側の仲間（docs/ghost-ranch.md）。エフィギアは草食なので2頭、ヘスペロスクスは池（真ん中から南 36m）のそばに
-    spawn("effigia", mid - 6, mid - 2);
-    spawn("effigia", mid - 4, mid - 3);
-    spawn("hesperosuchus", mid + 3, mid + 11);
-    return;
-  }
-  addFreeRects();
-  fences.updateRegions();
-  spawn("triceratops", mid - 7, mid - 3);
-  spawn("triceratops", mid - 5, mid - 1);
-  // エドモントサウルスは、トリケラトプスと同じ区画に入れる（同じ時代・同じ場所にすんでいた草食の恐竜どうし）
-  spawn("edmontosaurus", mid - 9, mid - 4);
-  spawn("trex", mid + 5, mid - 2);
-  // マイアサウラは巣の集団をつくったと考えられているので2頭
-  spawn("maiasaura", mid - 6, mid + 6);
-  spawn("maiasaura", mid - 4, mid + 9);
-  spawn("einiosaurus", mid + 7, mid + 8);
-  spawn("stegosaurus", mid - 11, mid - 11);
-  spawn("allosaurus", mid + 3, mid - 14);
-  // コエロフィシスは1か所から千頭近く見つかっているので2頭
-  // 区画の上半分は川なので、2頭とも下半分の陸のマスに出す（最初は (mid-21, mid-14) にして、川の上に出てしまった）
-  spawn("coelophysis", mid - 22, mid - 12);
-  spawn("coelophysis", mid - 19, mid - 12);
-  spawn("plateosaurus", mid - 16, mid + 6);
-  // トゥー・メディスン層の2種は針葉樹しか食べない（ふんの化石の中身から。species.ts の needs）が、
-  // 地図の真ん中には針葉樹が生えていない（パークが隠れないよう、森に集めたため）。植えて、最初から元気にしておく。
-  // マイアサウラ2頭の食べ物は約27、エイニオサウルス1頭は約7（genki.ts）で、針葉樹は1本 10
-  plantInRect("conifer", 3, mid - 8, mid + 5, mid + 1, mid + 11);
-  plantInRect("conifer", 1, mid + 5, mid + 6, mid + 13, mid + 12);
-  // 空を飛ぶプテラノドンも1頭。空にも生き物がいると分かるように（ボタンで何頭でも足せる）
-  spawnFlyer("pteranodon", 0, 10);
-}
-// 柵と恐竜を全部片づける
-function clearWorld() {
-  worldGen++;
-  for (const key of [...fences.edges]) fences.remove(key);
-  fences.updateRegions();
-  for (const d of dinos) scene.remove(d.object);
-  dinos.length = 0;
-  for (const f of flyers) scene.remove(f.object);
-  flyers.length = 0;
-  flora.removePlanted();
-  genkiView?.close();
-}
-
-// --- 操作
-const raycaster = new THREE.Raycaster();
-function groundPoint(e: PointerEvent): THREE.Vector3 | null {
-  const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  raycaster.setFromCamera(ndc, camera);
-  // 丘があるので、平らな面ではなく地形の高さの数式にマウスの光線を当てる（見えている地形の塊は、遠いほど粗いため）
-  return terrain.pick(raycaster.ray);
-}
-
-// 柵を置く・壊すときだけ、マウスのまわりに地形に沿ったマス目を出す（普段はマス目を見せず、自然な地面に見せるため）
-const GRID_R = 4; // マウスのまわり ±4 マス
-const cursorGrid = new THREE.LineSegments(
-  new THREE.BufferGeometry(),
-  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false }),
-);
-cursorGrid.visible = false;
-scene.add(cursorGrid);
-function updateCursorGrid(p: THREE.Vector3) {
-  const c = nearestCorner(p.x, p.z);
-  const pts: THREE.Vector3[] = [];
-  const at = (i: number, j: number) => {
-    const q = cornerPos(i, j);
-    return new THREE.Vector3(q.x, heightAt(q.x, q.z) + 0.15, q.z);
-  };
-  // 1マスの辺を4つに分けて高さを取る（丘の上で線が地面に埋もれないように）
-  const line = (i0: number, j0: number, i1: number, j1: number) => {
-    for (let k = 0; k < 4; k++) {
-      const a = at(i0 + ((i1 - i0) * k) / 4, j0 + ((j1 - j0) * k) / 4);
-      const b = at(i0 + ((i1 - i0) * (k + 1)) / 4, j0 + ((j1 - j0) * (k + 1)) / 4);
-      pts.push(a, b);
-    }
-  };
-  for (let di = -GRID_R; di <= GRID_R; di++) {
-    for (let dj = -GRID_R; dj <= GRID_R; dj++) {
-      const i = c.i + di;
-      const j = c.j + dj;
-      if (di < GRID_R) line(i, j, i + 1, j);
-      if (dj < GRID_R) line(i, j, i, j + 1);
-    }
-  }
-  cursorGrid.geometry.setFromPoints(pts);
-  cursorGrid.visible = true;
-}
-
-// 置く前の見本（半透明）: 柵の線、選んでいるマス、壊す柵の印
-const previewMat = new THREE.LineBasicMaterial({ color: 0xffe066 });
-const previewLine = new THREE.Line(new THREE.BufferGeometry(), previewMat);
-previewLine.visible = false;
-scene.add(previewLine);
-const cellMarker = new THREE.Mesh(
-  new THREE.PlaneGeometry(CELL * 0.95, CELL * 0.95),
-  new THREE.MeshBasicMaterial({ color: 0x66ff66, transparent: true, opacity: 0.35, depthWrite: false }),
-);
-cellMarker.rotation.x = -Math.PI / 2;
-cellMarker.position.y = 0.05;
-cellMarker.visible = false;
-scene.add(cellMarker);
-const eraseMarker = new THREE.Mesh(
-  new THREE.BoxGeometry(CELL, 4, 0.6),
-  new THREE.MeshBasicMaterial({ color: 0xff4444, transparent: true, opacity: 0.4, depthWrite: false }),
-);
-eraseMarker.visible = false;
-scene.add(eraseMarker);
-// 指で柵を置くときの、始まりの角の印（黄色の柱）。指では見本の線がずっと出せないので、どこから引くかを見せる
-const tapStartMarker = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.5, 0.5, 4, 12),
-  new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.7, depthWrite: false }),
-);
-tapStartMarker.visible = false;
-scene.add(tapStartMarker);
-
-let tool: Tool = "view";
-// 指で柵を置くときの始まりの角。線を指でなぞると、ぶれたり画面が動いたりして狙った所に置けなかった（スマホで遊んだ感想）ので、
-// 指では「角をタップ → 次の角をタップ」で置く。2本指で画面を動かしても消えないよう、dragStart とは別に持つ
-let tapFenceStart: { i: number; j: number } | null = null;
-function setTapFenceStart(c: { i: number; j: number } | null) {
-  tapFenceStart = c;
-  tapStartMarker.visible = !!c;
-  if (c) {
-    const q = cornerPos(c.i, c.j);
-    tapStartMarker.position.set(q.x, heightAt(q.x, q.z) + 2, q.z);
-  }
-}
-// 柵を引き始めたマスの角。道具を切り替えたときに取り消すので、道具の列より前に置く（あとで宣言すると、起動時の selectTool で使えない）
-let dragStart: { i: number; j: number } | null = null;
-// 柵を引き始めた指（またはマウス）の id。ほかの指を離しても柵が確定しないように
-let dragPointer: number | null = null;
-// 指では、柵を壊す・恐竜を置くのを、離したとき（タップ）にする。触れた瞬間にすると、2本指の操作の1本目でも壊したり置いたりしてしまうため
-let pendingTap: { id: number; x: number; y: number } | null = null;
-function cancelTouchAction() {
-  dragStart = null;
-  dragPointer = null;
-  pendingTap = null;
-  previewLine.visible = false;
-}
-const selectTool = createToolbar((t) => {
-  tool = t;
-  // 「見る」以外では、左ドラッグを柵や恐竜を置く操作に使うので、カメラの移動は右ドラッグ・キーに任せる
-  controls.mouseButtons.LEFT = t === "view" ? THREE.MOUSE.PAN : null;
-  // 指も同じ。mouseButtons はマウスにしか効かず、前は指の1本ドラッグで柵を引くとカメラも一緒に動いていた（スマホで遊んだ感想）。
-  // 1本指を柵や恐竜に使う間は、2本指で移動とズーム（回転は「見る」に戻ってから）
-  controls.touches.ONE = t === "view" ? THREE.TOUCH.PAN : null;
-  controls.touches.TWO = t === "view" ? THREE.TOUCH.DOLLY_ROTATE : THREE.TOUCH.DOLLY_PAN;
-  cancelTouchAction();
-  setTapFenceStart(null);
-  previewLine.visible = cellMarker.visible = eraseMarker.visible = cursorGrid.visible = false;
-  genkiView?.showPicker(t === "plant");
-  genkiView?.setShowAll(t === "plant");
-});
-selectTool("view");
-
-// 歩くモード（人の目の高さでフィールドを歩く。walk.ts）。ボタンは道具の列のすぐあと。
-// 図鑑はこのあとで作るが、開くのは恐竜を選んだときなので間に合う
-const walk = createWalk({ camera, controls, scene, fences, dinos, flora, onPickDino: (d) => zukan.open(d.species) });
-// 恐竜になって動かす試作（life/play.ts。docs/life.md）。歩くモードとは同時に使わない（同じカメラを借りるため）
-const life = createLife({
-  camera, controls, scene, dinos, flora, fences,
-  onPickDino: (d) => zukan.open(d.species),
-  beforeEnter: () => walk.toggle(false),
-});
-
-// ゲームの時計（clock.ts）と、時刻で変わる光と空（daytime.ts）。時間帯のボタンと、時間を止めるボタンは道具の列のすぐあとに置く
 const gameClock = createClock();
-const daytime = createDaytime({ scene, sun, hemi, water: water.material, clock: gameClock });
-// 画面の仕上げ（トーンマッピングと空の映り込み。look.ts）。URL に ?look=old で前の見た目に戻せる（見比べる用）
-const look = createLook({ renderer, scene, camera, hemi }, new URLSearchParams(location.search).get("look") === "old" ? OLD_LOOK : NEW_LOOK);
+const sky = createSky({ scene, renderer, clock: gameClock });
+const quality = createQuality(renderer, sky.sun);
+const post = createPost(renderer);
+const water = createWaterMaterial();
+const terrain = createTerrain({ waterMaterial: water.material, waterY: WATER_Y });
+scene.add(terrain.group);
+// 柵が無いので、植物をよける所は無い。真ん中も森にし、広葉樹・下草・花の咲く草も生やす
+const flora = createFlora(() => false, { openCenter: false, lush: true });
+scene.add(flora.group);
+const fx = createFx(scene);
+const audio = createAudio();
+try {
+  const v = Number(localStorage.getItem("dinova.volume"));
+  if (localStorage.getItem("dinova.volume") !== null && Number.isFinite(v)) audio.volume = v;
+} catch {
+  // 覚えていなくても遊べる
+}
 
-// 図鑑。道具の列のあとに作る（「図鑑」のボタンを列の最後に足すため）
 const zukan = createZukan();
-// クレジットのボタンは、図鑑のさらに後ろ（いちばん右）に置く
 createCredits();
 
-sandbox = createSandbox({
-  dinos, zukan, quality, spawn, selectTool, buildFreeLayout, clear: clearWorld,
-  refresh() {
-    fences.updateRegions();
-    refreshStatus();
+// --- 影: カメラの少し先を真ん中にした、決まった広さの四角に描く（広さを変えないので、カメラを回しても影のふちがちらつかない）
+const SHADOW_HALF = 85;
+const shadowCenter = new THREE.Vector3();
+const lightRight = new THREE.Vector3();
+const lightUp = new THREE.Vector3();
+const fwd = new THREE.Vector3();
+function fitShadow() {
+  const sun = sky.sun;
+  const dir = sky.state.lightDir;
+  camera.getWorldDirection(fwd);
+  fwd.y = 0;
+  if (fwd.lengthSq() < 1e-4) fwd.set(0, 0, 1);
+  fwd.normalize();
+  shadowCenter.copy(camera.position).addScaledVector(fwd, SHADOW_HALF * 0.55);
+  shadowCenter.y = 4;
+  // 真ん中を、影の絵の1画素の大きさの整数倍にそろえる（動いても、画素の並びが地面に対してずれない）
+  lightRight.set(0, 1, 0).cross(dir).normalize();
+  lightUp.copy(dir).cross(lightRight).normalize();
+  const texel = (SHADOW_HALF * 2) / sun.shadow.mapSize.x;
+  const snap = (axis: THREE.Vector3) => {
+    const d = shadowCenter.dot(axis);
+    shadowCenter.addScaledVector(axis, Math.round(d / texel) * texel - d);
+  };
+  snap(lightRight);
+  snap(lightUp);
+  sun.target.position.copy(shadowCenter);
+  sun.position.copy(shadowCenter).addScaledVector(dir, 420);
+  const cam = sun.shadow.camera;
+  if (cam.right !== SHADOW_HALF) {
+    Object.assign(cam, { left: -SHADOW_HALF, right: SHADOW_HALF, top: SHADOW_HALF, bottom: -SHADOW_HALF, near: 1, far: 900 });
+    cam.updateProjectionMatrix();
+  }
+  sun.shadow.normalBias = texel * 1.15;
+}
+
+// --- まわりの恐竜と、自分の恐竜
+let player: Player | null = null;
+const follow = new FollowCamera(camera, flora);
+const everyone: Creature[] = [];
+const herds = createHerds(scene, {
+  flora,
+  hours: () => gameClock.hours,
+  player: () => player?.creature ?? null,
+  all: () => everyone,
+  onCall: (c) => audio.call(c.species, c.object.position.distanceTo(camera.position), panOf(c.object.position)),
+  // 肉食の恐竜が、自分をねらって走り出した
+  onHunted(h) {
+    hunter = h;
+    hunterLeft = 10;
+    audio.call(h.species, h.object.position.distanceTo(camera.position), panOf(h.object.position));
+    ui.toast(`${SPECIES[h.species].name}がねらっている！`, "走って逃げよう。群れの中にいると、ねらわれにくい");
+  },
+  // つかまった: 画面を暗くして、少し前にいた安全な所からやり直す（血は見せない）
+  onCaught(h) {
+    if (!player) return;
+    fade = 0;
+    hunter = null;
+    player.spawn(safe.x, safe.y, player.creature.heading);
+    player.food = Math.max(0.3, player.food - 0.15);
+    player.stamina = 1;
+    follow.snapBehind(player.creature);
+    ui.toast(`${SPECIES[h.species].name}につかまった`, "少し前にいた所から、やり直す");
   },
 });
-genkiView = createGenkiView({
-  scene,
-  careOf: (d) => genki.careOf(d, dinos),
-  openZukan: (id) => zukan.open(id),
-  selectPlantTool: () => selectTool("plant"),
-});
-refreshStatus(); // 作っている途中の refreshStatus では、まだ元気の見せ方が入っていないため
+// 自分をねらっている肉食の恐竜（画面の上に知らせを出す）と、その残りの秒。最後に安全だった場所
+let hunter: Creature | null = null;
+let hunterLeft = 0;
+const safe = new THREE.Vector2();
+let safeTimer = 0;
+const mouthPos = new THREE.Vector2();
 
-// 「見る」のとき、恐竜をクリックすると、その種の図鑑の解説を開く。
-// 左ドラッグはカメラの移動にも使うので、押してから離すまでにほとんど動かなかったときだけをクリックとみなす
-let clickFrom: { x: number; y: number } | null = null;
-renderer.domElement.addEventListener("pointerdown", (e) => {
-  clickFrom = e.button === 0 && tool === "view" ? { x: e.clientX, y: e.clientY } : null;
-});
-renderer.domElement.addEventListener("pointerup", (e) => {
-  if (!clickFrom || Math.hypot(e.clientX - clickFrom.x, e.clientY - clickFrom.y) > 6) return;
-  clickFrom = null;
-  const ndc = new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
-  raycaster.setFromCamera(ndc, camera);
-  const hit = raycaster.intersectObjects([...dinos, ...flyers].map((d) => d.object), true)[0];
-  // 当たったのは恐竜の中の部品（メッシュ）なので、どの恐竜の部品かを探す
-  const dino = hit && [...dinos, ...flyers].find((d) => d.object.getObjectById(hit.object.id));
-  // 区画の恐竜は、まず様子（元気・水・食べ物）のカードを出す。図鑑はカードのボタンから開く。
-  // 空を飛ぶ翼竜は区画に住まない（元気を測らない）ので、今までどおり図鑑を開く
-  if (dino instanceof Dino) genkiView!.open(dino);
-  else if (dino) zukan.open(dino.species);
-  else genkiView!.close();
-});
+// --- 命をつなぐ（2026-11-15）: 大人になる → 同じ種の相手に求愛する → 巣の場所を選んで卵を産む → 子として続けるか、別の生き物になる
+// 求愛のしかた・巣の場所の危なさは、化石から分かったことではなく想像（docs/game.md）。オスとメスは、まだ分けていない
+let mate: Npc | null = null;
+let nest: THREE.Group | null = null;
+let generation = 1;
+// 自分の個体差（足の速さ・体の大きさ。1 がふつう）。子は、自分と相手の真ん中に、少しのばらつきを足した値になる
+let trait = { speed: 1, size: 1 };
+const traitWord = (t: { speed: number; size: number }) =>
+  [t.speed > 1.04 ? "足が速い" : t.speed < 0.96 ? "足がおそい" : "", t.size > 1.03 ? "体が大きい" : t.size < 0.97 ? "体が小さい" : ""].filter(Boolean).join("・") || "ふつうの体";
 
-// 地面の点に一番近い柵の辺（マス目の線）。線から 0.3 マス以内なら返す
-function nearestEdge(p: THREE.Vector3): EdgeKey | null {
-  const u = (p.x + HALF) / CELL;
-  const v = (p.z + HALF) / CELL;
-  const h = { key: edgeKey("h", Math.floor(u), Math.round(v)), d: Math.abs(v - Math.round(v)) };
-  const vv = { key: edgeKey("v", Math.round(u), Math.floor(v)), d: Math.abs(u - Math.round(u)) };
-  const best = h.d < vv.d ? h : vv;
-  return best.d < 0.3 ? best.key : null;
-}
-
-// ドラッグの始めから終わりまでの柵の区間
-function fenceKeysBetween(s: { i: number; j: number }, end: { i: number; j: number }): EdgeKey[] {
-  const keys: EdgeKey[] = [];
-  for (let i = Math.min(s.i, end.i); i < Math.max(s.i, end.i); i++) keys.push(edgeKey("h", i, s.j));
-  for (let j = Math.min(s.j, end.j); j < Math.max(s.j, end.j); j++) keys.push(edgeKey("v", s.i, j));
-  return keys;
-}
-function dragEnd(s: { i: number; j: number }, p: THREE.Vector3) {
-  // 縦か横の、長く動かした方の向きにだけ柵を伸ばす（斜めの柵は作らない）
-  const c = nearestCorner(p.x, p.z);
-  return Math.abs(c.i - s.i) >= Math.abs(c.j - s.j) ? { i: c.i, j: s.j } : { i: s.i, j: c.j };
-}
-
-// 始まりの角から p まで柵を置く（マウスのドラッグと、指の2回目のタップで使う）。置いた終わりの角を返す
-function placeFences(start: { i: number; j: number }, p: THREE.Vector3): { i: number; j: number } {
-  const end = dragEnd(start, p);
-  for (const key of fenceKeysBetween(start, end)) {
-    fences.add(key);
-    clearAroundFence(key);
+function socialAction() {
+  const me = player!.creature;
+  if (mate || player!.growth < 1) return null;
+  for (const n of herds.npcs) {
+    const c = n.creature;
+    if (n.dead || c.species !== me.species || c.pos.distanceTo(me.pos) > me.length * 0.7 + c.length * 0.7 + 2) continue;
+    return {
+      label: `求愛する（相手は ${traitWord(n.trait)}）`,
+      done: () => {
+        mate = n;
+        n.partner = me;
+        audio.call(me.species, 0);
+        setTimeout(() => audio.call(c.species, c.object.position.distanceTo(camera.position), panOf(c.object.position)), 900);
+        return { food: 0, note: "相手ができた。巣にしたい所で B を押す" };
+      },
+    };
   }
-  fences.updateRegions();
-  refreshStatus();
-  return end;
+  return null;
 }
 
-// 指で柵の道具を使ったとき、指を離した所で呼ぶ。moved は、押してから離すまでに指が動いたか
-function tapFence(p: THREE.Vector3, moved: boolean) {
-  if (!tapFenceStart) {
-    // 1回目は始まりの角を決めるだけ。なぞっただけ（動いた）なら何もしない
-    if (!moved) setTapFenceStart(nearestCorner(p.x, p.z));
-    return;
+// 巣と卵の形（土を丸く盛った中に、卵を6つ）
+function makeNest(x: number, z: number, size: number): THREE.Group {
+  const g = new THREE.Group();
+  const soil = new THREE.MeshStandardMaterial({ color: 0x5a4630, roughness: 1 });
+  const shell = new THREE.MeshStandardMaterial({ color: 0xe6dcc4, roughness: 0.7 });
+  const mound = new THREE.Mesh(new THREE.TorusGeometry(size, size * 0.3, 8, 20), soil);
+  mound.rotation.x = Math.PI / 2;
+  g.add(mound);
+  for (let k = 0; k < 6; k++) {
+    const egg = new THREE.Mesh(new THREE.SphereGeometry(size * 0.2, 12, 10), shell);
+    egg.scale.set(1, 1.35, 1);
+    egg.position.set(Math.cos(k * 1.05) * size * 0.45, size * 0.12, Math.sin(k * 1.05) * size * 0.45);
+    egg.rotation.set(0.4 * Math.sin(k), 0, 0.4 * Math.cos(k * 2));
+    g.add(egg);
   }
-  const end = dragEnd(tapFenceStart, p);
-  if (end.i === tapFenceStart.i && end.j === tapFenceStart.j) {
-    // 始まりの角をもう一度タップしたら、やめる
-    setTapFenceStart(null);
-    return;
-  }
-  // 置いたら、終わりの角を次の始まりにする（続けてタップすると、柵がつながって区画を囲める）
-  setTapFenceStart(placeFences(tapFenceStart, p));
+  g.traverse((o) => (o.castShadow = o.receiveShadow = true));
+  g.position.set(x, heightAt(x, z), z);
+  return g;
 }
 
-// 指で触っている数。2本目が触れたら、カメラを動かす操作なので、1本目で始めた柵や置く操作を取り消す
-const touchesDown = new Set<number>();
-
-// 柵を壊す・恐竜を置く（マウスなら押したとき、指ならタップしたとき）
-function applyTool(p: THREE.Vector3) {
-  if (tool === "erase") {
-    const key = nearestEdge(p);
-    if (key && fences.edges.has(key)) {
-      fences.remove(key);
-      fences.updateRegions();
-      refreshStatus();
-    }
-  } else if (tool === "plant") {
-    plantAt(p);
-  } else if (tool === "cut") {
-    // 押した光線にいちばん近い植物を1本切る（raycaster は、この押した点を出すときに groundPoint が合わせてある）
-    const hit = flora.pick(raycaster.ray.origin, raycaster.ray.direction, p);
-    if (!hit) return sandbox!.notify("ここには切る植物が無い（木・ソテツ・シダ・岩を押そう）");
-    if (!cellAt(hit.x, hit.z)) return sandbox!.notify("遊べる範囲の外は切れない");
-    flora.cutAt(hit.x, hit.z);
-    refreshStatus();
-  } else if (tool === "pteranodon") {
-    // 空を飛ぶので、区画の外でも水の上でも放せる
-    spawnFlyer(tool, p.x, p.z);
-  } else if (isDinoTool(tool)) {
-    const cell = cellAt(p.x, p.z);
-    // 2026-10-25 にサファリ形式にしたので、区画の外にも放せる（放した所が巣になる。dinos.ts の home）。区画の中に放すと、今までどおり区画の中で暮らす
-    if (cell && !isWaterCell(cell)) spawn(tool, cell.i, cell.j);
-  }
-}
-
-renderer.domElement.addEventListener("pointerdown", (e) => {
-  if (e.pointerType === "touch") {
-    touchesDown.add(e.pointerId);
-    if (touchesDown.size > 1) return cancelTouchAction();
-  }
-  if (e.button !== 0 || tool === "view") return;
-  const p = groundPoint(e);
-  if (!p) return;
-  if (tool === "fence" && e.pointerType === "touch") {
-    pendingTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
-    // 始まりの角が決まっていれば、指を置いている間は見本の線を出す（離す前に、指をずらして終わりを直せる）
-    dragStart = tapFenceStart;
-    drawFencePreview(p);
-  } else if (tool === "fence") {
-    dragStart = nearestCorner(p.x, p.z);
-    dragPointer = e.pointerId;
-  } else if (e.pointerType === "touch") {
-    pendingTap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+// B: 今いる所に巣を作って、卵を産む。場所で、卵がかえるかが変わる
+function layEggs() {
+  if (mode !== "play" || !player || ui.paused) return;
+  const me = player.creature;
+  if (player.growth < 1) return ui.notice("まだ子ども。食べて大人になると、相手を探せる");
+  if (!mate) return ui.notice("まず、同じ種の相手に近づいて、求愛する");
+  if (waterDepthAt(me.pos.x, me.pos.y) > 0) return ui.notice("水の中には、巣を作れない");
+  const wet = wetnessAt(me.pos.x, me.pos.y);
+  const forest = forestAt(me.pos.x, me.pos.y);
+  // 川や池のすぐそばは、水があふれると卵が流される。森の奥は、卵をねらう小さな生き物が多い。
+  // 少し高くて開けた、水場から遠すぎない所がいちばん安全、という形にした目安
+  const place = wet > 0.3 ? "water" : forest > 0.6 ? "forest" : "open";
+  const chance = { water: 0.45, forest: 0.6, open: 0.92 }[place];
+  const where = { water: "水辺のすぐそば", forest: "森の奥", open: "開けた、少し高い所" }[place];
+  const hatched = Math.random() < chance;
+  if (nest) scene.remove(nest);
+  nest = makeNest(me.pos.x + Math.sin(me.heading) * me.length * 0.5, me.pos.y + Math.cos(me.heading) * me.length * 0.5, 0.35 + me.length * 0.05);
+  scene.add(nest);
+  const m = mate;
+  const child = {
+    speed: (trait.speed + m.trait.speed) / 2 + (Math.random() - 0.5) * 0.04,
+    size: (trait.size + m.trait.size) / 2 + (Math.random() - 0.5) * 0.03,
+  };
+  const species = me.species;
+  const young = me.variant?.key === YOUNG_TREX.key;
+  const reborn = () => {
+    if (mate) mate.partner = null;
+    mate = null;
+    input.enabled = false;
+    mode = "choose";
+    const allowed = new Set<string>([...seen]);
+    if (seen.has("trex")) allowed.add(YOUNG_TREX.key);
+    ui.showChooser(allowed);
+  };
+  if (hatched) {
+    ui.story("卵を産んだ", [
+      `${where}に巣を作り、卵を産んだ。`,
+      "……しばらくして、卵がかえった。命がつながった。",
+      `子どもは、親の特徴を半分ずつ受け継ぐ: ${traitWord(child)}。`,
+    ], [
+      { label: `子どもとして生きる（第${generation + 1}世代）`, primary: true, act: () => {
+        m.partner = null;
+        mate = null;
+        generation++;
+        trait = child;
+        void start(species, young || species === "trex", me.pos.clone());
+      } },
+      { label: "出会った別の生き物として生きる", act: reborn },
+    ]);
   } else {
-    applyTool(p);
+    ui.story("卵を産んだ", [
+      `${where}に巣を作り、卵を産んだ。`,
+      place === "water" ? "……雨で水があふれ、卵は流されてしまった。" : place === "forest" ? "……目をはなしたすきに、卵は小さな生き物に食べられてしまった。" : "……卵は、かえらなかった。",
+      "場所を変えて、もう一度産むことができる。",
+    ], [
+      { label: "つづける（別の場所で、もう一度）", primary: true, act: () => {
+        if (nest) scene.remove(nest);
+        nest = null;
+      } },
+      { label: "出会った別の生き物として生きる", act: reborn },
+    ]);
   }
-});
-
-// 指が画面から離れた・ブラウザに取り消された
-function releaseTouch(e: PointerEvent) {
-  touchesDown.delete(e.pointerId);
-  if (e.type === "pointercancel") cancelTouchAction();
-}
-renderer.domElement.addEventListener("pointercancel", releaseTouch);
-renderer.domElement.addEventListener("pointerup", (e) => {
-  const tap = pendingTap;
-  pendingTap = null;
-  if (!tap || tap.id !== e.pointerId) return;
-  // 少しでもずれたら、タップではなく、なぞっただけとみなす（クリックの判定と同じ 6px より少しゆるい 10px。指はマウスよりぶれるため）
-  const moved = Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10;
-  const p = groundPoint(e);
-  if (!p) return;
-  if (tool === "fence") {
-    tapFence(p, moved);
-    cancelTouchAction();
-  } else if (!moved) {
-    applyTool(p);
-  }
-});
-
-// 柵の見本の線を、dragStart から p まで引く
-function drawFencePreview(p: THREE.Vector3) {
-  if (!dragStart) return;
-  const end = dragEnd(dragStart, p);
-  const n = Math.max(Math.abs(end.i - dragStart.i), Math.abs(end.j - dragStart.j)) * 4 + 1;
-  const pts: THREE.Vector3[] = [];
-  for (let k = 0; k <= n; k++) {
-    const q = cornerPos(dragStart.i + ((end.i - dragStart.i) * k) / n, dragStart.j + ((end.j - dragStart.j) * k) / n);
-    pts.push(new THREE.Vector3(q.x, heightAt(q.x, q.z) + 0.3, q.z));
-  }
-  previewLine.geometry.setFromPoints(pts);
-  previewLine.visible = true;
 }
 
-renderer.domElement.addEventListener("pointermove", (e) => {
-  const p = groundPoint(e);
-  if (!p) return;
-  if (tool === "fence" || tool === "erase") updateCursorGrid(p);
-  if (tool === "fence" && dragStart) {
-    drawFencePreview(p);
-  } else if (tool === "erase") {
-    const key = nearestEdge(p);
-    eraseMarker.visible = !!key && fences.edges.has(key);
-    if (key && eraseMarker.visible) {
-      const [dir, i, j] = key.split(":");
-      const a = cornerPos(Number(i), Number(j));
-      const mx = a.x + (dir === "h" ? CELL / 2 : 0);
-      const mz = a.z + (dir === "v" ? CELL / 2 : 0);
-      eraseMarker.position.set(mx, heightAt(mx, mz) + 2, mz);
-      eraseMarker.rotation.y = dir === "v" ? Math.PI / 2 : 0;
+// 肉食の自分が、口の届く所でできること: 死体を食べる・獲物にかみつく
+function preyAction() {
+  const me = player!.creature;
+  me.mouth(mouthPos, 0.45);
+  for (const n of herds.npcs) {
+    const c = n.creature;
+    if (c.diet === "carnivore") continue;
+    const d = c.pos.distanceTo(mouthPos);
+    const name = SPECIES[c.species].name;
+    if (n.dead) {
+      if (n.meals > 0 && d < c.length * 0.35 + 1.5) {
+        return { label: `${name}の死体を食べる`, done: () => (n.meals--, { food: 0.45, note: n.meals > 0 ? "肉を食べた。肉は栄養が多いので、しばらく食べなくてよい" : "食べつくした" }) };
+      }
+      continue;
     }
-  } else if (isDinoTool(tool) || tool === "plant" || tool === "cut") {
-    const cell = cellAt(p.x, p.z);
-    cellMarker.visible = !!cell;
-    if (cell) {
-      const c = cellCenter(cell);
-      cellMarker.position.set(c.x, heightAt(c.x, c.z) + 0.3, c.z);
-      // 陸なら緑、水の中なら赤（置けない）。植えるときは、柵の近くも赤。切るときは、いつも橙
-      const ok = tool === "plant"
-        ? landInMap(p.x, p.z) && !nearFence(p.x, p.z, 1.5)
-        : tool === "cut" || !isWaterCell(cell);
-      (cellMarker.material as THREE.MeshBasicMaterial).color.set(tool === "cut" ? 0xffaa33 : ok ? 0x66ff66 : 0xff4444);
+    if (d > c.length * 0.3 + 1.2) continue;
+    // 自分より ずっと大きな相手は、しとめられない（若いティラノは、小さく速い獲物をねらった。docs/life.md）
+    if (c.length > me.length * 1.3) {
+      return { label: `${name}（大きすぎる）`, done: () => ({ food: 0, note: `${name}は大きすぎて、しとめられない。小さな獲物をねらおう` }) };
     }
+    // 角やよろいのある相手は、こちらを向いていたら、かみつけない（想像。docs/game.md）
+    const face = Math.sin(c.heading) * (me.pos.x - c.pos.x) + Math.cos(c.heading) * (me.pos.y - c.pos.y);
+    if (standsGround(c.species) && face > 0.2 * me.pos.distanceTo(c.pos)) {
+      return { label: `${name}（こちらを向いている）`, done: () => ({ food: 0, note: `${name}は、角やよろいをこちらに向けている。うしろに回らないと、かみつけない` }) };
+    }
+    return { label: `${name}にかみつく`, done: () => (n.kill(), { food: 0, note: `${name}をしとめた。もう一度 E で食べる` }) };
   }
-});
-
-renderer.domElement.addEventListener("pointerup", (e) => {
-  if (e.pointerType === "touch") touchesDown.delete(e.pointerId);
-  if (tool !== "fence" || !dragStart || e.pointerId !== dragPointer) return;
-  const p = groundPoint(e);
-  if (p) placeFences(dragStart, p);
-  cancelTouchAction();
-});
-
-// 見ている所（カメラが回る中心）が地図の外へ出ないようにする。外は見るだけの景色なので、そこまで動けると迷子になるため
-function keepTargetInMap() {
-  const t = controls.target;
-  const dx = Math.max(-HALF, Math.min(HALF, t.x)) - t.x;
-  const dz = Math.max(-HALF, Math.min(HALF, t.z)) - t.z;
-  if (!dx && !dz) return;
-  t.x += dx;
-  t.z += dz;
-  camera.position.x += dx;
-  camera.position.z += dz;
+  return null;
+}
+function refreshEveryone() {
+  everyone.length = 0;
+  everyone.push(...herds.creatures());
+  if (player) everyone.push(player.creature);
 }
 
-// WASD で地面に沿って移動、Q/E で回転。カメラの向きに合わせて動かす
-const keys = new Set<string>();
-addEventListener("keydown", (e) => keys.add(e.key.toLowerCase()));
-addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
-function keyboardMove(dt: number) {
-  const forward = new THREE.Vector3().subVectors(controls.target, camera.position).setY(0).normalize();
-  const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0));
-  const move = new THREE.Vector3();
-  if (keys.has("w")) move.add(forward);
-  if (keys.has("s")) move.sub(forward);
-  if (keys.has("d")) move.add(right);
-  if (keys.has("a")) move.sub(right);
-  // 遠くから見ているときほど速く動かす
-  move.multiplyScalar(dt * camera.position.distanceTo(controls.target) * 0.8);
-  camera.position.add(move);
-  controls.target.add(move);
-  const turn = (keys.has("q") ? 1 : 0) - (keys.has("e") ? 1 : 0);
-  if (turn) {
-    const offset = camera.position.clone().sub(controls.target).applyAxisAngle(new THREE.Vector3(0, 1, 0), turn * dt);
-    camera.position.copy(controls.target).add(offset);
+// 音の左右（−1 左 〜 1 右）。カメラから見て、どちら側にあるか
+const toObj = new THREE.Vector3();
+const camRight = new THREE.Vector3();
+function panOf(p: THREE.Vector3): number {
+  camRight.setFromMatrixColumn(camera.matrixWorld, 0);
+  toObj.subVectors(p, camera.position).normalize();
+  return toObj.dot(camRight);
+}
+
+// 足が地面についた: 足音・土ぼこり（水の中は水しぶき）・近くの大きな恐竜なら画面を少しゆらす
+function onStep(c: Creature, running: boolean) {
+  const p = c.object.position;
+  const dist = p.distanceTo(camera.position);
+  if (dist > 160) return;
+  const wet = waterDepthAt(c.pos.x, c.pos.y) > 0.05;
+  audio.step(c.length, dist, wet, running, panOf(p));
+  if (dist < 90) {
+    // 足のあたり（体の左右・前後に少しずらす）
+    const side = (Math.random() - 0.5) * c.length * 0.12;
+    const along = (Math.random() - 0.3) * c.length * 0.2;
+    const x = c.pos.x + Math.sin(c.heading) * along + Math.cos(c.heading) * side;
+    const z = c.pos.y + Math.cos(c.heading) * along - Math.sin(c.heading) * side;
+    fx.puff(x, wet ? WATER_Y : p.y, z, 0.25 + c.length * 0.07, wet ? 6 : running ? 4 : 2, wet);
   }
+  if (mode === "play") follow.bump(((c.length * c.length) / (dist + 6) ** 2) * (running ? 0.07 : 0.04));
+}
+
+// --- 画面と操作
+type Mode = "loading" | "title" | "choose" | "play";
+let mode: Mode = "loading";
+const playable = SPECIES_IDS.filter((id) => inField(id));
+let seen = new Set<SpeciesId>();
+
+// 恐竜えらびに出すもの。肉食は、速く走れる若いティラノを先に（大人も選べる）
+const choices = playable.flatMap((id) => {
+  const adult = { key: id as string, species: id, name: SPECIES[id].name, length: SPECIES[id].length, runTop: RUN_SPEED[id] };
+  if (id !== "trex") return [adult];
+  const y = YOUNG_TREX;
+  return [
+    { key: y.key, species: id, name: y.name, length: y.length, runTop: y.runTop, summary: "まだ若く、体が軽くて足が速い。小さな獲物を追いかけてしとめる。" },
+    { ...adult, summary: "大人。重くて走れないが、力が強い。しのび足で近づくか、死体をにおいで探す。" },
+  ];
+});
+const ui = createUi(choices, {
+  begin() {
+    audio.start();
+    audio.ui();
+    mode = "choose";
+    ui.showChooser();
+  },
+  choose: (key) => void start(choices.find((c) => c.key === key)!.species, key === YOUNG_TREX.key),
+  resume: () => setPaused(false),
+  reselect() {
+    setPaused(false);
+    input.enabled = false;
+    mode = "choose";
+    ui.showChooser();
+  },
+  zukan() {
+    setPaused(false);
+    zukan.open(player?.creature.species);
+  },
+  credits: () => document.querySelector<HTMLDialogElement>("#credits")?.showModal(),
+  setTime: (h) => gameClock.jumpTo(h),
+  setQualityAuto: (auto) => quality.setAuto(auto),
+  setVolume(v) {
+    audio.volume = v;
+    try {
+      localStorage.setItem("dinova.volume", String(v));
+    } catch {
+      // 覚えられなくても遊べる
+    }
+  },
+  interact: () => player?.interact(),
+  rest: () => player?.rest(),
+  call: () => player?.call(),
+  toggleRun: () => input.toggleRun(),
+}, { qualityAuto: quality.auto, volume: audio.volume });
+
+const raycaster = new THREE.Raycaster();
+const input = createInput(ui.layer, {
+  interact: () => player?.interact(),
+  rest: () => player?.rest(),
+  call: () => player?.call(),
+  nest: layEggs,
+  pause() {
+    if (document.body.classList.contains("zukan-open")) zukan.close();
+    else if (ui.helpOpen) ui.setHelp(false);
+    else if (mode === "play") setPaused(!ui.paused);
+  },
+  help: () => ui.setHelp(!ui.helpOpen),
+  photo: () => ui.togglePhoto(),
+  look: (dx, dy) => follow.look(dx, dy),
+  zoom: (f) => follow.zoomBy(f),
+  // 恐竜をクリック: その種の図鑑をひらく
+  click(x, y) {
+    raycaster.setFromCamera(new THREE.Vector2((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1), camera);
+    const list = herds.creatures();
+    const hit = raycaster.intersectObjects(list.map((c) => c.object), true)[0];
+    const c = hit && list.find((d) => d.object.getObjectById(hit.object.id));
+    if (c) zukan.open(c.species);
+  },
+});
+
+function setPaused(on: boolean) {
+  ui.setPause(on);
+  audio.suspend(on);
+}
+
+// 始める所: 森のふちの池（真ん中から東へ 92m）のそば。森と、東に広がる開けたシダの原の両方が見える
+// （真ん中は、うっそうとした森で見通しがきかない。land.ts の森の濃さを数えて選んだ）
+const START = { x: 106, z: -8, lookX: 92, lookZ: -24 };
+
+// 恐竜を選んだ: その恐竜を置いて、遊び始める
+let starting = false;
+async function start(id: SpeciesId, young = false, at?: THREE.Vector2) {
+  if (starting) return;
+  starting = true;
+  audio.start();
+  // 草食は、子ども（大人の 4割の体長）から始めて、食べて育つ。若いティラノは 6m から 9m まで育つ。
+  // 大人のティラノだけは、育たない（重くて走れない大人を、そのまま遊ぶ用）。
+  // 小さいうちは走るのが少し遅い、という形にした目安（研究の値ではない）
+  // 親から受け継いだ個体差（第1世代は、ふつうの体）
+  const adult = { length: SPECIES[id].length * trait.size, run: RUN_SPEED[id] * trait.speed, walkX: 1.6 };
+  const child: Variant | null = young
+    ? { ...YOUNG_TREX, length: YOUNG_TREX.length * trait.size, runTop: YOUNG_TREX.runTop * trait.speed }
+    : id === "trex"
+      ? null
+      : { key: id, name: SPECIES[id].name, length: adult.length * 0.4, runTop: adult.run * 0.7, runClip: "Run", runClipSpeed: RUN_CLIP_SPEED[id] ?? 0, walkX: 2.4 };
+  const c = await Creature.create(id, child);
+  if (player) scene.remove(player.creature.object);
+  player = new Player(c, {
+    flora,
+    others: () => everyone,
+    notify: (t) => ui.notice(t),
+    onAte: () => audio.eat(),
+    onDrank: () => audio.drink(),
+    prey: preyAction,
+    social: socialAction,
+    onCall() {
+      audio.call(c.species, 0);
+      const heard = herds.playerCalled(c);
+      ui.notice(heard ? "仲間が鳴き返した。しばらく、まわりに集まってくる" : "鳴いた。近くに、同じ種の仲間はいない");
+    },
+  });
+  c.onStep = onStep;
+  if (child) player.startGrowing(young ? { length: 9 * trait.size, run: 7.5 * trait.speed, walkX: 2.0 } : adult);
+  if (mate) mate.partner = null;
+  mate = null;
+  if (nest && !at) {
+    scene.remove(nest);
+    nest = null;
+  }
+  player.onGrew = (stage) =>
+    ui.toast(stage === "adult" ? "大人になった" : "若者になった", stage === "adult" ? `体長 ${c.length.toFixed(1)}m。もう、これ以上は大きくならない` : `体長 ${c.length.toFixed(1)}m。食べるほど、大きく育つ`);
+  // 始める所: 真ん中の池の北の、乾いた陸。ほかの恐竜と重ならない所を、外へ広げながら探す
+  // 子として続けるときは、巣のそばから
+  const from = at ? { x: at.x, z: at.y } : START;
+  let sx = from.x;
+  let sz = from.z;
+  for (let r = 0; r < 60; r += 3) {
+    const a = r * 0.9;
+    sx = from.x + Math.cos(a) * r;
+    sz = from.z + Math.sin(a) * r;
+    const clear = herds.creatures().every((o) => o.pos.distanceTo(new THREE.Vector2(sx, sz)) > (o.length + c.length) * 0.6);
+    if (waterDepthAt(sx, sz) <= 0 && clear && flora.obstaclesNear(sx, sz, c.length * 0.4).length === 0) break;
+  }
+  // 池の方を向く
+  player.spawn(sx, sz, Math.atan2(START.lookX - sx, START.lookZ - sz));
+  scene.add(c.object);
+  refreshEveryone();
+  follow.snapBehind(c);
+  // 出会った生き物の記録は、世代をこえて残る（生まれ変われる先が増えていく）
+  seen.add(id);
+  safe.copy(c.pos);
+  hunter = null;
+  mode = "play";
+  ui.showHud(id, generation > 1 ? `${c.name}・第${generation}世代` : c.name);
+  input.enabled = true;
+  fade = 0;
+  ui.toast(`${c.name}になった`, child ? "まだ小さい。食べると、大きく育つ" : "大人。重くて走れないが、力が強い");
+  starting = false;
 }
 
 addEventListener("resize", () => {
@@ -705,59 +473,185 @@ addEventListener("resize", () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
-// 地面ができるまでかぶせている画面（index.html の #loading）を、地面がそろった最初の1回だけ消す
+// 地面ができるまでかぶせている画面（index.html の #loading）を、地面と恐竜がそろったら消して、タイトルを出す
 let loadingEl = document.getElementById("loading");
-function hideLoading() {
+let herdsReady = false;
+void herds.populate().then(() => {
+  for (const c of herds.creatures()) c.onStep = onStep;
+  refreshEveryone();
+  herdsReady = true;
+});
+function finishLoading() {
   if (!loadingEl) return;
-  const el = loadingEl;
+  const e = loadingEl;
   loadingEl = null;
-  el.classList.add("done");
-  // 消えていく動き（0.6秒）が終わったら取り除く
-  el.addEventListener("transitionend", () => el.remove(), { once: true });
+  e.classList.add("done");
+  e.addEventListener("transitionend", () => e.remove(), { once: true });
+  mode = "title";
+  ui.showTitle();
+}
+
+// --- タイトルの間のカメラ: 池のまわりを、低い所からゆっくり回る
+let orbit = 0.6;
+function titleCamera(dt: number) {
+  orbit += dt * 0.022;
+  const cx = 118;
+  const cz = 4;
+  const r = 46;
+  const x = cx + Math.cos(orbit) * r;
+  const z = cz + Math.sin(orbit) * r;
+  const y = Math.max(heightAt(x, z), WATER_Y) + 9;
+  camera.position.set(x, y, z);
+  camera.lookAt(cx, heightAt(cx, cz) + 4, cz);
+  if (camera.fov !== 46) {
+    camera.fov = 46;
+    camera.updateProjectionMatrix();
+  }
 }
 
 // --- 毎フレームの処理
-const clock = new THREE.Clock();
-let statusTimer = 0;
-renderer.setAnimationLoop(() => {
-  // タブを切り替えて戻ったときに、恐竜が一気にワープしないよう、1フレームの時間に上限を付ける
-  const dt = Math.min(clock.getDelta(), 0.1);
-  // 歩いている間・恐竜になっている間は、見下ろしのカメラを動かさない（同じカメラを walk.ts・life/play.ts が動かす）
-  if (life.active) {
-    // カメラは、ゲームの時計を進めたあとで life.update が動かす
-  } else if (walk.active) walk.update(dt);
-  else {
-    keyboardMove(dt);
-    controls.update();
-    keepTargetInMap();
+const timer = new THREE.Timer();
+const sunView = new THREE.Vector3();
+const focus2 = new THREE.Vector2();
+const size = new THREE.Vector2();
+const tint = new THREE.Color();
+let fade = 0; // 画面の明るさ（0 暗い 〜 1。始めるときに、暗い所から明るくなる）
+let slowTimer = 0;
+let windTime = 0;
+
+function tick(dt: number) {
+  const reading = document.body.classList.contains("zukan-open");
+  const paused = mode === "play" && ui.paused;
+  if (mode === "play") input.enabled = !paused && !reading;
+  const sim = paused ? 0 : dt;
+  // 眠っている間は、時間が早く進む
+  const gameHours = gameClock.update(sim * (player?.sleeping ? 14 : 1));
+  sky.update(sim);
+
+  if (mode === "play" && player) {
+    const move = input.poll(dt);
+    player.update(sim, gameHours, { ...move, yaw: follow.yaw, pitch: follow.pitch });
+    focus2.copy(player.creature.pos);
+  } else {
+    input.poll(dt);
+    focus2.set(camera.position.x, camera.position.z);
   }
-  // ゲームの時計を進める。恐竜の歩き・動きは本物の秒（dt）、のどの渇きはゲームの時間（gameHours）で進める
-  const gameHours = gameClock.update(dt);
-  if (life.active) life.update(dt, gameHours);
-  for (const d of dinos) d.update(dt, fences, gameHours);
-  // 頭の上の元気の顔。歩くモード・恐竜になっている間は出さない（景色に集中できるように）
-  genkiView!.syncFaces(dinos, !walk.active && !life.active);
-  const sky = { flora, version: fences.version };
-  for (const f of flyers) f.update(dt, sky);
+  herds.update(sim, gameHours, focus2);
+  if (mode === "play" && player) follow.update(dt, player.creature, player.running);
+  else titleCamera(dt);
+  camera.updateMatrixWorld();
+
   terrain.update(camera);
   flora.update(camera);
-  water.update(clock.elapsedTime, camera);
-  // 読み込んだ直後、地形の塊がまだ届いていない間は、水面を隠す（地面が無い所に水面だけが広がって見えたため）
-  water.mesh.visible = terrain.ready;
-  if (terrain.ready) hideLoading();
-  daytime.update();
-  look.update(dt);
-  // 太陽とカメラを動かしたあとで、影の範囲を合わせる
-  fitShadowToView(sun, camera, HALF, SHADOW_MIN_Y, SHADOW_MAX_Y, shadowDistance());
-  sandbox!.update(dt);
-  statusTimer -= dt;
-  if (statusTimer <= 0) {
-    refreshStatus();
-    statusTimer = 0.5;
+  sky.follow(camera);
+  fitShadow();
+
+  // --- 見た目に渡す値
+  const st = sky.state;
+  windTime += sim;
+  // 風の強さは、ゆっくり変わる
+  const wind = 0.75 + 0.35 * Math.sin(windTime * 0.07) + 0.2 * Math.sin(windTime * 0.19 + 1.3);
+  floraUniforms.wind.value.set(windTime, wind, 0.8, 0.6);
+  if (player && mode === "play") {
+    const p = player.creature;
+    floraUniforms.push.value.set(p.pos.x, 0, p.pos.y, p.length * 0.24 + 0.7);
+    // カメラと自分の恐竜の間に入った葉は、透かす（恐竜が枝に隠れないように）
+    floraUniforms.focus.value.set(p.pos.x, p.object.position.y + p.height * 0.7, p.pos.y);
+    floraUniforms.clear.value.set(4.5, p.length * 0.16 + 1.6);
+  } else {
+    floraUniforms.push.value.w = 0;
+    floraUniforms.clear.value.set(6, 0);
   }
-  renderer.render(scene, camera);
+  sunView.copy(st.lightDir).transformDirection(camera.matrixWorldInverse);
+  floraUniforms.sunView.value.copy(sunView);
+  floraUniforms.sunColor.value.copy(st.lightColor).multiplyScalar(0.2);
+  water.uniforms.uTime.value = windTime;
+  water.uniforms.uLightDir.value.copy(st.lightDir);
+  water.uniforms.uSunColor.value.copy(st.lightColor);
+  tint.copy(sky.hemi.color).multiplyScalar(sky.hemi.intensity * 0.45);
+  water.uniforms.uLight.value.copy(st.lightColor).multiplyScalar(0.3 * Math.max(0, st.lightDir.y)).add(tint);
+  fade = Math.min(1, fade + dt * (mode === "loading" ? 0 : 0.8));
+  post.uniforms.uFade.value = fade;
+  post.uniforms.uExposure.value = st.exposure;
+  post.uniforms.uFogDensity.value = st.fogDensity;
+
+  renderer.getDrawingBufferSize(size);
+  const ground = heightAt(camera.position.x, camera.position.z);
+  fx.update(sim, camera, st.lightColor, 1 - st.night, sunView, ground, size.y);
+
+  // --- ゆっくりでよいもの（0.2秒ごと）: 音の大きさ・画面の数字・「見つけた」の知らせ
+  slowTimer -= dt;
+  if (slowTimer <= 0) {
+    slowTimer = 0.2;
+    const cx = camera.position.x;
+    const cz = camera.position.z;
+    audio.ambient({ wind: Math.min(1, wind), forest: forestAt(cx, cz), water: wetnessAt(cx, cz), night: st.night });
+    if (mode === "play" && player) {
+      ui.vitals(player.food, player.water, player.stamina, player.tired);
+      ui.growth(player.growth, player.creature.length);
+      ui.clock(gameClock.hours);
+      ui.prompt(input.enabled ? (player.prompt()?.label ?? null) : null);
+      const me = player.creature;
+      // ねらわれている間の知らせ。ねらわれていなければ、10秒ごとに「安全だった所」を覚える
+      hunterLeft -= 0.2;
+      if (hunter && (hunterLeft <= 0 || hunter.pos.distanceTo(me.pos) > 90)) hunter = null;
+      safeTimer -= 0.2;
+      if (!hunter && safeTimer <= 0) {
+        safeTimer = 10;
+        if (herds.creatures().every((c) => c.diet !== "carnivore" || c.pos.distanceTo(me.pos) > 70)) safe.copy(me.pos);
+      }
+      if (mate && !hunter) ui.sense("相手ができた。巣にしたい所で B（水辺は洪水、森の奥は卵をねらう生き物に気をつける）");
+      else if (hunter) ui.sense(`${SPECIES[hunter.species].name}が追ってくる（${Math.round(hunter.pos.distanceTo(me.pos))}m）`, true);
+      else if (me.diet === "carnivore") {
+        // 肉食: いちばん近い死体を、においで知る（ティラノは、においを感じる脳の部分が大きかった。docs/life.md の遊びの原則）
+        let best = Infinity;
+        let dir = "";
+        for (const n of herds.npcs) {
+          if (!n.dead || n.meals <= 0) continue;
+          const d = n.creature.pos.distanceTo(me.pos);
+          if (d >= best || d > 400) continue;
+          best = d;
+          // カメラから見た向き（前・右前・右…）
+          let a = Math.atan2(n.creature.pos.x - me.pos.x, n.creature.pos.y - me.pos.y) - follow.yaw;
+          a = Math.atan2(Math.sin(a), Math.cos(a));
+          // a が + のとき、カメラから見て左（three.js は、+Z を向くと +X が左）
+          dir = ["うしろ", "右うしろ", "右", "右前", "前", "左前", "左", "左うしろ", "うしろ"][Math.round((a + Math.PI) / (Math.PI / 4))];
+        }
+        ui.sense(best < Infinity ? `肉のにおいがする: ${dir}へ ${Math.round(best)}m` : null);
+      } else ui.sense(null);
+      for (const c of herds.creatures()) {
+        if (seen.has(c.species) || c.pos.distanceTo(me.pos) > 45) continue;
+        seen.add(c.species);
+        ui.toast(`${SPECIES[c.species].name}がいる`, "クリックすると、図鑑をひらく");
+      }
+    }
+  }
+  ui.update(dt);
+
+  renderer.info.reset();
+  post.render(scene, camera);
   quality.update();
+  if (mode === "loading" && terrain.ready && herdsReady) finishLoading();
+}
+
+renderer.setAnimationLoop(() => {
+  timer.update();
+  // タブを切り替えて戻ったときに、恐竜が一気にワープしないよう、1フレームの時間に上限を付ける
+  tick(Math.min(timer.getDelta(), 0.1));
 });
 
 // 開発中に、ブラウザの操作ツールから状態を読めるようにする
-Object.assign(window, { __dinova: { fences, dinos, flyers, camera, controls, renderer, scene, flora, isWaterCell, daytime, sandbox, clock: gameClock, walk, life, quality, look, genki, genkiView, terrain, water } });
+Object.assign(window, {
+  __dinova: {
+    renderer, scene, camera, clock: gameClock, sky, post, water, terrain, flora, herds, fx, audio, ui, input, follow, quality, zukan,
+    get player() {
+      return player;
+    },
+    get mode() {
+      return mode;
+    },
+    start,
+    tick,
+    land: { heightAt, forestAt, waterDepthAt },
+  },
+});

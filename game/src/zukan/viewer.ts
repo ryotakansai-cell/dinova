@@ -88,7 +88,8 @@ export class ModelViewer {
     const cam = new THREE.PerspectiveCamera(30, width / height, 0.01, 50);
     // 体長（Z）が横いっぱいに入る距離。少し前から見て、顔が分かるようにする。
     // 翼を広げた翼竜は体長より翼幅（X）の方が大きく、体長で決めると翼の先が切れたので、大きい方に合わせる
-    const dist = (Math.max(size.z, size.x) * 0.5) / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / cam.aspect;
+    // 1.2倍: 少し前から見るので、カメラに近い頭の方が大きく写り、ぴったりの距離だと頭の先が切れた（2026-11-15 オーナーが恐竜えらびの画面で気づいた）
+    const dist = ((Math.max(size.z, size.x) * 0.5) / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) / cam.aspect) * 1.2;
     cam.position.copy(center).add(new THREE.Vector3(1, 0.25, 0.35).normalize().multiplyScalar(dist));
     cam.lookAt(center);
     // 解説で使っている大きさを覚えておき、描いたあとに戻す

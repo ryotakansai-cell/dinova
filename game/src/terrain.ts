@@ -59,7 +59,10 @@ type Tile = { key: string; x0: number; z0: number; size: number; segs: number; m
 
 export type Terrain = ReturnType<typeof createTerrain>;
 
-export function createTerrain() {
+// waterMaterial: 渡すと、水のある塊に、同じ形（頂点）を使った水面のメッシュを足す（game/water.ts。2026-11-15）。
+// 水の材質は、頂点の高さを水面にそろえ、もとの高さとの差（＝水の深さ）で色と透け方を決める。
+// 1枚の大きな板（water.ts）では、どこが浅いかが分からず、岸がくっきり切れて「地面に置いた板」に見えたため
+export function createTerrain(opts: { waterMaterial?: THREE.Material; waterY?: number } = {}) {
   const group = new THREE.Group();
   // 地面の写真の素材を貼るかは、フィールドで決まる（ground-material.ts）
   const material = createGroundMaterial();
@@ -114,6 +117,19 @@ export function createTerrain() {
     mesh.receiveShadow = true;
     mesh.visible = false;
     mesh.matrixAutoUpdate = false; // 動かさないので、毎フレーム行列を計算し直さない
+    if (opts.waterMaterial) {
+      // 水面より低い頂点が1つでもある塊だけ（すその頂点は下へずらしてあるので数えない）
+      const n = (t.segs + 1) ** 2;
+      const wy = opts.waterY ?? 0;
+      let wet = false;
+      for (let k = 0; k < n && !wet; k++) wet = r.positions[k * 3 + 1] < wy;
+      if (wet) {
+        const water = new THREE.Mesh(geo, opts.waterMaterial);
+        water.matrixAutoUpdate = false;
+        water.renderOrder = 1; // 地面や植物のあとに描く（透ける物は不透明な物のあと）
+        mesh.add(water); // 親（地面）を隠すと一緒に隠れる
+      }
+    }
     group.add(mesh);
     t.mesh = mesh;
     t.pending = false;

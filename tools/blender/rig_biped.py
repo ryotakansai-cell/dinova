@@ -57,3 +57,5 @@ biped_motions.configure({
     for side in ("L", "R")
 })
 rig_common.run(src, dst, preview_dir, mesh_obj, verts, bones, species.MOTIONS)
+# 走る動きの速さ（体長 1 の単位。ゲームの game/src/game/gaits.ts に書く）と、足が届かなかった長さ（0 なら足先は決めた所に届いている）
+print(f"[rig] run speed {biped_motions.run_speed():.4f} body lengths/s, short {biped_motions.run_short():.4f}")

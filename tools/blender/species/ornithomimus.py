@@ -30,6 +30,21 @@ biped_motions.SLEEP_ANKLE_Z = 0.04
 # 頭がとても高い（口先 z 0.48）ので、首を大きく前へ倒して口先を地面まで下げる。
 # 最初の 胸15°・首50°・頭20° では口先が地面から 0.14 で、水に届かなかった
 biped_motions.DRINK = {"chest": deg(22), "neck": deg(60), "head": deg(25)}
+# 走る（2026-11-15）。ダチョウに似た体つきで、足の甲（中足）が長い、速く走る動物の形。両足が浮く時のある走り方にする（RUN_DUTY 0.25）。
+# 1周期で 2×0.15÷0.25 = 1.2（体長 4m で 4.8m）進む。ダチョウの全速力の歩幅（約 5m）に近い。
+# ゲームの走る速さ 15m/秒（目安。研究で決まった値ではない）では 1周期が約 0.32秒になり、30コマ/秒で焼くと 10コマ足らずで足の動きが粗くなる。
+# そこで 32コマ（ゆっくりの 4.5m/秒ぶん）で焼いておき、ゲームが進む速さに合わせて速く再生する（run_speed()）
+biped_motions.RUN_FRAMES = 32
+biped_motions.RUN_DUTY = 0.25
+biped_motions.RUN_STRIDE_HALF = 0.15
+biped_motions.RUN_LIFT = 0.09
+biped_motions.RUN_CROUCH = 0.03
+biped_motions.RUN_BOB = 0.012
+biped_motions.RUN_LAND = deg(-12)
+biped_motions.RUN_PUSH = deg(32)
+biped_motions.RUN_FLEX = deg(40)
+biped_motions.RUN_LEAN = deg(6)
+biped_motions.RUN_TAIL = 2.5
 MOTIONS = biped_motions.motions()
 
 # 体の中心線（Blender 座標。y は前が -、z は高さ）

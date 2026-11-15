@@ -7,6 +7,7 @@
 
 import numpy as np
 
+import quadruped_motions
 from quadruped_motions import MOTIONS  # noqa: F401  rig_quadruped.py が使う
 
 # 体の中心線（Blender 座標。y は前が -、z は高さ）。輪切りの測定（2026-10-18）から:
@@ -43,6 +44,7 @@ def bones(verts):
     for i in range(len(TAIL) - 1):
         out.append((f"tail{i + 1}", TAIL[i], TAIL[i + 1], prev, i > 0, True))
         prev = f"tail{i + 1}"
+    legs = {}
     for (part, side), f in feet.items():
         fx, fy = float(f[0]), float(f[1])
         if part == "front":
@@ -56,4 +58,8 @@ def bones(verts):
         names = [f"{part}_upper.{side}", f"{part}_lower.{side}", f"{part}_toe.{side}"]
         for j, name in enumerate(names):
             out.append((name, joints[j], joints[j + 1], parent if j == 0 else names[j - 1], j > 0, True))
+        legs[(part, side)] = [(p[1], p[2]) for p in joints]
+    # 走る動き（quadruped_motions.run）に、足の関節の位置を渡す（足先の位置から関節の角度を計算するため）
+    quadruped_motions.configure(legs)
+    print(f"[rig] run speed {quadruped_motions.run_speed():.4f} body lengths/s")
     return out

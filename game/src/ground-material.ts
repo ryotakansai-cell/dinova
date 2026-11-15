@@ -79,6 +79,12 @@ export function createGroundMaterial(): THREE.MeshStandardMaterial {
         }`,
       )
       .replace(
+        "#include <roughnessmap_fragment>",
+        // 水辺の泥（4つ目の素材）は、ぬれているので少し光を返す（2026-11-15）
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, 0.42, groundWeights().w * 0.85);`,
+      )
+      .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>
         {
