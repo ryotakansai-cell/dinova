@@ -108,24 +108,30 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
   infoCard.hidden = true;
   let infoId: SpeciesId | null = null;
   const vital = (cls: string, label: string) => `<div class="g-vital ${cls}"><span>${label}</span><i><b></b></i></div>`;
-  const vitals = el("div", "g-vitals g-glass", vital("food", "おなか") + vital("water", "のど") + vital("stamina", "走る力") + vital("growth", "育ち") + vital("life", "いのち"));
+  const vitals = el("div", "g-vitals g-glass", vital("hp", "体力") + vital("food", "おなか") + vital("water", "のど") + vital("stamina", "走る力") + vital("growth", "育ち") + vital("life", "いのち"));
   const center = el("div", "g-center", `<div class="g-notice g-glass" role="status" aria-live="polite"></div><div class="g-prompt g-glass"></div>`);
   const keys = el("div", "g-keys g-glass", `
     <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 歩く　<kbd>Shift</kbd> 走る</div>
-    <div><kbd>E</kbd> 食べる・飲む　<kbd>Q</kbd> 鳴く　<kbd>R</kbd> 休む　<kbd>B</kbd> 巣</div>
+    <div><kbd>Space</kbd>／クリック 戦う　<kbd>E</kbd> 食べる・飲む</div>
+    <div><kbd>Q</kbd> 鳴く　<kbd>R</kbd> 休む　<kbd>B</kbd> 巣</div>
     <div><kbd>C</kbd> しのび足　ドラッグ 見回す　<kbd>H</kbd> 説明</div>`);
   const toast = el("div", "g-toast g-glass", `<b></b><small></small>`);
   // 上の真ん中の小さな知らせ（におい・ねらわれている）
   const sense = el("div", "g-sense g-glass");
+  // 戦っている相手の名前と体力（上の真ん中、知らせの下）
+  const foe = el("div", "g-foe g-glass", `<b></b><i><span></span></i>`);
+  // 当てられたときに、画面のふちを赤く光らせる
+  const hurtFx = el("div", "g-hurt");
   const touch = el("div", "g-touch", `
     <button type="button" class="g-btn" data-act="call">鳴く</button>
     <button type="button" class="g-btn" data-act="run" aria-pressed="false">走る</button>
     <button type="button" class="g-btn" data-act="rest">休む</button>
     <button type="button" class="g-btn primary" data-act="interact">食べる<br>飲む</button>`);
-  hud.append(who, top, vitals, center, keys, toast, touch, sense, infoCard);
+  hud.append(hurtFx, who, top, vitals, center, keys, toast, touch, sense, foe, infoCard);
   const notice = center.querySelector<HTMLElement>(".g-notice")!;
   const prompt = center.querySelector<HTMLElement>(".g-prompt")!;
   const bars = {
+    hp: vitals.querySelector<HTMLElement>(".hp")!,
     food: vitals.querySelector<HTMLElement>(".food")!,
     water: vitals.querySelector<HTMLElement>(".water")!,
     stamina: vitals.querySelector<HTMLElement>(".stamina")!,
@@ -174,17 +180,18 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
         <tr><td><kbd>Shift</kbd></td><td>走る（走る力を使う。大きな体ほど長く走れない）</td></tr>
         <tr><td>ドラッグ / ホイール</td><td>見回す / 近づく・離れる</td></tr>
         <tr><td><kbd>C</kbd></td><td>しのび足（ゆっくり歩く。獲物に気づかれにくい）</td></tr>
-        <tr><td><kbd>E</kbd></td><td>食べる・水を飲む・かみつく（できるとき、画面の下に出る）</td></tr>
+        <tr><td><kbd>Space</kbd> / クリック</td><td>戦う（種ごとの技。ティラノはかみつく・トリケラトプスは角・アンキロサウルスはしっぽのこん棒）</td></tr>
+        <tr><td><kbd>E</kbd></td><td>食べる・水を飲む（できるとき、画面の下に出る）</td></tr>
         <tr><td><kbd>Q</kbd></td><td>鳴く（同じ種の仲間が、鳴き返して集まってくる）</td></tr>
         <tr><td><kbd>B</kbd></td><td>巣を作って卵を産む（大人になって、同じ種の相手に求愛したあと）</td></tr>
         <tr><td><kbd>R</kbd></td><td>横になって眠る・起きる（眠ると時間が早く進む）</td></tr>
-        <tr><td>恐竜をクリック</td><td>その恐竜の図鑑をひらく</td></tr>
+        <tr><td>恐竜を右クリック</td><td>その恐竜の短いカード（図鑑へ）</td></tr>
         <tr><td><kbd>F</kbd></td><td>全画面（ブラウザの枠を隠す。Esc でもどる）</td></tr>
         <tr><td><kbd>P</kbd> / <kbd>Esc</kbd></td><td>写真用に表示を隠す / メニュー</td></tr>
       </table>
-      <p>ゲームパッドも使えます（左スティックで歩く・右スティックで見回す・A で食べる・B か右の引き金で走る・Y で鳴く・X で休む）。</p>
-      <p>草食の恐竜は、種ごとに食べる植物がちがいます。ティラノにねらわれたら、走って逃げます。</p>
-      <p>肉食の恐竜は、しのび足で獲物に近づいてかみつくか、においをたどって死体を見つけて食べます。</p>
+      <p>ゲームパッドも使えます（左スティックで歩く・右スティックで見回す・A で食べる・X で戦う・B か右の引き金で走る・Y で鳴く・LB で休む）。</p>
+      <p>草食の恐竜は、ティラノに追いつかれると戦いになります。トリケラトプスは走りながら角を当てると突進になり、アンキロサウルスはしっぽのこん棒を うしろへ振ります。体力が減ったティラノは逃げ出します。</p>
+      <p>肉食の恐竜は、気づかれる前にかみつくと 1.6倍のダメージ。大きな獲物は何回もかむ必要があり、角やよろいのある獲物はやり返してきます。</p>
       <button type="button" class="g-btn primary" data-act="closehelp">とじる</button>
     </div>`;
 
@@ -347,6 +354,25 @@ export function createUi(choices: Choice[], events: UiEvents, initial: { quality
       const label = `${g >= 1 ? "大人" : g >= 0.5 ? "若者" : "子ども"} ${length.toFixed(1)}m`;
       const span = bars.growth.querySelector("span")!;
       if (span.textContent !== label) span.textContent = label;
+    },
+    // 戦っている相手。null で隠す
+    foe(name: string | null, hp = 0) {
+      foe.classList.toggle("show", !!name);
+      if (!name) return;
+      const b = foe.querySelector("b")!;
+      if (b.textContent !== name) b.textContent = name;
+      foe.querySelector<HTMLElement>("span")!.style.width = `${Math.max(0, Math.min(1, hp)) * 100}%`;
+    },
+    // 当てられた: 画面のふちを赤く光らせる（強さ 0〜1）
+    hurt(strength: number) {
+      hurtFx.style.transition = "none";
+      hurtFx.style.opacity = String(Math.min(1, 0.35 + strength));
+      void hurtFx.offsetWidth;
+      hurtFx.style.transition = "opacity 0.7s ease-out";
+      hurtFx.style.opacity = "0";
+    },
+    hp(v: number) {
+      setBar(bars.hp, v, v < 0.3);
     },
     vitals(food: number, water: number, stamina: number, tired: boolean) {
       setBar(bars.food, food, food < 0.2);

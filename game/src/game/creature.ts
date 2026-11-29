@@ -16,13 +16,17 @@ import { heightAt } from "../world/land";
 // 走る動き（Run）で、体が1秒に進む距離（体長 1 の単位）。tools/blender の rig_*.py が「run speed」として出す値。
 // ここに無い種は、まだ Run を付けていない（歩く動きを速く再生する）
 export const RUN_CLIP_SPEED: Partial<Record<SpeciesId, number>> = {
-  triceratops: 0.6944, edmontosaurus: 0.9474, trex: 0.4365, ankylosaurus: 0.4773, ornithomimus: 1.125,
+  triceratops: 0.6944, edmontosaurus: 0.9474, trex: 0.4365, ankylosaurus: 0.4773, ornithomimus: 1.125, dakotaraptor: 1.0,
 };
 // 走る速さ（m/秒。大人）。研究の見積もりがあるものはその値、無いものは目安（出どころは docs/life.md の「走る」）
 export const RUN_SPEED: Record<SpeciesId, number> = {
   trex: 5.4, allosaurus: 9.4, edmontosaurus: 14,
   triceratops: 7, einiosaurus: 7, maiasaura: 10, stegosaurus: 4, ankylosaurus: 4, plateosaurus: 5,
   ornithomimus: 15, effigia: 10, coelophysis: 10, hesperosuchus: 6,
+  // ダコタラプトルは研究の見積もりが無い。群れで追いかけてくる こわさが出るよう、エドモントサウルス（14m/秒）より少し遅い 13m/秒（目安）。
+  // 2026-11-29: 12 → 13。子どもは大人の 9割で走る（main.ts の start。ほかの種は 7割）。
+  // 前は子どものラプトルが 8.4m/秒で、エドモントサウルスの子ども（9.8m/秒）より遅かった（オーナー「走るのこんなに遅かった？」）
+  dakotaraptor: 13,
 };
 // 歩く動きが四本足の種（1周期に足音が4回。二足は2回）
 const QUADRUPED = new Set<SpeciesId>(["triceratops", "edmontosaurus", "maiasaura", "einiosaurus", "stegosaurus", "ankylosaurus", "hesperosuchus"]);
@@ -90,6 +94,11 @@ export class Creature {
   dead = false;
   // 足が地面についた合図（足音・土ぼこり・画面のゆれ）
   onStep: ((c: Creature, running: boolean) => void) | null = null;
+  // 戦う（combat.ts）: 体力（0〜1）・最後に当てられてからの秒・押し返されている速さ（m/秒。少しずつ弱まる）
+  hp = 1;
+  sinceHit = 99;
+  readonly knock = new THREE.Vector2();
+  private whipT = 0; // しっぽを振る動きの残りの秒
 
   private mixer: THREE.AnimationMixer;
   private clips: THREE.AnimationClip[];
@@ -223,6 +232,10 @@ export class Creature {
   strike() {
     this.strikeT = 0.45;
   }
+  // しっぽを大きく振る（0.5秒）。アンキロサウルスのこん棒・エドモントサウルスのしっぽで払う
+  whip() {
+    this.whipT = 0.5;
+  }
   private get strikeAmount(): number {
     return this.strikeT > 0 ? Math.sin(Math.PI * (1 - this.strikeT / 0.45)) : 0;
   }
@@ -292,7 +305,16 @@ export class Creature {
       bone.quaternion.multiply(qTmp.setFromEuler(eTmp.set(-this.lookP * 0.5, 0, -this.lookY * 0.5)));
     }
     // しっぽ: 曲がるとき、遅れて外へ振れる（付け根より先の方が大きい）
-    const sway = THREE.MathUtils.clamp(this.turn * 0.09, -0.16, 0.16);
+    // しっぽを振るときは、片側へ大きく振ってから戻す
+    this.whipT = Math.max(0, this.whipT - dt);
+    const whip = this.whipT > 0 ? Math.sin(Math.PI * 2 * (1 - this.whipT / 0.5)) * 0.32 : 0;
+    const sway = THREE.MathUtils.clamp(this.turn * 0.09, -0.16, 0.16) + whip;
+    // 押し返されている間は、その向きへ少しずつ動く
+    if (this.knock.lengthSq() > 0.01) {
+      this.pos.addScaledVector(this.knock, dt);
+      this.knock.multiplyScalar(Math.exp(-dt * 6));
+    } else this.knock.set(0, 0);
+    this.sinceHit += dt;
     this.tail.forEach((bone, i) => bone.quaternion.multiply(qTmp.setFromEuler(eTmp.set(0, 0, -sway * (0.5 + 0.25 * i)))));
 
     this.place();

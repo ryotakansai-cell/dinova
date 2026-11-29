@@ -11,9 +11,16 @@ import { SPECIES, type SpeciesId } from "../dinos";
 import type { Flora } from "../flora";
 import { heightAt, waterDepthAt } from "../world/land";
 import { WORLD_LIMIT, moveBy, tooDeep } from "./collide";
+import { REGEN, REGEN_DELAY, WINDUP, inReach, moveOf, type Move } from "./combat";
 import { Creature } from "./creature";
 
-type State = "idle" | "walk" | "drink" | "flee" | "alert" | "sleep" | "dead" | "stalk" | "charge" | "feed";
+// まわりの恐竜が出す技。うしろへの技（しっぽ）は、向きを変えて当てるのが難しいので、まわりの恐竜は前への体当たりにする
+function npcMove(id: SpeciesId): Move {
+  const m = moveOf(id);
+  return m.arc === "front" ? m : { name: "体当たり", power: 0.25, arc: "front", reach: 0.14, push: 1.2 };
+}
+
+type State = "idle" | "walk" | "drink" | "flee" | "alert" | "sleep" | "dead" | "stalk" | "charge" | "feed" | "raid" | "fight";
 // どの恐竜が、どの Npc のものか（獲物をしとめるとき、恐竜から Npc を引く）
 const owner = new Map<Creature, Npc>();
 // 逃げずに相手の方を向く種
@@ -28,13 +35,20 @@ export type HerdWorld = {
   onHunted?: (hunter: Creature) => void; // 肉食の恐竜が、自分の恐竜をねらって走り出した
   onCaught?: (hunter: Creature) => void; // 自分の恐竜が、つかまった
   onAlarm?: (who: Creature, threat: Creature) => void; // まわりの恐竜が、肉食の恐竜に気づいた（仲間に知らせる声）
-  onRepelled?: (hunter: Creature) => void; // 自分の恐竜が、向き合って追い払った
+  // 巣を守る（main.ts）: 自分の恐竜が巣のそばにいるか。巣の卵を1つ食べた（残りがあれば true）
+  guarding?: () => boolean;
+  onRaidEgg?: (raider: Creature) => boolean;
+  // 戦う（combat.ts）: まわりの恐竜が技を出した（当たるかは main.ts が決める）。rival は求愛のライバル（倒しきらない）
+  onNpcAttack?: (who: Creature, target: Creature, move: Move, rival: boolean) => void;
 };
 
 const tmp = new THREE.Vector2();
+const aim = new THREE.Vector2();
+// 群れで狩る種（2026-11-29）。1頭が獲物を見つけると、近くの仲間も一緒に追い、左右から回りこむ。
+// ダコタラプトルが群れで狩ったという証拠は無い（遊びのための想像。図鑑にもそう書く）
+const PACK = new Set<SpeciesId>(["dakotaraptor"]);
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
-export const standsGround = (id: SpeciesId) => STANDS_GROUND.has(id);
 
 export class Herd {
   readonly species: SpeciesId;
@@ -98,6 +112,131 @@ export class Npc {
   // つがいの相手（自分の恐竜）。いる間は、群れではなく相手のそばで暮らす
   partner: Creature | null = null;
   private scan = Math.random();
+  // 自分の恐竜の巣をねらう（2026-11-29）: 巣の場所と、あきらめるまでの秒。
+  // 秒は、追い払われて遠くへ引きつけられている間も減る。だから「巣から引きはなして時間をかせぐ」が守り方になる
+  raid: THREE.Vector2 | null = null;
+  private raidLeft = 0;
+
+  // 巣をねらいに行かせる（main.ts から）。死体を食べている間・相手がいる間は行かない
+  sendToNest(at: THREE.Vector2): boolean {
+    if (this.dead || this.creature.diet !== "carnivore" || this.state === "feed" || this.partner) return false;
+    this.raid = at.clone();
+    this.stuck = 0;
+    this.raidLeft = 55;
+    this.prey = null;
+    this.state = "raid";
+    this.timer = 0;
+    this.creature.stop();
+    return true;
+  }
+  // 群れの狩りで、獲物の右（+）か左（-）から回りこむ量。0 はまっすぐ
+  private flank = 0;
+  // 仲間が見つけた獲物を、一緒に追う（k は何頭目か。左右に振り分ける）
+  joinHunt(prey: Creature, k: number) {
+    if (this.dead || this.state === "fight" || this.state === "feed" || this.state === "flee" || this.partner || this.raid) return;
+    this.prey = prey;
+    this.state = "stalk";
+    this.stuck = 0;
+    this.chase = 0;
+    this.flank = (k % 2 ? 1 : -1) * (0.7 + 0.35 * Math.floor(k / 2));
+    this.creature.stop();
+  }
+
+  // --- 戦う（2026-11-29）
+  private fightTarget: Creature | null = null;
+  private fightLeft = 0;
+  private attackCool = 0;
+  private windup = 0; // 技を出す前の「ため」の残りの秒（頭を上げて鳴く。この間に下がれば、よけられる）
+  private stun = 0;
+  private stunFree = 0; // ひるまない残りの秒
+  rival = false; // 求愛のライバルとして戦っている（体力が減ったら、負けを認めて去る）
+  // まだ気づいていない（ふつうに暮らしている）。不意打ちは 1.6倍のダメージ
+  get unaware(): boolean {
+    return this.state === "idle" || this.state === "walk" || this.state === "drink" || this.state === "sleep" || this.state === "feed";
+  }
+  get fighting(): Creature | null {
+    return this.state === "fight" ? this.fightTarget : null;
+  }
+  // target と戦う（seconds 秒たつか、相手が遠くへ逃げたらやめる）
+  fight(target: Creature, seconds: number, rival = false) {
+    if (this.dead) return;
+    this.fightTarget = target;
+    this.fightLeft = seconds;
+    this.rival = rival;
+    this.state = "fight";
+    this.attackCool = rival ? 1.2 : 0.3;
+    this.creature.stop();
+  }
+  private endFight() {
+    this.fightTarget = null;
+    this.rival = false;
+  }
+  // 自分の恐竜を倒した・ライバルとして勝った: 満足して帰る（巣をねらっていたなら、それもやめる）
+  afterWin() {
+    this.endFight();
+    this.endRaid();
+    this.prey = null;
+    this.vel = 0;
+    if (!this.dead) this.rest();
+  }
+  // 技を当てられた（main.ts から）。from は当てた相手。どうなったかを返す
+  hurt(dmg: number, from: Creature, stun = 0): "beaten" | "killed" | "fled" | "fight" | "flee" {
+    const c = this.creature;
+    if (this.dead) return "killed";
+    // ライバルは、同じ種どうしの力比べなので、長めに続くよう受けるダメージを半分に
+    c.hp -= this.rival ? dmg * 0.5 : dmg;
+    c.sinceHit = 0;
+    // ひるみは、続けて入らない（前のひるみが終わってから 2.5秒は、ひるまない。こん棒を当て続けて、ずっと動けなくなるのを防ぐ）
+    if (stun > 0 && this.stun <= 0 && this.stunFree <= 0) {
+      this.stun = stun;
+      this.stunFree = stun + 2.5;
+    }
+    if (this.rival && c.hp < 0.3) {
+      // ライバル: 負けを認めて去る
+      c.hp = 0.3;
+      this.endFight();
+      this.runFrom(from, 7);
+      return "beaten";
+    }
+    if (c.hp <= 0) {
+      c.hp = 0;
+      this.endFight();
+      this.endRaid();
+      this.kill();
+      return "killed";
+    }
+    if (c.diet === "carnivore" && c.hp < 0.35) {
+      // 肉食: 弱ったら、逃げ出す（巣をねらっていたなら、それもやめる）
+      this.endFight();
+      this.endRaid();
+      this.prey = null;
+      this.hungry = rand(150, 240);
+      this.runFrom(from, 9);
+      return "fled";
+    }
+    if (c.diet === "carnivore" || STANDS_GROUND.has(c.species) || this.rival) {
+      // 肉食・角やよろいのある種は、やり返してくる
+      if (this.state !== "fight") this.fight(from, 12, this.rival);
+      else this.fightLeft = Math.max(this.fightLeft, 8);
+      return "fight";
+    }
+    if (this.state !== "fight") this.runFrom(from, rand(5, 8));
+    return "flee";
+  }
+  private runFrom(from: Creature, seconds: number) {
+    this.threat = from;
+    this.state = "flee";
+    this.timer = seconds;
+    this.fleeTime = 0;
+    this.creature.stop();
+  }
+  giveUpRaid() {
+    this.raidLeft = 0;
+  }
+  private endRaid() {
+    this.raid = null;
+    this.hungry = rand(120, 200);
+  }
 
   constructor(creature: Creature, herd: Herd) {
     this.creature = creature;
@@ -124,6 +263,7 @@ export class Npc {
   private revive() {
     const c = this.creature;
     c.dead = false;
+    c.hp = 1;
     c.stop();
     for (let k = 0; k < 20; k++) {
       const a = Math.random() * Math.PI * 2;
@@ -247,15 +387,35 @@ export class Npc {
       if (this.deadLeft <= 0 || (this.meals <= 0 && this.deadLeft < 200)) this.revive();
       return;
     }
+    // 体力は、しばらく当てられなければ少しずつ戻る
+    if (c.sinceHit > REGEN_DELAY) c.hp = Math.min(1, c.hp + REGEN * dt);
+    this.stunFree -= dt;
+    // ひるんでいる間は、動けない
+    if (this.stun > 0) {
+      this.stun -= dt;
+      this.vel = 0;
+      c.speed *= Math.exp(-dt * 8);
+      c.update(dt);
+      return;
+    }
     if (c.diet === "carnivore") this.hungry -= dt;
     this.thirst = Math.min(1, this.thirst + gameHours / 12);
     const h = world.hours();
     const night = h >= 21 || h < 4.5;
     let moved = 0;
+    // 巣をねらう時間が切れたら、あきらめて帰る
+    if (this.raid && (this.raidLeft -= dt) <= 0) {
+      this.endRaid();
+      if (this.state === "raid") {
+        this.vel = 0;
+        this.rest();
+      }
+    }
 
     // --- こわい相手を見張る（毎フレームではなく、0.3秒ごと）
     this.scan -= dt;
-    if (this.scan <= 0) {
+    // 戦っている間は、見張り・逃げるより戦いを続ける
+    if (this.scan <= 0 && this.state !== "fight") {
       this.scan = 0.3;
       const t = this.nearestThreat(world);
       const fleeAt = t ? 16 + t.c.length * 1.6 + (t.c.speed > t.c.walkTop * 1.3 ? 14 : 0) : 0;
@@ -297,13 +457,30 @@ export class Npc {
           c.stop();
           break;
         }
+        // 巣をねらっている途中なら（追いかけて引きはなされたあとも）、また巣へ向かう
+        if (this.raid) {
+          this.state = "raid";
+          this.timer = 0;
+          c.stop();
+          break;
+        }
         // 肉食: おなかがすいたら、獲物をさがしに行く
         if (c.diet === "carnivore" && !this.partner && this.hungry <= 0) {
           this.prey = this.findPrey(world);
           if (this.prey) {
             this.state = "stalk";
+            this.stuck = 0;
             this.chase = 0;
+            this.flank = 0;
             c.stop();
+            // 群れで狩る種: 90m 以内の仲間も一緒に追う
+            if (PACK.has(c.species)) {
+              let k = 0;
+              for (const m of this.herd.members) {
+                if (m === this || m.creature.pos.distanceTo(c.pos) > 90) continue;
+                m.joinHunt(this.prey, k++);
+              }
+            }
             break;
           }
           this.hungry = rand(20, 40);
@@ -399,28 +576,19 @@ export class Npc {
             this.timer = (c.play("Drink") || 4) + 6;
             this.hungry = rand(90, 160);
           } else {
-            // 自分の恐竜をつかまえた
-            world.onCaught?.(c);
+            // 自分の恐竜に追いついた: かみつき合いになる（2026-11-29。前は、追いついたらすぐ「つかまった」で終わっていた）。
+            // 体力が 0 になったら、main.ts が「つかまった」にする
             this.prey = null;
-            this.hungry = rand(120, 200);
-            this.rest();
+            this.fight(p, 14);
+            this.attackCool = 0;
           }
           break;
         }
-        // 角やよろいのある大人（体長 5m から）が、こちらを向いて待ちかまえていたら、あきらめる（自分の恐竜だけ。想像）
-        if (!pn && STANDS_GROUND.has(p.species) && p.length >= 5 && dist < 13) {
-          const face = Math.sin(p.heading) * (c.pos.x - p.pos.x) + Math.cos(p.heading) * (c.pos.y - p.pos.y);
-          if (face > 0.5 * dist) {
-            world.onRepelled?.(c);
-            this.prey = null;
-            this.hungry = rand(90, 150);
-            this.vel = 0;
-            this.rest();
-            break;
-          }
-        }
+        // 2026-11-29: 前は、角やよろいのある大人がこちらを向いて待っていたら、ティラノがあきらめていた（自分の恐竜だけ）。
+        // 戦う（combat.ts）を入れたので、やめた。角で突く・こん棒を当てて、追い払う
         // 死体へは歩いて行く。生きた獲物には、気づかれるまで歩いて近づき、近くから走り出す
-        const dash = !pn?.dead && (dist < 22 || this.state === "charge");
+        const pack = PACK.has(c.species);
+        const dash = !pn?.dead && (dist < (pack ? 38 : 22) || this.state === "charge");
         if (dash && this.state === "stalk") {
           this.state = "charge";
           this.chase = 0;
@@ -428,14 +596,119 @@ export class Npc {
         }
         if (this.state === "charge") this.chase += dt;
         // 追いかけるのは 9秒まで（大きな体は長く走れない）。逃げ切られたら、あきらめる
-        if (this.chase > 9 || dist > 150) {
+        // 群れで狩る種は、体が軽く長く走れるので 14秒まで（目安）
+        if (this.chase > (pack ? 14 : 9) || dist > 150) {
           this.prey = null;
           this.hungry = rand(40, 80);
           this.vel = 0;
           this.rest();
           break;
         }
-        moved = this.steer(dt, Math.atan2(tmp.x, tmp.y), this.state === "charge" ? c.runTop : c.stroll, world);
+        // 群れで狩る種は、しのび足ではなく小走りで近づく（ゆっくりだと、回りこむ前に獲物が離れた）
+        const top = this.state === "charge" ? c.runTop : pack ? c.walkTop : c.stroll;
+        // 木や水や仲間にさえぎられて進めないときは、横へそれて回りこむ（左右を 4秒ごとに入れかえる）。9秒進めなければ、あきらめる
+        // （2026-11-29: 巣をねらいに来たティラノが、細い幹に引っかかったまま止まっていたことがあった）
+        const side = this.stuck > 0.6 ? (Math.floor(this.stuck / 4) % 2 ? -1.3 : 1.3) : 0;
+        // 群れの狩り: 獲物のまっすぐではなく、横（獲物から見て左右）の点をねらって回りこむ。近づいたら（10m）まっすぐ
+        if (this.flank && dist > 10) {
+          // 獲物から自分への向きを 90度回した向きへ、距離の 35%（最大 10m）ずらす。
+          // 前は 50%（最大 14m）で、獲物のまわりを 30m のまま回り続けて近づかなかった
+          aim.set(-tmp.y, tmp.x).normalize().multiplyScalar(this.flank * Math.min(dist * 0.35, 10)).add(p.pos).sub(c.pos);
+          tmp.copy(aim);
+        }
+        moved = this.steer(dt, Math.atan2(tmp.x, tmp.y) + side, top, world);
+        this.stuck = moved < top * dt * 0.25 ? this.stuck + dt : Math.max(0, this.stuck - dt * 0.3);
+        if (this.stuck > 9) {
+          this.stuck = 0;
+          this.prey = null;
+          this.endRaid();
+          this.vel = 0;
+          this.rest();
+        }
+        break;
+      }
+      case "raid": {
+        const at = this.raid;
+        if (!at) {
+          this.vel = 0;
+          this.rest();
+          break;
+        }
+        tmp.subVectors(at, c.pos);
+        const dist = tmp.length();
+        const me = world.player();
+        // 巣のそばで、自分の恐竜が守っていたら、先にそちらをねらう（草食の自分だけ）。
+        // 逃げて引きつける・角を向けて追い払う、という、今までの身の守り方がそのまま巣の守り方になる
+        if (me && me.diet !== "carnivore" && dist < 45 && world.guarding?.()) {
+          this.prey = me;
+          this.state = "stalk";
+          this.chase = 0;
+          c.stop();
+          break;
+        }
+        if (dist < c.length * 0.4 + 2.5) {
+          // 巣に着いた: 少しずつ卵を食べる（Drink の動きで、頭を下げる）
+          this.vel = 0;
+          this.timer -= dt;
+          if (this.timer <= 0) {
+            if (!world.onRaidEgg?.(c)) {
+              this.endRaid();
+              this.rest();
+              break;
+            }
+            this.timer = Math.max(4, c.play("Drink") || 4);
+          }
+          break;
+        }
+        // 遠いうちは小走り、近づいたら しのび足。
+        // 池や木にさえぎられたら、横へそれて回りこむ（左右を 4秒ごとに入れかえる）。
+        // 2026-11-29: 巣の 58m 手前で池にさえぎられ、そのまま止まっていたことがあった
+        const top = dist > 40 ? c.walkTop : c.stroll;
+        const side = this.stuck > 0.6 ? (Math.floor(this.stuck / 4) % 2 ? -1.3 : 1.3) : 0;
+        moved = this.steer(dt, Math.atan2(tmp.x, tmp.y) + side, top, world);
+        this.stuck = moved < top * dt * 0.25 ? this.stuck + dt : Math.max(0, this.stuck - dt * 0.3);
+        break;
+      }
+      case "fight": {
+        const t = this.fightTarget;
+        this.fightLeft -= dt;
+        if (!t || t.dead || this.fightLeft <= 0 || t.pos.distanceTo(c.pos) > 90) {
+          this.endFight();
+          this.vel = 0;
+          this.rest();
+          break;
+        }
+        this.attackCool -= dt;
+        const mv = npcMove(c.species);
+        tmp.subVectors(t.pos, c.pos);
+        const want = Math.atan2(tmp.x, tmp.y);
+        let diff = want - c.heading;
+        diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+        if (this.windup > 0) {
+          // ため: 頭を上げて止まる。終わったら技を出す（そのとき届かなければ、空ぶり）
+          this.vel = 0;
+          c.lookPitch = 0.45;
+          this.windup -= dt;
+          if (this.windup <= 0) {
+            c.lookPitch = 0;
+            c.strike();
+            world.onNpcAttack?.(c, t, mv, this.rival);
+          }
+        } else if (inReach(c, mv, t)) {
+          // 届く: その場で相手の方を向き、向いたら、ためてから技を出す
+          this.vel = 0;
+          const turn = 2 / Math.sqrt(Math.max(1, c.length / 2));
+          c.heading += Math.sign(diff) * Math.min(Math.abs(diff), turn * dt);
+          if (this.attackCool <= 0 && Math.abs(diff) < 0.7) {
+            this.attackCool = (this.rival ? 2 : 1.8) + WINDUP;
+            this.windup = WINDUP;
+            world.onCall?.(c);
+          }
+        } else {
+          // 届かない: 追いかける（近くは歩いて回りこむ）
+          const top = tmp.length() > 9 ? c.runTop : c.walkTop;
+          moved = this.steer(dt, want, top, world);
+        }
         break;
       }
       case "feed": {
@@ -529,7 +802,13 @@ const LAYOUT: { species: SpeciesId; x: number; z: number; n: number; range: numb
   { species: "triceratops", x: -230, z: -170, n: 4, range: 70 },
   { species: "ornithomimus", x: 160, z: -220, n: 5, range: 100 },
   { species: "ankylosaurus", x: 300, z: -40, n: 2, range: 60 },
+  // ダコタラプトルの群れ（2026-11-29）。始める所から南西へ 200m ほどと、北東の遠く
+  { species: "dakotaraptor", x: -40, z: -130, n: 4, range: 160 },
+  { species: "dakotaraptor", x: 330, z: 210, n: 3, range: 150 },
 ];
+
+// ティラノの暮らす所（ごちそうの茂みを、このまわりに置く。feast.ts）
+export const DANGER_SPOTS = LAYOUT.filter((g) => g.species === "trex").map((g) => ({ x: g.x, z: g.z }));
 
 export function createHerds(scene: THREE.Scene, world: HerdWorld) {
   const herds: Herd[] = [];
@@ -578,6 +857,34 @@ export function createHerds(scene: THREE.Scene, world: HerdWorld) {
       }
     },
     npcOf: (c: Creature) => owner.get(c) ?? null,
+    // 巣をねらう肉食の恐竜を1頭送る（巣にいちばん近い、まだ巣をねらっていない1頭。max m より遠ければ送らない）
+    sendRaider(at: THREE.Vector2, max: number): Creature | null {
+      let best: Npc | null = null;
+      let bd = max;
+      for (const m of npcs) {
+        if (m.raid || m.creature.diet !== "carnivore" || m.dead) continue;
+        const d = m.creature.pos.distanceTo(at);
+        if (d < bd) {
+          bd = d;
+          best = m;
+        }
+      }
+      return best && best.sendToNest(at) ? best.creature : null;
+    },
+    // target と戦っている恐竜（いちばん近い1頭）
+    foeOf(target: Creature): Npc | null {
+      let best: Npc | null = null;
+      for (const m of npcs) if (m.fighting === target && (!best || m.creature.pos.distanceTo(target.pos) < best.creature.pos.distanceTo(target.pos))) best = m;
+      return best;
+    },
+    // 自分の恐竜が倒れた: 戦っていた恐竜を、全部帰す
+    stopFightsWith(target: Creature) {
+      for (const m of npcs) if (m.fighting === target) m.afterWin();
+    },
+    // 巣の時間が終わった: 巣をねらっている恐竜を帰す
+    callOffRaids() {
+      for (const m of npcs) if (m.raid) m.giveUpRaid();
+    },
     // 草食の自分が鳴いた: 声は肉食の恐竜にも聞こえる（140m 以内）。聞いた頭数を返す
     lureHunters(player: Creature): number {
       let n = 0;

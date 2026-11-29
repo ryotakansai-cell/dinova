@@ -20,8 +20,10 @@ import { createAudio } from "./game/audio";
 import { FollowCamera } from "./game/camera";
 import { Creature, RUN_CLIP_SPEED, RUN_SPEED, YOUNG_TREX, type Variant } from "./game/creature";
 import { FIND_TEXT, createFinds } from "./game/finds";
+import { PLAYER_SLACK, TAKEN, bodyDist, damageOf, inReach, moveOf, pushVector, type Move } from "./game/combat";
 import { createFx } from "./game/fx";
-import { createHerds, standsGround, type Npc } from "./game/herd";
+import { createFeasts } from "./game/feast";
+import { DANGER_SPOTS, createHerds, type Npc } from "./game/herd";
 import { createInput } from "./game/input";
 import { Player } from "./game/player";
 import { createPost } from "./game/post";
@@ -54,6 +56,11 @@ const flora = createFlora(() => false, { openCenter: false, lush: true });
 scene.add(flora.group);
 const fx = createFx(scene);
 const finds = createFinds(scene, flora);
+// 始める所: 森のふちの池（真ん中から東へ 92m）のそば。森と、東に広がる開けたシダの原の両方が見える
+// （真ん中は、うっそうとした森で見通しがきかない。land.ts の森の濃さを数えて選んだ）
+const START = { x: 106, z: -8, lookX: 92, lookZ: -24 };
+// ごちそうの茂み（ティラノのなわばりの近く・水辺・森の奥）
+const feasts = createFeasts(scene, { dangers: DANGER_SPOTS, start: { x: START.x, z: START.z } });
 const audio = createAudio();
 try {
   const v = Number(localStorage.getItem("dinova.volume"));
@@ -115,7 +122,7 @@ const herds = createHerds(scene, {
     hunter = h;
     hunterLeft = 10;
     audio.call(h.species, h.object.position.distanceTo(camera.position), panOf(h.object.position));
-    ui.toast(`${SPECIES[h.species].name}がねらっている！`, "走って逃げよう。群れの中にいると、ねらわれにくい");
+    ui.toast(`${SPECIES[h.species].name}がねらっている！`, "走って逃げるか、Space で戦う。群れの中にいると、ねらわれにくい");
   },
   // まわりの恐竜が肉食の恐竜に気づいた: 同じ種の仲間が近くにいれば、鳴いて知らせてくれる（群れにいると、早く気づける）
   onAlarm(who, threat) {
@@ -126,23 +133,134 @@ const herds = createHerds(scene, {
     audio.call(who.species, who.object.position.distanceTo(camera.position), panOf(who.object.position));
     ui.toast("仲間が鳴いて知らせた", `${SPECIES[threat.species].name}が近くにいる（${Math.round(threat.pos.distanceTo(me.pos))}m）`);
   },
-  // 角やよろいを向けて、追い払った
-  onRepelled(h) {
-    hunter = null;
-    ui.toast(`${SPECIES[h.species].name}を追い払った`, "角やよろいを向けて待ちかまえると、手を出してこない");
-  },
-  // つかまった: 画面を暗くして、少し前にいた安全な所からやり直す（血は見せない）
-  onCaught(h) {
-    if (!player) return;
-    fade = 0;
-    hunter = null;
-    player.spawn(safe.x, safe.y, player.creature.heading);
-    player.food = Math.max(0.3, player.food - 0.15);
-    player.stamina = 1;
-    follow.snapBehind(player.creature);
-    ui.toast(`${SPECIES[h.species].name}につかまった`, "少し前にいた所から、やり直す");
+
+  onNpcAttack: (who, target, move, rival) => npcAttacked(who, target, move, rival),
+  guarding,
+  onRaidEgg(r) {
+    const more = loseEgg();
+    ui.notice(`${SPECIES[r.species].name}が巣の卵を食べている！`);
+    return more;
   },
 });
+// --- 戦う（2026-11-29。combat.ts）
+// 体力が 0 になった: 画面を暗くして、少し前にいた安全な所からやり直す（血は見せない）。
+// けがをして、命が半日ぶん縮む（前は何も失わず、逃げる理由が弱かった）
+function playerDown(h: Creature) {
+  if (!player) return;
+  const me = player.creature;
+  herds.stopFightsWith(me);
+  fade = 0;
+  hunter = null;
+  player.spawn(safe.x, safe.y, me.heading);
+  me.hp = 0.6;
+  me.knock.set(0, 0);
+  player.food = Math.max(0.3, player.food - 0.15);
+  player.stamina = 1;
+  player.age += CAUGHT_HOURS;
+  follow.snapBehind(me);
+  ui.toast(`${SPECIES[h.species].name}にやられた`, "けがをして、命が半日ぶん縮んだ。少し前にいた所から、やり直す");
+}
+
+// 当たった手ごたえ: 音・相手の声・土ぼこり・画面のゆれ・ほんの一瞬だけ時間が止まる
+const knockTmp = new THREE.Vector2();
+function hitFx(a: Creature, t: Creature, strength: number) {
+  audio.bite();
+  audio.call(t.species, t.object.position.distanceTo(camera.position), panOf(t.object.position));
+  fx.puff((a.pos.x + t.pos.x) / 2, t.object.position.y + 0.4, (a.pos.y + t.pos.y) / 2, 0.6 + t.length * 0.1, 12);
+  follow.bump(0.25 + strength * 0.4);
+  hitStop = Math.max(hitStop, 0.08 + strength * 0.1);
+}
+
+// まわりの恐竜が技を出した: 自分に届いていれば、ダメージ
+function npcAttacked(who: Creature, target: Creature, move: Move, rival: boolean) {
+  if (!player || mode !== "play") return;
+  if (target !== player.creature) {
+    // まわりの恐竜どうし（自分がラプトルのとき、仲間のラプトルが獲物と戦う）
+    const n = herds.npcOf(target);
+    if (n && inReach(who, move, target, 1)) {
+      n.hurt(damageOf(who, move, target), who);
+      target.knock.add(pushVector(who, target, move, knockTmp));
+    }
+    return;
+  }
+  // まわりの恐竜の技も、ためのあいだに押し返されて空ぶりしすぎないよう、少しおまけする
+  if (!inReach(who, move, target, 1.5)) return;
+  let dmg = damageOf(who, move, target) * TAKEN;
+  // ライバルとの戦いでは、倒れるまではやらない（体力 15% で負けになる）
+  const lose = rival && target.hp - dmg < 0.15;
+  if (lose) dmg = Math.max(0, target.hp - 0.15);
+  target.hp -= dmg;
+  target.sinceHit = 0;
+  target.knock.add(pushVector(who, target, move, knockTmp));
+  hitFx(who, target, dmg);
+  ui.hurt(dmg);
+  // 眠っていたら、起きる。食べている途中なら、やめる
+  if (player.action === "lie" || player.action === "sleep") player.rest();
+  player.interrupt();
+  if (lose) {
+    herds.npcOf(who)?.afterWin();
+    pendingMate = null;
+    ui.toast("ライバルに負けた", "相手は去っていった。体力が戻ったら、別の相手に求愛できる");
+    return;
+  }
+  if (target.hp <= 0) playerDown(who);
+}
+
+// 最後に技を当てた相手（上に体力を出す）と、出しておく残りの秒
+let lastFoe: Npc | null = null;
+let lastFoeLeft = 0;
+// 自分が技を出した: 届く所にいる、いちばん近い相手に当てる
+function playerAttack(charging: boolean) {
+  if (!player) return;
+  const me = player.creature;
+  const move = moveOf(me.species);
+  let best: Npc | null = null;
+  let bd = Infinity;
+  for (const n of herds.npcs) {
+    const c = n.creature;
+    if (n.dead || n === mate || n === pendingMate || !inReach(me, move, c, PLAYER_SLACK)) continue;
+    // 同じ種の仲間には当てない（ラプトルの群れで狩るとき、獲物のそばの仲間に当たって逃げ出した）。ライバルと、向かってきた相手は別
+    if (c.species === me.species && !n.rival && n.fighting !== me) continue;
+    const d = c.pos.distanceTo(me.pos);
+    if (d < bd) {
+      bd = d;
+      best = n;
+    }
+  }
+  if (!best) return;
+  const t = best.creature;
+  const name = SPECIES[t.species].name;
+  // 気づかれる前の不意打ちは、肉食だけ（しのび足で近づく遊び）
+  const ambush = me.diet === "carnivore" && best.unaware;
+  const dmg = damageOf(me, move, t, { charging, ambush });
+  const result = best.hurt(dmg, me, move.stun ?? 0);
+  t.knock.add(pushVector(me, t, move, knockTmp).multiplyScalar(charging ? 1.6 : 1));
+  hitFx(me, t, dmg);
+  lastFoe = best;
+  lastFoeLeft = 8;
+  // 群れで狩る種（ラプトル）: 50m 以内の仲間が、同じ相手に向かっていく
+  if (me.species === "dakotaraptor" && t.diet !== "carnivore") {
+    for (const m of herds.npcs) {
+      if (m.dead || m.fighting || m.creature.species !== me.species || m.creature.pos.distanceTo(me.pos) > 50) continue;
+      m.fight(t, 12);
+    }
+  }
+  if (charging && move.charge) ui.notice(`突進！ ${name}をはね飛ばした`);
+  else if (ambush) ui.notice(`不意打ち！ ${name}に${move.name}`);
+  else if (move.stun) ui.notice(`${name}がひるんだ`);
+  if (result === "killed") {
+    lastFoe = null;
+    ui.toast(`${name}をたおした！`, me.diet === "carnivore" && t.diet !== "carnivore" ? "E で食べる" : "強い相手に勝った");
+  } else if (result === "fled") {
+    lastFoe = null;
+    if (hunter === t) hunter = null;
+    ui.toast(`${name}は逃げ出した！`, "体力が減った肉食の恐竜は、戦いをやめて逃げる");
+  } else if (result === "beaten") {
+    lastFoe = null;
+    winCourtship();
+  }
+}
+
 // 自分をねらっている肉食の恐竜（画面の上に知らせを出す）と、その残りの秒。最後に安全だった場所
 let hunter: Creature | null = null;
 let hunterLeft = 0;
@@ -168,10 +286,13 @@ function updateWeather(dt: number) {
 // --- 寿命（2026-11-15）: 4日（本物の 48分）で一生が終わる。卵を残せていれば命はつながり、残せなければその家系は途絶える。
 // 一生の長さはゲームの都合（本物のティラノは 28歳ごろまで。CLAUDE.md）。死んだ所が水辺なら、化石になる（docs/life.md）
 const LIFE_HOURS = 96;
+const CAUGHT_HOURS = 12;
 function endOfLife() {
   const p = player!;
   const c = p.creature;
   const fossil = wetnessAt(c.pos.x, c.pos.y) > 0.25;
+  // 卵を温めている途中で命が終わったら、巣も終わる（見届ける人がいない）
+  clearNest();
   const again = () => void start(c.species, c.variant?.key === YOUNG_TREX.key || (c.species === "trex" && !!c.variant));
   ui.story("命が終わった", [
     `${c.name}として、${Math.floor(p.age / 24)}日を生きた。`,
@@ -196,135 +317,345 @@ function endOfLife() {
 // --- 命をつなぐ（2026-11-15）: 大人になる → 同じ種の相手に求愛する → 巣の場所を選んで卵を産む → 子として続けるか、別の生き物になる
 // 求愛のしかた・巣の場所の危なさは、化石から分かったことではなく想像（docs/game.md）。オスとメスは、まだ分けていない
 let mate: Npc | null = null;
-let nest: THREE.Group | null = null;
 let generation = 1;
 // 自分の個体差（足の速さ・体の大きさ。1 がふつう）。子は、自分と相手の真ん中に、少しのばらつきを足した値になる
 let trait = { speed: 1, size: 1 };
 const traitWord = (t: { speed: number; size: number }) =>
   [t.speed > 1.04 ? "足が速い" : t.speed < 0.96 ? "足がおそい" : "", t.size > 1.03 ? "体が大きい" : t.size < 0.97 ? "体が小さい" : ""].filter(Boolean).join("・") || "ふつうの体";
 
+// 求愛すると、同じ種のライバルが挑んでくる（2026-11-29。戦って勝てば、相手と結ばれる。近くにライバルがいなければ、そのまま結ばれる）
+let pendingMate: Npc | null = null;
+function winCourtship() {
+  const n = pendingMate;
+  pendingMate = null;
+  if (!n || n.dead || !player) return;
+  const me = player.creature;
+  mate = n;
+  n.partner = me;
+  audio.call(me.species, 0);
+  setTimeout(() => audio.call(n.creature.species, n.creature.object.position.distanceTo(camera.position), panOf(n.creature.object.position)), 900);
+  ui.toast("相手ができた！", "巣にしたい所で B を押す");
+}
 function socialAction() {
   const me = player!.creature;
-  if (mate || player!.growth < 1) return null;
+  if (mate || pendingMate || player!.growth < 1) return null;
   for (const n of herds.npcs) {
     const c = n.creature;
-    if (n.dead || c.species !== me.species || c.pos.distanceTo(me.pos) > me.length * 0.7 + c.length * 0.7 + 2) continue;
+    if (n.dead || n.fighting || c.species !== me.species || c.pos.distanceTo(me.pos) > me.length * 0.7 + c.length * 0.7 + 2) continue;
     return {
       label: `求愛する（相手は ${traitWord(n.trait)}）`,
       done: () => {
-        mate = n;
-        n.partner = me;
-        audio.call(me.species, 0);
-        setTimeout(() => audio.call(c.species, c.object.position.distanceTo(camera.position), panOf(c.object.position)), 900);
-        return { food: 0, note: "相手ができた。巣にしたい所で B を押す" };
+        pendingMate = n;
+        // ライバル: 同じ種の、ほかの1頭（120m 以内でいちばん近い）
+        let rival: Npc | null = null;
+        for (const o of herds.npcs) {
+          if (o === n || o.dead || o.creature.species !== me.species) continue;
+          if (o.creature.pos.distanceTo(me.pos) < (rival ? rival.creature.pos.distanceTo(me.pos) : 120)) rival = o;
+        }
+        if (!rival) {
+          winCourtship();
+          return { food: 0, note: "相手ができた。巣にしたい所で B を押す" };
+        }
+        rival.creature.hp = 1;
+        rival.fight(me, 45, true);
+        audio.call(rival.creature.species, rival.creature.object.position.distanceTo(camera.position), panOf(rival.creature.object.position));
+        lastFoe = rival;
+        lastFoeLeft = 45;
+        ui.toast("ライバルが現れた！", "Space で戦って勝てば、相手と結ばれる");
+        return { food: 0, note: "ライバルが割りこんできた" };
       },
     };
   }
   return null;
 }
 
-// 巣と卵の形（土を丸く盛った中に、卵を6つ）
-function makeNest(x: number, z: number, size: number): THREE.Group {
+// 巣と卵の形（土を丸く盛った中に、卵を6つ）。卵は1つずつ消せるように返す
+const EGGS = 6;
+function makeNest(x: number, z: number, size: number): { group: THREE.Group; eggs: THREE.Mesh[] } {
   const g = new THREE.Group();
   const soil = new THREE.MeshStandardMaterial({ color: 0x5a4630, roughness: 1 });
   const shell = new THREE.MeshStandardMaterial({ color: 0xe6dcc4, roughness: 0.7 });
   const mound = new THREE.Mesh(new THREE.TorusGeometry(size, size * 0.3, 8, 20), soil);
   mound.rotation.x = Math.PI / 2;
   g.add(mound);
-  for (let k = 0; k < 6; k++) {
+  const eggs: THREE.Mesh[] = [];
+  for (let k = 0; k < EGGS; k++) {
     const egg = new THREE.Mesh(new THREE.SphereGeometry(size * 0.2, 12, 10), shell);
     egg.scale.set(1, 1.35, 1);
     egg.position.set(Math.cos(k * 1.05) * size * 0.45, size * 0.12, Math.sin(k * 1.05) * size * 0.45);
     egg.rotation.set(0.4 * Math.sin(k), 0, 0.4 * Math.cos(k * 2));
     g.add(egg);
+    eggs.push(egg);
   }
   g.traverse((o) => (o.castShadow = o.receiveShadow = true));
   g.position.set(x, heightAt(x, z), z);
-  return g;
+  return { group: g, eggs };
 }
 
-// B: 今いる所に巣を作って、卵を産む。場所で、卵がかえるかが変わる
+// --- 巣を守る（2026-11-29）: 前は B を押すと、場所ごとの確率で「かえった／かえらなかった」が一度に決まるだけだった。
+// 一生の山場なのに、遊ぶ人にできることが無かったので、卵がかえるまでの2分を「守る時間」にした。
+// 場所ごとに、卵をうばうものが違う（どれもゲームの目安・想像。docs/game.md）:
+//   開けた所 … 目立つので、肉食の恐竜が2回やって来る。小さな生き物は少ない
+//   森の奥   … 肉食の恐竜は1回だけ。でも、そばをはなれると小さな生き物が卵を持っていく
+//   水辺     … 雨がふると、そばにいても卵が流される
+// 肉食の恐竜は、巣のそばに自分がいれば、先に自分をねらう（herd.ts の raid）。
+// だから、走って引きつける（エドモントサウルス・オルニトミムス）・角を向けて追い払う（トリケラトプス・アンキロサウルス）が、そのまま守り方になる
+type Place = "open" | "forest" | "water";
+const BROOD_SECONDS = 120;
+const PLACE: Record<Place, { where: string; risk: string; raids: number[]; thief: number }> = {
+  open: { where: "開けた所", risk: "目立つので、肉食の恐竜に見つかりやすい。来たら、巣から引きはなそう", raids: [18, 68], thief: 0.1 },
+  forest: { where: "森の奥", risk: "肉食の恐竜には見つかりにくいが、そばをはなれると、小さな生き物が卵を持っていく", raids: [65], thief: 0.55 },
+  water: { where: "水辺のすぐそば", risk: "水が近くて便利だが、雨がふると卵が流される", raids: [40], thief: 0.1 },
+};
+type Brood = {
+  group: THREE.Group;
+  eggs: THREE.Mesh[];
+  pos: THREE.Vector2;
+  place: Place;
+  elapsed: number;
+  sent: number; // 送った肉食の恐竜の数
+  thiefIn: number;
+  floodIn: number;
+  child: { speed: number; size: number };
+  species: SpeciesId;
+  young: boolean;
+};
+let brood: Brood | null = null;
+// かえった子どもたち（見せるだけ。次に遊び始めるときに消す）
+const hatchlings: Creature[] = [];
+
+const eggsLeft = () => (brood ? brood.eggs.filter((e) => e.visible).length : 0);
+// 卵を1つなくす（残っていれば true）
+function loseEgg(): boolean {
+  const e = brood?.eggs.find((x) => x.visible);
+  if (!e || !brood) return false;
+  e.visible = false;
+  fx.puff(brood.pos.x, brood.group.position.y + 0.3, brood.pos.y, 0.6, 6);
+  return eggsLeft() > 0;
+}
+// 自分が巣を守っているか（巣のそばにいる）
+function guarding(): boolean {
+  if (!brood || !player) return false;
+  return player.creature.pos.distanceTo(brood.pos) < 12 + player.creature.length;
+}
+
+// 家系の最長記録（ブラウザに残す）
+function bestLineage(update?: number): number {
+  let best = 1;
+  try {
+    best = Math.max(1, Number(localStorage.getItem("dinova.lineage")) || 1);
+    if (update && update > best) {
+      best = update;
+      localStorage.setItem("dinova.lineage", String(best));
+    }
+  } catch {
+    // 覚えられなくても遊べる
+  }
+  return best;
+}
+
+function clearNest() {
+  if (brood) scene.remove(brood.group);
+  brood = null;
+  herds.callOffRaids();
+}
+let oldNest: THREE.Group | null = null;
+function clearHatchlings() {
+  for (const h of hatchlings) scene.remove(h.object);
+  hatchlings.length = 0;
+  if (oldNest) scene.remove(oldNest);
+  oldNest = null;
+}
+
+function rebornChooser() {
+  if (mate) mate.partner = null;
+  mate = null;
+  input.enabled = false;
+  mode = "choose";
+  const allowed = new Set<string>([...seen]);
+  if (seen.has("trex")) allowed.add(YOUNG_TREX.key);
+  ui.showChooser(allowed);
+}
+
+// B: 今いる所に巣を作って、卵を産む。ここから2分、卵を守る
 function layEggs() {
   if (mode !== "play" || !player || ui.paused) return;
   const me = player.creature;
+  if (brood) return ui.notice("卵を温めている。かえるまで、巣のそばで守る");
   if (player.growth < 1) return ui.notice("まだ子ども。食べて大人になると、相手を探せる");
   if (!mate) return ui.notice("まず、同じ種の相手に近づいて、求愛する");
   if (waterDepthAt(me.pos.x, me.pos.y) > 0) return ui.notice("水の中には、巣を作れない");
   const wet = wetnessAt(me.pos.x, me.pos.y);
   const forest = forestAt(me.pos.x, me.pos.y);
-  // 川や池のすぐそばは、水があふれると卵が流される。森の奥は、卵をねらう小さな生き物が多い。
-  // 少し高くて開けた、水場から遠すぎない所がいちばん安全、という形にした目安
-  const place = wet > 0.3 ? "water" : forest > 0.6 ? "forest" : "open";
-  // 雨の間と、やんで2分以内は、水辺の巣はほとんど流される
-  const wetDays = weather.sinceRain < 120;
-  const chance = { water: wetDays ? 0.12 : 0.45, forest: 0.6, open: wetDays ? 0.85 : 0.92 }[place];
-  const where = { water: "水辺のすぐそば", forest: "森の奥", open: "開けた、少し高い所" }[place];
-  const hatched = Math.random() < chance;
-  if (nest) scene.remove(nest);
-  nest = makeNest(me.pos.x + Math.sin(me.heading) * me.length * 0.5, me.pos.y + Math.cos(me.heading) * me.length * 0.5, 0.35 + me.length * 0.05);
-  scene.add(nest);
+  const place: Place = wet > 0.3 ? "water" : forest > 0.6 ? "forest" : "open";
+  const x = me.pos.x + Math.sin(me.heading) * me.length * 0.5;
+  const z = me.pos.y + Math.cos(me.heading) * me.length * 0.5;
+  const n = makeNest(x, z, 0.35 + me.length * 0.05);
+  scene.add(n.group);
   const m = mate;
-  const child = {
-    speed: (trait.speed + m.trait.speed) / 2 + (Math.random() - 0.5) * 0.04,
-    size: (trait.size + m.trait.size) / 2 + (Math.random() - 0.5) * 0.03,
+  brood = {
+    ...n,
+    pos: new THREE.Vector2(x, z),
+    place,
+    elapsed: 0,
+    sent: 0,
+    thiefIn: 15,
+    floodIn: 8,
+    child: {
+      speed: (trait.speed + m.trait.speed) / 2 + (Math.random() - 0.5) * 0.04,
+      size: (trait.size + m.trait.size) / 2 + (Math.random() - 0.5) * 0.03,
+    },
+    species: me.species,
+    young: me.variant?.key === YOUNG_TREX.key || me.species === "trex",
   };
-  const species = me.species;
-  const young = me.variant?.key === YOUNG_TREX.key;
-  const reborn = () => {
-    if (mate) mate.partner = null;
-    mate = null;
-    input.enabled = false;
-    mode = "choose";
-    const allowed = new Set<string>([...seen]);
-    if (seen.has("trex")) allowed.add(YOUNG_TREX.key);
-    ui.showChooser(allowed);
-  };
-  if (hatched) {
-    ui.story("卵を産んだ", [
-      `${where}に巣を作り、卵を産んだ。`,
-      "……しばらくして、卵がかえった。命がつながった。",
-      `子どもは、親の特徴を半分ずつ受け継ぐ: ${traitWord(child)}。`,
-    ], [
-      { label: `子どもとして生きる（第${generation + 1}世代）`, primary: true, act: () => {
-        m.partner = null;
-        mate = null;
-        generation++;
-        trait = child;
-        void start(species, young || species === "trex", me.pos.clone());
-      } },
-      { label: "出会った別の生き物として生きる", act: reborn },
-    ]);
-  } else {
-    ui.story("卵を産んだ", [
-      `${where}に巣を作り、卵を産んだ。`,
-      place === "water" ? "……雨で水があふれ、卵は流されてしまった。" : place === "forest" ? "……目をはなしたすきに、卵は小さな生き物に食べられてしまった。" : "……卵は、かえらなかった。",
-      "場所を変えて、もう一度産むことができる。",
-    ], [
-      { label: "つづける（別の場所で、もう一度）", primary: true, act: () => {
-        if (nest) scene.remove(nest);
-        nest = null;
-      } },
-      { label: "出会った別の生き物として生きる", act: reborn },
-    ]);
-  }
+  audio.call(me.species, 0);
+  ui.toast(`${PLACE[place].where}に卵を産んだ`, PLACE[place].risk);
 }
 
-// 点 p と、恐竜 c の体（頭からしっぽまでの線分）の距離
-function bodyDist(c: Creature, p: THREE.Vector2): number {
-  const hx = Math.sin(c.heading) * c.length * 0.45;
-  const hz = Math.cos(c.heading) * c.length * 0.45;
-  const t = Math.max(-1, Math.min(1, ((p.x - c.pos.x) * hx + (p.y - c.pos.y) * hz) / (hx * hx + hz * hz)));
-  return Math.hypot(p.x - c.pos.x - hx * t, p.y - c.pos.y - hz * t);
+// 巣の時間を進める（毎フレーム）
+function updateBrood(dt: number) {
+  const b = brood;
+  // かえっている途中は、卵を1つずつ消していくので、「卵が残らなかった」と見まちがえないよう何もしない
+  if (!b || !player || dt <= 0 || hatching) return;
+  const before = b.elapsed;
+  b.elapsed += dt;
+  const p = PLACE[b.place];
+  // 肉食の恐竜を送る（自分が草食のときだけ。400m より遠くにしかいなければ来ない）
+  if (player.creature.diet !== "carnivore") {
+    for (const t of p.raids) {
+      if (before < t && b.elapsed >= t) {
+        const r = herds.sendRaider(b.pos, 400);
+        if (r) {
+          b.sent++;
+          audio.call(r.species, r.object.position.distanceTo(camera.position), panOf(r.object.position));
+          ui.toast(`${SPECIES[r.species].name}が巣に気づいた`, "巣のそばで待ちかまえるか、引きつけて遠くへ連れ出そう");
+        }
+      }
+    }
+  }
+  // 小さな生き物（見えない）: そばをはなれていると、ときどき卵を持っていく
+  if ((b.thiefIn -= dt) <= 0) {
+    b.thiefIn = 15;
+    if (!guarding() && Math.random() < p.thief) {
+      loseEgg();
+      ui.notice("巣をはなれたすきに、小さな生き物が卵を1つ持っていった");
+    }
+  }
+  // 水辺: 雨がふっている間は、そばにいても流される
+  if (b.place === "water" && weather.rain > 0.5 && (b.floodIn -= dt) <= 0) {
+    b.floodIn = 8;
+    loseEgg();
+    ui.notice("雨で水があふれ、卵が1つ流された");
+  }
+  if (eggsLeft() === 0) return broodLost();
+  if (b.elapsed >= BROOD_SECONDS) void hatch();
 }
+
+// 卵が1つも残らなかった
+function broodLost() {
+  const where = PLACE[brood!.place].where;
+  clearNest();
+  ui.story("卵が残らなかった", [
+    `${where}の巣の卵は、1つも残らなかった。`,
+    "相手は、まだそばにいる。場所を選び直して、もう一度産むことができる。",
+  ], [
+    { label: "つづける（別の場所で、もう一度）", primary: true, act: () => {} },
+    { label: "出会った別の生き物として生きる", act: rebornChooser },
+  ]);
+}
+
+// 卵がかえった: 残った卵の数だけ、子どもが出てくる。少し見せてから、次をえらぶ
+let hatching = false;
+async function hatch() {
+  const b = brood;
+  if (!b || hatching || !player) return;
+  hatching = true;
+  herds.callOffRaids();
+  const count = eggsLeft();
+  const s = SPECIES[b.species];
+  // 子どもの大きさは、本物より少し大きめ（大人の 15%。本物どおりの小ささだと、シダに隠れて見えなかった）
+  const tiny: Variant = { key: `${b.species}-hatchling`, name: s.name, length: s.length * 0.15, runTop: 2, runClip: "Run", runClipSpeed: RUN_CLIP_SPEED[b.species] ?? 0, walkX: 4 };
+  // 巣の近くにいれば、巣の方を向いて、かえるところを見せる
+  const me = player.creature;
+  if (me.pos.distanceTo(b.pos) < 30) {
+    player.spawn(me.pos.x, me.pos.y, Math.atan2(b.pos.x - me.pos.x, b.pos.y - me.pos.y));
+    follow.snapBehind(me);
+    // 真うしろからだと、自分の体で巣が隠れるので、斜めうしろから少し見下ろす
+    follow.look(0.55, 0.12);
+  }
+  for (const [k, e] of b.eggs.entries()) {
+    if (!e.visible) continue;
+    e.visible = false;
+    const c = await Creature.create(b.species, tiny);
+    const a = (k / EGGS) * Math.PI * 2;
+    const r = 1.4 + Math.random() * 1.2;
+    c.pos.set(b.pos.x + Math.cos(a) * r, b.pos.y + Math.sin(a) * r);
+    c.heading = a + Math.PI / 2 + (Math.random() - 0.5);
+    c.update(0);
+    scene.add(c.object);
+    hatchlings.push(c);
+  }
+  // 巣の土の輪は、子どもたちと一緒に、次に遊び始めるまで残す
+  oldNest = b.group;
+  audio.call(b.species, 0);
+  ui.toast(`卵がかえった（${count}頭）`, "命がつながった");
+  await new Promise((r) => setTimeout(r, 5000));
+  const next = generation + 1;
+  const best = bestLineage(next);
+  const child = b.child;
+  const at = b.pos.clone();
+  brood = null;
+  hatching = false;
+  ui.story("命がつながった", [
+    `${PLACE[b.place].where}の巣で、${EGGS}つのうち ${count}つの卵がかえった。`,
+    `子どもは、親の特徴を半分ずつ受け継ぐ: ${traitWord(child)}。`,
+    `これまでの最長の家系: 第${best}世代`,
+  ], [
+    { label: `子どもとして生きる（第${next}世代）`, primary: true, act: () => {
+      if (mate) mate.partner = null;
+      mate = null;
+      generation = next;
+      trait = child;
+      void start(b.species, b.young, at);
+    } },
+    { label: "出会った別の生き物として生きる", act: () => {
+      generation = 1;
+      trait = { speed: 1, size: 1 };
+      rebornChooser();
+    } },
+  ]);
+}
+
 // かみついた直後、ほんの一瞬だけ時間を止める残りの秒（当たった手ごたえ）
 let hitStop = 0;
 
 // いまの目標（画面の上に出す。「何をしたらよいか分からない」というオーナーの感想から）
 function goalText(): string {
   const p = player!;
-  if (p.growth < 1) return p.creature.diet === "carnivore" ? "目標: 獲物や死体を食べて、大きく育つ" : "目標: 植物を食べて、大きく育つ";
+  if (p.growth < 1) {
+    if (p.creature.diet === "carnivore") return "目標: 獲物に Space でかみついて、食べて大きく育つ";
+    // 草食: いちばん近いごちそうの向きと距離も出す（危ない所にしか無い）
+    const f = feasts.nearest(p.creature.pos.x, p.creature.pos.y);
+    return f && f.d < 300 ? `目標: 食べて大きく育つ（光る ごちそうは一気に育つ: ${dirWord(f.p.x, f.p.z)}へ ${Math.round(f.d)}m）` : "目標: 植物を食べて、大きく育つ";
+  }
+  if (pendingMate) return "ライバルと戦う: Space で技を当てて、追い払う";
   if (!mate) return "目標: 同じ種の相手を探して、そばで E（求愛）";
+  if (brood && hatching) return "卵がかえる……";
+  if (brood) {
+    const left = Math.max(0, Math.ceil(BROOD_SECONDS - brood.elapsed));
+    const far = guarding() ? "" : `・巣から ${Math.round(p.creature.pos.distanceTo(brood.pos))}m`;
+    return `巣を守る: 卵 ${eggsLeft()}/${EGGS}・かえるまで ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}${far}`;
+  }
   return "目標: 巣にしたい所で B（開けた所が安全。水辺と森の奥は危ない）";
+}
+
+// カメラから見た向きの言葉（前・右前・右…）
+function dirWord(x: number, z: number): string {
+  const me = player!.creature;
+  let a = Math.atan2(x - me.pos.x, z - me.pos.y) - follow.yaw;
+  a = Math.atan2(Math.sin(a), Math.cos(a));
+  // a が + のとき、カメラから見て左（three.js は、+Z を向くと +X が左）
+  return ["うしろ", "右うしろ", "右", "右前", "前", "左前", "左", "左うしろ", "うしろ"][Math.round((a + Math.PI) / (Math.PI / 4))];
 }
 
 // 肉食の自分が、口の届く所でできること: 死体を食べる・獲物にかみつく
@@ -339,35 +670,8 @@ function preyAction() {
       if (n.meals > 0 && bodyDist(c, mouthPos) < c.length * 0.12 + 1.8) {
         return { label: `${name}の死体を食べる`, done: () => (n.meals--, { food: 0.45, note: n.meals > 0 ? "肉を食べた。肉は栄養が多いので、しばらく食べなくてよい" : "食べつくした" }) };
       }
-      continue;
     }
-    // 口と、相手の体（頭からしっぽまでの線）の近さで決める。前は相手の体の真ん中との近さで決めていて、
-    // 長い体のしっぽや頭にかみつこうとしても届かなかった（オーナーが遊んで気づいた）
-    if (bodyDist(c, mouthPos) > c.length * 0.12 + me.length * 0.08 + 1.2) continue;
-    // 自分より ずっと大きな相手は、しとめられない（若いティラノは、小さく速い獲物をねらった。docs/life.md）
-    if (c.length > me.length * 1.3) {
-      return { label: `${name}（大きすぎる）`, done: () => ({ food: 0, note: `${name}は大きすぎて、しとめられない。小さな獲物をねらおう` }) };
-    }
-    // 角やよろいのある相手は、こちらを向いていたら、かみつけない（想像。docs/game.md）
-    // 2026-11-15: 「こちらを向いている」の幅を、前の約 80度から 約 40度（角の正面）にせばめた。横からなら、かみつける
-    const face = Math.sin(c.heading) * (me.pos.x - c.pos.x) + Math.cos(c.heading) * (me.pos.y - c.pos.y);
-    if (standsGround(c.species) && face > 0.75 * me.pos.distanceTo(c.pos)) {
-      return { label: `${name}（こちらを向いている）`, done: () => ({ food: 0, note: `${name}は、角やよろいをこちらに向けている。横かうしろに回らないと、かみつけない` }) };
-    }
-    return {
-      label: `${name}にかみつく`,
-      quick: true,
-      done: () => {
-        n.kill();
-        // かみついた手ごたえ: 音・相手の声・土ぼこり・画面のゆれ・ほんの一瞬だけ時間が止まる
-        audio.bite();
-        audio.call(c.species, c.object.position.distanceTo(camera.position), panOf(c.object.position));
-        fx.puff(mouthPos.x, c.object.position.y + 0.3, mouthPos.y, 0.5 + c.length * 0.1, 10);
-        follow.bump(0.35);
-        hitStop = 0.14;
-        return { food: 0, note: `${name}をしとめた。もう一度 E で食べる` };
-      },
-    };
+    // 生きた獲物には、Space（戦う）でかみつく（2026-11-29。前は E で1回かむと倒れた）
   }
   return null;
 }
@@ -412,10 +716,11 @@ let seen = new Set<SpeciesId>();
 
 // 種ごとの得意なこと（恐竜えらびのカードに出す）。遅い種は、遅いなりの身の守り方がある（どれも想像をふくむ。docs/game.md）
 const STRENGTH: Partial<Record<SpeciesId, string>> = {
-  triceratops: "大人になれば、角を相手に向けるだけでティラノを追い払える。走るのは苦手。",
-  edmontosaurus: "群れで暮らし、二本足で速く走れる。逃げるのが得意。",
-  ankylosaurus: "骨のよろい。大人になれば、向き合うだけで襲われない。とても遅い。",
+  triceratops: "角で突いて戦える。走りながら当てると突進になり、ティラノもはね飛ばす。走るのは苦手。",
+  edmontosaurus: "群れで暮らし、二本足で速く走れる。しっぽで払って押し返し、そのすきに逃げる。",
+  ankylosaurus: "骨のよろいと、しっぽのこん棒。うしろへ振って当てると、相手がひるむ。とても遅い。",
   ornithomimus: "いちばん足が速い。小さいので、見つかる前に逃げる。",
+  dakotaraptor: "大きなラプトル。速く走り、走りながら かぎ爪でとびかかる。鳴くと仲間が集まり、一緒に狩る。",
 };
 // 恐竜えらびに出すもの。肉食は、速く走れる若いティラノを先に（大人も選べる）
 const choices = playable.flatMap((id) => {
@@ -473,6 +778,7 @@ function toggleFullscreen() {
 const raycaster = new THREE.Raycaster();
 const input = createInput(ui.layer, {
   interact: () => player?.interact(),
+  attack: () => player?.attack(),
   rest: () => player?.rest(),
   call: () => player?.call(),
   nest: layEggs,
@@ -502,9 +808,6 @@ function setPaused(on: boolean) {
   audio.suspend(on);
 }
 
-// 始める所: 森のふちの池（真ん中から東へ 92m）のそば。森と、東に広がる開けたシダの原の両方が見える
-// （真ん中は、うっそうとした森で見通しがきかない。land.ts の森の濃さを数えて選んだ）
-const START = { x: 106, z: -8, lookX: 92, lookZ: -24 };
 
 // 恐竜を選んだ: その恐竜を置いて、遊び始める
 let starting = false;
@@ -522,7 +825,7 @@ async function start(id: SpeciesId, young = false, at?: THREE.Vector2) {
     ? { ...YOUNG_TREX, length: YOUNG_TREX.length * trait.size, runTop: YOUNG_TREX.runTop * trait.speed }
     : id === "trex"
       ? null
-      : { key: id, name: SPECIES[id].name, length: adult.length * 0.4, runTop: adult.run * 0.7, runClip: "Run", runClipSpeed: RUN_CLIP_SPEED[id] ?? 0, walkX: 4 };
+      : { key: id, name: SPECIES[id].name, length: adult.length * 0.4, runTop: adult.run * (id === "dakotaraptor" ? 0.9 : 0.7), runClip: "Run", runClipSpeed: RUN_CLIP_SPEED[id] ?? 0, walkX: 4 };
   const c = await Creature.create(id, child);
   if (player) scene.remove(player.creature.object);
   player = new Player(c, {
@@ -533,6 +836,13 @@ async function start(id: SpeciesId, young = false, at?: THREE.Vector2) {
     onDrank: () => audio.drink(),
     prey: preyAction,
     social: socialAction,
+    feast() {
+      const me = player!.creature;
+      me.mouth(mouthPos, 0.45);
+      const p = feasts.near(mouthPos.x, mouthPos.y, 2.6 + me.length * 0.1);
+      return p ? () => feasts.eat(p) : null;
+    },
+    onAttack: playerAttack,
     onCall() {
       audio.call(c.species, 0);
       const heard = herds.playerCalled(c);
@@ -548,10 +858,11 @@ async function start(id: SpeciesId, young = false, at?: THREE.Vector2) {
   if (child) player.startGrowing(young ? { length: 9 * trait.size, run: 7.5 * trait.speed, walkX: 2.2 } : adult);
   if (mate) mate.partner = null;
   mate = null;
-  if (nest && !at) {
-    scene.remove(nest);
-    nest = null;
-  }
+  pendingMate = null;
+  lastFoe = null;
+  // 前の巣と、かえった子どもたちを片付ける（子として続けるときは、巣はもう片付いている）
+  clearNest();
+  clearHatchlings();
   player.onGrew = (stage) =>
     ui.toast(stage === "adult" ? "大人になった" : "若者になった", stage === "adult" ? `体長 ${c.length.toFixed(1)}m。もう、これ以上は大きくならない` : `体長 ${c.length.toFixed(1)}m。食べるほど、大きく育つ`);
   // 始める所: 真ん中の池の北の、乾いた陸。ほかの恐竜と重ならない所を、外へ広げながら探す
@@ -656,6 +967,9 @@ function tick(dt: number) {
     focus2.set(camera.position.x, camera.position.z);
   }
   herds.update(sim, gameHours, focus2);
+  feasts.update(sim);
+  if (mode === "play") updateBrood(sim);
+  for (const h of hatchlings) h.update(sim);
   if (mode === "play" && player) follow.update(dt, player.creature, player.running);
   else titleCamera(dt);
   camera.updateMatrixWorld();
@@ -716,6 +1030,13 @@ function tick(dt: number) {
     audio.ambient({ wind: Math.min(1, wind), forest: forestAt(cx, cz), water: wetnessAt(cx, cz), night: st.night, rain: weather.rain });
     if (mode === "play" && player) {
       ui.vitals(player.food, player.water, player.stamina, player.tired);
+      ui.hp(player.creature.hp);
+      // 戦っている相手（向こうから戦いに来た相手か、最後に技を当てた相手）の体力
+      lastFoeLeft -= 0.2;
+      const f = herds.foeOf(player.creature) ?? (lastFoe && lastFoeLeft > 0 && !lastFoe.dead ? lastFoe : null);
+      ui.foe(f ? `${f.rival ? "ライバルの" : ""}${SPECIES[f.creature.species].name}` : null, f?.creature.hp ?? 0);
+      // ライバルがあきらめた（戦う時間が切れた・遠くへ離れた）: 最後まで負けなかったので、相手と結ばれる
+      if (pendingMate && !herds.npcs.some((n) => n.rival)) winCourtship();
       ui.growth(player.growth, player.creature.length);
       ui.life(1 - player.age / LIFE_HOURS, Math.floor(player.age / 24) + 1);
       if (player.age >= LIFE_HOURS && !ui.storyOpen) endOfLife();
@@ -730,8 +1051,15 @@ function tick(dt: number) {
         safeTimer = 10;
         if (herds.creatures().every((c) => c.diet !== "carnivore" || c.pos.distanceTo(me.pos) > 70)) safe.copy(me.pos);
       }
-      if (hunter) ui.sense(`${SPECIES[hunter.species].name}が追ってくる（${Math.round(hunter.pos.distanceTo(me.pos))}m）`, true);
-      else if (me.diet === "carnivore") {
+      const fightingMe = herds.foeOf(me);
+      if (fightingMe && !fightingMe.rival) ui.sense(`${SPECIES[fightingMe.creature.species].name}と戦っている: Space で反撃するか、走って逃げる`, true);
+      else if (hunter) ui.sense(`${SPECIES[hunter.species].name}が追ってくる（${Math.round(hunter.pos.distanceTo(me.pos))}m）`, true);
+      else if (brood) {
+        // 巣を守っている間は、残りの卵と時間。肉食の恐竜が巣に近いときは赤く
+        const b = brood;
+        const near = herds.creatures().some((c) => c.diet === "carnivore" && !c.dead && c.pos.distanceTo(b.pos) < 60);
+        ui.sense(goalText(), near);
+      } else if (me.diet === "carnivore") {
         // 肉食: いちばん近い死体を、においで知る（ティラノは、においを感じる脳の部分が大きかった。docs/life.md の遊びの原則）
         let best = Infinity;
         let dir = "";
@@ -751,7 +1079,7 @@ function tick(dt: number) {
       for (const c of herds.creatures()) {
         if (seen.has(c.species) || c.pos.distanceTo(me.pos) > 45) continue;
         seen.add(c.species);
-        ui.toast(`${SPECIES[c.species].name}がいる`, "クリックすると、図鑑をひらく");
+        ui.toast(`${SPECIES[c.species].name}がいる`, "右クリックすると、図鑑のカードをひらく");
       }
     }
   }
@@ -779,6 +1107,16 @@ Object.assign(window, {
     get mode() {
       return mode;
     },
+    get brood() {
+      return brood;
+    },
+    get mate() {
+      return mate;
+    },
+    socialAction,
+    layEggs,
+    hatchlings,
+    feasts,
     start,
     tick,
     land: { heightAt, forestAt, waterDepthAt },

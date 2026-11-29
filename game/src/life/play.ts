@@ -34,7 +34,7 @@ const WALK_X = 1.6;
 const RUN_SPEED: Record<SpeciesId, number> = {
   trex: 5.4, allosaurus: 9.4, edmontosaurus: 14,
   triceratops: 7, einiosaurus: 7, maiasaura: 10, stegosaurus: 4, ankylosaurus: 4, plateosaurus: 5,
-  ornithomimus: 15, effigia: 10, coelophysis: 10, hesperosuchus: 6,
+  ornithomimus: 15, effigia: 10, coelophysis: 10, hesperosuchus: 6, dakotaraptor: 13,
 };
 // 走る動き（Run）が無い種は、歩く動きを速く再生する。この倍率より速いときは、足が少しすべって見える（しかたない）
 const ANIM_MAX_X = 3.5;

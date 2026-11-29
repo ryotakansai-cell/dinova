@@ -956,6 +956,55 @@ export const SPECIES_INFO: SpeciesInfo[] = [
     model: { url: "/models/ornithomimus.glb", clip: "Idle" },
   },
   {
+    id: "dakotaraptor",
+    name: {
+      ja: "ダコタラプトル",
+      en: "Dakotaraptor",
+      scientific: "Dakotaraptor steini",
+      meaning: { text: "「ダコタ（見つかったサウスダコタ州）のどろぼう」という意味。", sources: ["depalma2015"] },
+    },
+    summary: "ヘル・クリーク層の大きなラプトル（ドロマエオサウルス類）。前足に大きな羽があり、足には大きなかぎ爪。",
+    diet: "carnivore",
+    eraMa: { min: 66, max: 67, sources: ["depalma2015"] },
+    habitats: ["hellCreek"],
+    lengthM: { min: 5.5, max: 5.5, sources: ["depalma2015"] },
+    food: [
+      {
+        text: "肉食。ドロマエオサウルス類の歯と、足の大きなかぎ爪から。何をおそったかは分かっていない。",
+        sources: ["depalma2015"],
+      },
+    ],
+    known: [
+      {
+        text: "前足の骨（尺骨）に、羽の軸が付いていた小さなでっぱり（羽軸こぶ）が並んでいた。大きなドロマエオサウルス類の前足に、大きな羽があった はっきりした証拠。",
+        sources: ["depalma2015"],
+      },
+      { text: "サウスダコタ州のヘル・クリーク層から、頭の骨の無い大人の骨格が見つかった。ヘル・クリーク層で初めての大きなラプトル。", sources: ["depalma2015"] },
+    ],
+    debated: [
+      {
+        text: "最初に「叉骨（さこつ）」とされた骨は、スッポンの仲間の甲羅の一部だった。発見した人たちも 2016年に訂正した。",
+        sources: ["arbour2016", "depalma2016"],
+      },
+      {
+        text: "見つかった骨格が、何頭かの別の動物の骨の混ざりではないかという意見もある。",
+        sources: ["arbour2016"],
+      },
+    ],
+    unknown: [
+      { text: "体の色。", sources: [] },
+      { text: "群れで狩りをしたか。", sources: [] },
+      { text: "頭の形（頭の骨が見つかっていない）。", sources: [] },
+    ],
+    dinova: [
+      { text: "体の色は想像。森で待ちぶせする肉食として、背中が濃くお腹が淡い色・濃いしま・目の上に赤さび色にした。", sources: [] },
+      { text: "前足に大きな羽を付けた。", sources: ["depalma2015"] },
+      { text: "ゲームでは群れで狩る。群れで狩ったという証拠は無い（遊びのための想像）。", sources: [] },
+    ],
+    needs: { food: { prey: ["edmontosaurus", "ornithomimus"] } },
+    model: { url: "/models/dakotaraptor.glb", clip: "Idle" },
+  },
+  {
     id: "pteranodon",
     name: {
       ja: "プテラノドン",

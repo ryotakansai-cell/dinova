@@ -15,6 +15,8 @@ import { SPECIES } from "../dinos";
 import type { Flora, FloraKind } from "../flora";
 import { waterDepthAt } from "../world/land";
 import { moveBy } from "./collide";
+import { FEAST_EAT_SECONDS, FEAST_FOOD, FEAST_GROW } from "./feast";
+import { ATTACK_COOL, ATTACK_STAMINA, REGEN, REGEN_DELAY, moveOf } from "./combat";
 import type { Creature } from "./creature";
 
 // おなか・のど（1 が満ちている、0 が空っぽ）が、ゲームの時計の1時間に減る量。
@@ -58,6 +60,7 @@ export type Prompt =
   | { kind: "eat"; label: string; plant: { kind: FloraKind; x: number; z: number } }
   | { kind: "drink"; label: string }
   | { kind: "wake"; label: string }
+  | { kind: "feast"; label: string; done: () => void }
   | { kind: "prey"; label: string; quick?: boolean; done: () => { food: number; note: string } };
 
 export type PlayerDeps = {
@@ -72,6 +75,10 @@ export type PlayerDeps = {
   prey?: () => { label: string; quick?: boolean; done: () => { food: number; note: string } } | null;
   // 同じ種の相手に近づいたときにできること（求愛）。どの食べ方の恐竜でも
   social?: () => { label: string; done: () => { food: number; note: string } } | null;
+  // ごちそうの茂み（feast.ts）が口の届く所にあれば、食べると呼ぶ関数（草食だけ）
+  feast?: () => (() => void) | null;
+  // 技を出した（当たったかどうかは main.ts が決める。charging は走りながら出したか）
+  onAttack?: (charging: boolean) => void;
 };
 
 const mouth = new THREE.Vector2();
@@ -89,6 +96,7 @@ export class Player {
   private vel = 0;
   private eating: Prompt | null = null;
   private callCool = 0;
+  private attackCool = 0;
   // 育ち（0 生まれたて 〜 1 大人）。食べると進む。体長・走る速さ・歩く速さを、始めの値から大人の値へ少しずつ変える
   growth = 1;
   private grow0: { length: number; run: number; walkX: number } | null = null;
@@ -116,9 +124,9 @@ export class Player {
   private grow(amount: number) {
     if (!this.grow0 || this.growth >= 1) return;
     const before = this.growth;
-    // おなかを 3 回ぶん満たすと、大人になる。おなかがいっぱいだと食べられないので、おなかの減る速さで決まり、草食で 12分ほど
-    // （ゲームの都合で、本物よりずっと速い）
-    this.growth = Math.min(1, this.growth + amount / 3);
+    // おなかを 1.5 回ぶん満たすと、大人になる。おなかがいっぱいだと食べられないので、おなかの減る速さで決まり、草食で 6分ほど
+    // （ゲームの都合で、本物よりずっと速い）。2026-11-29: 3回ぶん（12分）→ 1.5回ぶん。山場（ライバル・巣）の前に飽きやすかった
+    this.growth = Math.min(1, this.growth + amount / 1.5);
     const g = this.growth;
     const c = this.creature;
     c.resize(this.grow0.length + (this.grow1.length - this.grow0.length) * g);
@@ -143,6 +151,9 @@ export class Player {
     if (this.action !== "none") return null;
     const social = this.deps.social?.();
     if (social) return { kind: "prey", ...social };
+    // ごちそう: おなかがいっぱいでも食べられる（一気に育つ）
+    const feast = c.diet !== "carnivore" ? this.deps.feast?.() : null;
+    if (feast) return { kind: "feast", label: "ごちそうを食べる（一気に育つ。食べている間は動けない）", done: feast };
     const prey = c.diet === "carnivore" ? this.deps.prey?.() : null;
     if (prey) return { kind: "prey", ...prey };
     c.mouth(mouth);
@@ -197,7 +208,12 @@ export class Player {
     this.eating = p;
     this.action = "eat";
     // 二足の草食には食べる動きが無いので、頭を地面まで下げる Drink を使う
-    this.actionLeft = c.play(c.hasClip("Eat") ? "Eat" : "Drink") || 3;
+    const clip = c.hasClip("Eat") ? "Eat" : "Drink";
+    // ごちそうは長く食べる（その間はねらわれやすい）。動きをくり返して見せる
+    if (p.kind === "feast") {
+      c.play(clip, true);
+      this.actionLeft = FEAST_EAT_SECONDS;
+    } else this.actionLeft = c.play(clip) || 3;
   }
 
   // R: 横になって眠る・起きる
@@ -213,6 +229,30 @@ export class Player {
     this.vel = 0;
     this.action = "lie";
     this.actionLeft = c.play("LieDown") || 1.5;
+  }
+
+  // 技を当てられた: 食べる・飲むの途中なら、やめる（ごちそうを食べている間に襲われると、食べそこねる）
+  interrupt() {
+    if (this.action !== "eat" && this.action !== "drink") return;
+    this.action = "none";
+    this.eating = null;
+    this.creature.stop();
+  }
+
+  // Space: 戦う（種ごとの技。combat.ts）。走る力を少し使う
+  attack() {
+    const c = this.creature;
+    if (this.attackCool > 0 || (this.action !== "none" && this.action !== "call")) return;
+    if (this.stamina < ATTACK_STAMINA) return this.deps.notify("走る力が足りない。少し休もう");
+    const charging = this.running && this.vel > c.walkTop * 1.2;
+    this.attackCool = ATTACK_COOL;
+    this.stamina -= ATTACK_STAMINA;
+    if (moveOf(c.species).arc === "rear") c.whip();
+    else c.strike();
+    this.deps.onAttack?.(charging);
+  }
+  get attackReady(): boolean {
+    return this.attackCool <= 0;
   }
 
   // Q: 鳴く
@@ -234,6 +274,13 @@ export class Player {
       if (food?.gone) this.deps.flora.cutAt(plant.x, plant.z);
       this.deps.onAte?.(plant.kind);
       this.deps.notify(this.food >= 1 ? "おなかがいっぱいになった" : `${PLANT_NAME[plant.kind]}を食べた`);
+    }
+    if (this.action === "eat" && this.eating?.kind === "feast") {
+      this.food = Math.min(1, this.food + FEAST_FOOD);
+      this.grow(FEAST_GROW);
+      this.eating.done();
+      this.deps.onAte?.("herb");
+      this.deps.notify("ごちそうを食べた。体がぐんと大きくなった");
     }
     if (this.action === "eat" && this.eating?.kind === "prey") {
       const r = this.eating.done();
@@ -262,6 +309,9 @@ export class Player {
     const c = this.creature;
     const L = c.length;
     this.callCool = Math.max(0, this.callCool - dt);
+    this.attackCool = Math.max(0, this.attackCool - dt);
+    // 体力: しばらく当てられなければ少しずつ戻る（眠っていると早く。おなかやのどが空っぽだと戻らない）
+    if (c.sinceHit > REGEN_DELAY && !this.weak) c.hp = Math.min(1, c.hp + REGEN * (this.sleeping ? 3 : 1) * dt);
     this.blockedNote = Math.max(0, this.blockedNote - dt);
     // 眠っている間は、おなかとのどがゆっくり減る
     this.age += gameHours;

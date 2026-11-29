@@ -9,7 +9,7 @@ import { isWaterCell } from "./water";
 
 export type SpeciesId =
   | "triceratops" | "edmontosaurus" | "trex" | "maiasaura" | "einiosaurus" | "stegosaurus" | "allosaurus" | "coelophysis" | "plateosaurus"
-  | "ankylosaurus" | "ornithomimus" | "effigia" | "hesperosuchus";
+  | "ankylosaurus" | "ornithomimus" | "effigia" | "hesperosuchus" | "dakotaraptor";
 
 type Species = {
   name: string;
@@ -33,6 +33,8 @@ type Species = {
   //   （tools/blender/species/ankylosaurus.py が出す値）
   //   オルニトミムス: 同じ二足の動き。足の長さ 0.293 × 振り幅 ±18° → 1歩で 0.181、地面についている 0.82秒
   //   → 0.221/秒 × 体長 4m ＝ 0.88m/秒（tools/blender/species/ornithomimus.py）
+  //   ダコタラプトル: 同じ二足の動き。足の長さ 0.25 × 振り幅 ±18° → 1歩で 0.155、地面についている 0.88秒（44フレームの 6割）
+  //   → 0.176/秒 × 体長 5.5m ＝ 0.97m/秒（tools/blender/species/dakotaraptor.py。オルニトミムスの数字から足の長さの比で出した目安）
   //   エフィギア: 同じ二足の動き（1周期はコエロフィシスと同じ 28フレーム）→ 0.298/秒 × 体長 1.8m ＝ 0.54m/秒（tools/blender/species/effigia.py）
   //   ヘスペロスクス: エドモントサウルスと同じ四足の動きの数式 → 0.2809/秒 × 1.2m ＝ 0.34m/秒（tools/blender/species/hesperosuchus.py が出す値）
   speed: number;
@@ -83,6 +85,8 @@ export const SPECIES: Record<SpeciesId, Species> = {
   // 二足の動きには食べる動きが無いので、プラテオサウルスと同じく、頭を地面まで下げる Drink を草を食べる動きにも使う
   effigia: { name: "エフィギア", url: "/models/effigia.glb", length: 1.8, speed: 0.54, restClips: ["Idle", "Drink", "Drink"], drinkClip: "Drink" },
   // ヘスペロスクスの体長 1.2m は「ジャッカルくらい」（Margulis-Ohnuma ら 2026 の報道）から決めた目安。肉食なので食べる動きは使わない
+  // ヘル・クリーク層の大きなラプトル（2026-11-29）。体長 5.5m は DePalma ら 2015 の見積もり。肉食なので食べる動きは使わない
+  dakotaraptor: { name: "ダコタラプトル", url: "/models/dakotaraptor.glb", length: 5.5, speed: 0.97, restClips: ["Idle"], drinkClip: "Drink" },
   hesperosuchus: { name: "ヘスペロスクス", url: "/models/hesperosuchus.glb", length: 1.2, speed: 0.34, restClips: ["Idle"], drinkClip: "Drink" },
 };
 

@@ -1,12 +1,14 @@
 // 操作の入力をまとめる（2026-11-15）。キーボード・マウス・ゲームパッド・指のどれでも、同じ形（どちらへ・走るか・見回した量）にして渡す。
-//   キーボード: WASD／矢印で動く・Shift で走る・E 食べる／飲む・R 休む・Q 鳴く・Esc メニュー・H 操作の説明・P 写真（表示を隠す）
-//   マウス: ドラッグで見回す・ホイールで近づく／離れる・恐竜をクリックで図鑑
-//   ゲームパッド: 左スティックで動く・右スティックで見回す・A（下のボタン）で食べる／飲む・右の引き金か B で走る・Y で鳴く・X で休む・Start でメニュー
+//   キーボード: WASD／矢印で動く・Shift で走る・Space 戦う・E 食べる／飲む・R 休む・Q 鳴く・Esc メニュー・H 操作の説明・P 写真（表示を隠す）
+//   マウス: ドラッグで見回す・ホイールで近づく／離れる・クリックで戦う・恐竜を右クリックで図鑑のカード
+//   ゲームパッド: 左スティックで動く・右スティックで見回す・A（下のボタン）で食べる／飲む・X で戦う・右の引き金か B で走る・Y で鳴く・LB で休む・Start でメニュー
+//   2026-11-29: 戦う（Space・クリック・X）を足した。前は Space が鳴く、クリックが図鑑だった
 //   指: 画面の左半分をなぞると動く（スティック）・右半分をなぞると見回す。ボタンは画面に出す（ui.ts）。
 //       スマホの操作は、設計が固まるまで作り込まない（CLAUDE.md）ので、最低限だけ
 
 export type InputEvents = {
   interact(): void;
+  attack(): void;
   rest(): void;
   call(): void;
   nest(): void;
@@ -14,7 +16,8 @@ export type InputEvents = {
   pause(): void;
   help(): void;
   photo(): void;
-  click(x: number, y: number): void;
+  click(x: number, y: number): void; // 右クリック（恐竜のカード）
+
   look(dx: number, dy: number): void; // ラジアン
   zoom(factor: number): void;
 };
@@ -41,7 +44,8 @@ export function createInput(layer: HTMLElement, events: InputEvents) {
     if (k === "e") events.interact();
     if (k === "f") events.fullscreen();
     if (k === "r") events.rest();
-    if (k === "q" || k === " ") events.call();
+    if (k === "q") events.call();
+    if (k === " ") events.attack();
     if (k === "b") events.nest();
     if (k === "h" || k === "?") events.help();
     if (k === "p") events.photo();
@@ -51,13 +55,13 @@ export function createInput(layer: HTMLElement, events: InputEvents) {
   addEventListener("blur", () => keys.clear());
 
   // --- マウスと指（画面全体の透明な板の上）
-  type Press = { id: number; x: number; y: number; lastX: number; lastY: number; moved: number; stick: boolean };
+  type Press = { id: number; x: number; y: number; lastX: number; lastY: number; moved: number; stick: boolean; button: number };
   const presses = new Map<number, Press>();
   layer.addEventListener("pointerdown", (e) => {
     if (!enabled) return;
     // 指で、画面の左 45% を押したら、動かすスティック
     const stick = e.pointerType === "touch" && e.clientX < innerWidth * 0.45;
-    presses.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: 0, stick });
+    presses.set(e.pointerId, { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: 0, stick, button: e.button });
     try {
       layer.setPointerCapture(e.pointerId);
     } catch {
@@ -86,7 +90,11 @@ export function createInput(layer: HTMLElement, events: InputEvents) {
     presses.delete(e.pointerId);
     if (!p) return;
     if (p.stick) touch.x = touch.y = 0;
-    else if (p.moved < 6 && e.type === "pointerup") events.click(e.clientX, e.clientY);
+    // 動かさずに離した: 右クリックは恐竜のカード、ほかは戦う（指でタップしたときも）
+    else if (p.moved < 6 && e.type === "pointerup") {
+      if (p.button === 2) events.click(e.clientX, e.clientY);
+      else events.attack();
+    }
   };
   layer.addEventListener("pointerup", release);
   layer.addEventListener("pointercancel", release);
@@ -114,7 +122,8 @@ export function createInput(layer: HTMLElement, events: InputEvents) {
     once(9, events.pause);
     if (enabled) {
       once(0, events.interact);
-      once(2, events.rest);
+      once(2, events.attack);
+      once(4, events.rest);
       once(3, events.call);
     }
     return { x: lx, y: -ly, run: pressed(1) || pressed(7) || pressed(5) };

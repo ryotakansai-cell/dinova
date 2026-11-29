@@ -685,3 +685,44 @@ kbd {
     display: none;
   }
 }
+/* --- 戦う（2026-11-29） */
+.g-vital.hp i b {
+  background: #e8694a;
+}
+.g-foe {
+  left: 50%;
+  top: 56px;
+  transform: translateX(-50%);
+  display: grid;
+  gap: 5px;
+  width: min(320px, calc(100vw - 32px));
+  padding: 8px 14px 10px;
+  font-size: 13px;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.3s;
+  pointer-events: none;
+}
+.g-foe.show {
+  opacity: 1;
+}
+.g-foe i {
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: #ffffff22;
+  overflow: hidden;
+}
+.g-foe span {
+  display: block;
+  height: 100%;
+  background: #e8694a;
+  transition: width 0.25s ease;
+}
+.g-hurt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, #c0200ccc 100%);
+}

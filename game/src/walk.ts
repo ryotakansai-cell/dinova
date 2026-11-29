@@ -73,6 +73,8 @@ const BODY: Record<SpeciesId, { front: number; back: number; radius: number; hei
   ornithomimus: { front: 0.4, back: 0.4, radius: 0.07, height: 0.54 },
   // エフィギア: GLB の胴の幅 ±0.05（足を開いた所で ±0.11）・高さ 0.48（頭のてっぺん）→ 太さ 0.06、線分は ±0.4
   effigia: { front: 0.4, back: 0.4, radius: 0.06, height: 0.48 },
+  // ダコタラプトル: GLB の胴の幅 ±0.09（たたんだ腕の羽を入れて）・高さ 0.454（頭のてっぺん）→ 太さ 0.08、線分は ±0.4
+  dakotaraptor: { front: 0.4, back: 0.4, radius: 0.08, height: 0.45 },
   // ヘスペロスクス: GLB の胴の幅 ±0.077・高さ 0.375（頭のてっぺん）→ 太さ 0.08、線分は ±0.42
   hesperosuchus: { front: 0.42, back: 0.42, radius: 0.08, height: 0.38 },
 };

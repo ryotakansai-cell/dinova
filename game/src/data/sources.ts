@@ -716,6 +716,25 @@ export const SOURCES = {
     where: "Proceedings of the Royal Society B",
     url: "https://doi.org/10.1098/rspb.2012.1745",
   },
+  // --- ダコタラプトル（2026-11-29 に検索で題名・雑誌・DOI を確かめた）
+  depalma2015: {
+    label: "DePalma ら 2015",
+    title: "The First Giant Raptor (Theropoda: Dromaeosauridae) from the Hell Creek Formation",
+    where: "Paleontological Contributions 14",
+    url: "https://doi.org/10.17161/paleo.1808.18764",
+  },
+  depalma2016: {
+    label: "DePalma ら 2016（訂正）",
+    title: "Corrigendum to: The First Giant Raptor (Theropoda: Dromaeosauridae) from the Hell Creek Formation",
+    where: "Paleontological Contributions 16",
+    url: "https://doi.org/10.17161/1808.22120",
+  },
+  arbour2016: {
+    label: "Arbour ら 2016",
+    title: "The furculae of the dromaeosaurid dinosaur Dakotaraptor steini are trionychid turtle entoplastra",
+    where: "PeerJ",
+    url: "https://doi.org/10.7717/peerj.1691",
+  },
 } as const satisfies Record<string, Source>;
 
 export type SourceId = keyof typeof SOURCES;

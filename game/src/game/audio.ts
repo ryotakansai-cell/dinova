@@ -17,6 +17,8 @@ const VOICES: Partial<Record<SpeciesId, Voice>> = {
   triceratops: { base: 70, len: 1.3, kind: "bellow" },
   ankylosaurus: { base: 58, len: 0.8, kind: "grunt" },
   ornithomimus: { base: 520, len: 0.3, kind: "squawk" },
+  // ダコタラプトル: 高く鋭い、短い声（想像）
+  dakotaraptor: { base: 380, len: 0.35, kind: "squawk" },
 };
 
 export function createAudio() {
